@@ -2,6 +2,8 @@
 
 Expanded garages for GTA VI, run in game by **Sunshine Storage & Registry**.
 
+![Six registered supercars on their spaces at Ocean Beach Parking, Level 2](docs/images/hero-ocean-beach.jpg)
+
 Form a company with a lawyer, buy lots from a phone app, register your vehicles there, and they stay parked on
 their spaces for real: walk up and drive one away, or have it brought to you, fixed up, by Rafi.
 
@@ -15,6 +17,23 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
 - **Delivery to a road near you**, repaired on the way: $20 plus $30 a mile, plus repairs. Or hire Rafi, driver and
   mechanic, for five free runs a day.
 - **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
+
+<table>
+  <tr>
+    <td><img src="docs/images/app-marv-letter.jpg" alt="Marv Tolliver's letter in the Sunshine app" width="200"></td>
+    <td><img src="docs/images/app-vehicles.jpg" alt="My Vehicles: registered cars and where they're kept" width="200"></td>
+    <td><img src="docs/images/app-vehicle.jpg" alt="A vehicle's page: status, lot, condition, delivery" width="200"></td>
+    <td><img src="docs/images/app-marv-rafi.jpg" alt="Marv's message offering Rafi, driver and mechanic" width="200"></td>
+  </tr>
+  <tr>
+    <td align="center">Marv's letter</td>
+    <td align="center">Your vehicles</td>
+    <td align="center">One vehicle</td>
+    <td align="center">Marv offers Rafi</td>
+  </tr>
+</table>
+
+![The pause map with Sunshine lot markers](docs/images/map-lots.jpg)
 
 Version 0.6.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
