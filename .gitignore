@@ -1,0 +1,32 @@
+# Build output
+build/
+out/
+bin/
+obj/
+*.asi
+*.dll
+*.pdb
+*.lib
+*.exp
+*.ilk
+*.obj
+.vs/
+*.user
+
+# Never commit game files, extracted game data or saves
+gamedir/
+extracted/
+*.rpf
+*.#mt
+*.#script
+*.zmt
+saves/
+*.sav
+
+# Local scratch and machine-specific config
+local/
+*.local.json
+*.log
+
+# Release builds
+dist/

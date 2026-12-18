@@ -1,0 +1,60 @@
+# Testing Real Garages VI
+
+Two kinds of test: the offline tests check the rules (records, prices, the save's size), and the in-game run
+checks everything that needs the game (cars in the world, the phone, saves). Run both before a release.
+
+## Offline tests
+
+Needs the Luau command-line tools (`luau.exe`, `luau-analyze.exe`) from
+[github.com/luau-lang/luau/releases](https://github.com/luau-lang/luau/releases). From the repo root:
+
+```
+luau tests/core_test.luau
+luau-analyze mod/scripts/lib/real_garages_core.luau mod/scripts/lib/real_garages_messages.luau mod/scripts/lib/real_garages_looks.luau
+```
+
+The first must end `N passed, 0 failed`. The second must report no type errors (style warnings in the tests are
+fine). What they cover:
+
+- **The ledger** (the mod's records in each story save): every record saves and loads back exactly; foreign data
+  is refused; unknown or bad records are skipped, never fatal; older saves still read.
+- **The save's size.** The ledger has 4096 bytes. The worst case the mod can reach (every space of every lot taken
+  by a damaged car, every message, a full Spending list) must fit with a quarter to spare, and the test prints how
+  many more spaces there's room for. Adding a lot? Run it: if the room gets short, the ledger needs compacting
+  before the lot ships. Past the limit the Spending list gives way, oldest first; the totals stay.
+- **Prices:** registration fees (the scanner's own, the site's list, estimates, off the books at 3x for work
+  vehicles only, boats refused), delivery ($20 + $30 a mile), repairs (damage x 5% of the fee), Rafi's free runs.
+- **Spending:** totals by kind and by car, refunds, the list keeping the newest 20, a cancelled car.
+- **Car looks** pack and unpack; **Marv's messages** arrive when they should.
+
+Also, after installing: the game must log `[real-garages] v<version> loaded; all game calls found` in
+`vise.log`, with no `real_garages` errors. VISE's validator misses some Luau syntax errors; the log doesn't.
+
+## In-game run (about 15 minutes)
+
+Use a test save (with money), never the real one, and back up the saves first. Start the game, load the test save,
+and after each step glance at the app and at `vise.log`.
+
+1. **Load.** The log says the version loaded and the records loaded (LLC, lots, vehicles). Lot markers show on
+   the pause map.
+2. **Register.** Drive a car onto one of your lots, open Sunshine, register it. The fee matches the scanner's,
+   the bank drops by it, Spending shows it, the car's page shows "Spent on it".
+3. **Park and leave.** Drive it onto a free space, get out, walk away out of sight (100 m+). Come back: it's on
+   its space, same colours and parts. No game car on top of it or in the next space.
+4. **Take it out and leave it.** Drive it somewhere, get out, leave in another car. The app says "Left ... from
+   you". Go far enough for the game to clear it; come back to the lot later: it's back on its space.
+5. **Damage.** Bang a car up, park it, leave and come back: it isn't on fire and you can get in. Its page shows the
+   condition.
+6. **Deliver.** From far away, Deliver to me: the price is $20 + $30 a mile plus repairs, the car arrives at a curb
+   facing with traffic, fixed, with a map marker. With Rafi: a free run, and the count goes down.
+7. **Call off.** Ask for a delivery somewhere it can't come (or with the cops on you): you get refunded, and
+   Spending shows the refund.
+8. **Cancel a registration.** The car stays in the world as an ordinary car; the app forgets it.
+9. **Phone.** Open and close Sunshine several times, on foot and driving. Scroll with the d-pad and the right
+   stick; Jason's head stays still. Nothing hides under the header. The phone keeps working afterwards.
+10. **Saves.** Save, register one more car, then load the save: the car you registered after it is gone from the app
+    and the money is back. Marv's messages also match the save.
+11. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
+    messages in the phone's own Messages, no stray markers. Put the mod back: everything is as it was.
+
+Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

@@ -1,0 +1,459 @@
+-- Real Garages VI: thin wrappers over the game's natives. Every function here must run inside vise.on_tick.
+-- What each call does and the traps found in M0 are in docs/research/m0-lot.md.
+
+local SLOTS = require("real_garages_slots") -- every mod slot: { hash, group, name } (from Kerosene, MIT)
+
+local G = {}
+
+G.BANK = 0x545AA73A -- PATHSET_PLAYER_CURRENCY_BANK
+G.NEAREST_FLAGS = 70 -- GET_CLOSEST_VEHICLE flags that find cars we created (0 doesn't)
+
+local function N(name: string, sig: string, ...: any): ...any
+	return vise.native.call(name, sig, ...)
+end
+G.N = N
+
+local function buf(h: string): buffer
+	local b = buffer.create(16)
+	buffer.writestring(b, 0, h, 16)
+	return b
+end
+
+function G.exists(h: string?): boolean
+	return h ~= nil and vise.native.handle_valid(h) and N("ENTITY::DOES_ENTITY_EXIST", "h->b", h) == true
+end
+
+function G.me(): string
+	return N("PLAYER::PLAYER_PED_ID", "->h")
+end
+
+function G.pos(h: string): (number, number, number)
+	local x, y, z = N("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
+	return x, y, z
+end
+
+function G.heading(h: string): number
+	return N("ENTITY::GET_ENTITY_HEADING", "h->f32", h)
+end
+
+function G.dist(ax, ay, az, bx, by, bz): number
+	return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2 + (az - bz) ^ 2)
+end
+
+function G.model(h: string): string
+	return N("ENTITY::GET_ENTITY_MODEL", "h->u64", h)
+end
+
+function G.current_vehicle(): string?
+	local p = G.me()
+	if not N("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", p, false, false, false) then return nil end
+	local v = N("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", p, false)
+	return if G.exists(v) then v else nil
+end
+
+function G.last_vehicle(): string?
+	local v = N("PLAYER::GET_PLAYERS_LAST_VEHICLE", "->h")
+	return if G.exists(v) then v else nil
+end
+
+-- A car of this model within r metres of a point (cars we created included).
+function G.car_at(x: number, y: number, z: number, r: number, model: string): string?
+	local v = N("VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, model, G.NEAREST_FLAGS)
+	return if G.exists(v) then v else nil
+end
+
+-- Any vehicle near a point, whoever's it is (model 0). The flags-70 search finds cars a script made, flags 0 the
+-- street's own; the nearer of the two is returned.
+function G.any_car_at(x: number, y: number, z: number, r: number): string?
+	local best, best_d = nil, nil
+	for _, flags in { G.NEAREST_FLAGS, 0 } do
+		local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, flags)
+		if ok and G.exists(v) then
+			local vx, vy, vz = G.pos(v)
+			local d = G.dist(x, y, z, vx, vy, vz)
+			if best_d == nil or d < best_d then best, best_d = v, d end
+		end
+	end
+	return best
+end
+
+-- The game's own nearest car at a point (the flags-0 search: street and game-placed cars, not ones a script made),
+-- for a car turning up on top of one of ours.
+function G.game_car_at(x: number, y: number, z: number, r: number): string?
+	local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, 0)
+	return if ok and G.exists(v) then v else nil
+end
+
+-- The game's population type: 6 is a street car (ambient); a car you've driven reads 8. -1 if it can't be read.
+function G.pop_type(h: string): number
+	local ok, t = pcall(N, "ENTITY::GET_ENTITY_POPULATION_TYPE", "h->i32", h)
+	return if ok and type(t) == "number" then t else -1
+end
+
+function G.driver_free(h: string): boolean
+	local ok, free = pcall(N, "VEHICLE::IS_VEHICLE_SEAT_FREE", "h,i32->b", h, -1)
+	return ok and free == true
+end
+
+function G.on_screen(h: string): boolean
+	local ok, seen = pcall(N, "ENTITY::IS_ENTITY_ON_SCREEN", "h->b", h)
+	return ok and seen == true
+end
+
+function G.claim(h: string) -- a mission car: the game won't clear it while we need it
+	pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", h, true, true)
+end
+
+function G.release(h: string) -- an ordinary game car again: the game may keep it or clean it up
+	pcall(N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, false) -- never left frozen (a car collected from far is)
+	pcall(N, "ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", buf(h))
+end
+
+-- Asks the game to delete a car. Only cars we made go: a car the game keeps (the player's last car) stays, so
+-- check with exists() a second later (DOES_ENTITY_EXIST lags a frame). Never pass "h->": DELETE_ENTITY takes a
+-- pointer to the handle, and a handle faulted the game (2026-12-17).
+function G.remove(h: string)
+	pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", h, true, true)
+	pcall(N, "ENTITY::DELETE_ENTITY", "buf->", buf(h))
+end
+
+-- The vehicle delete, for a car this mod made only: VISE's notes (entity-lifecycle) say it crashes the game on world
+-- cars and is fine on cars a script created. The fallback when G.remove doesn't take on one of our copies.
+function G.remove_own(h: string)
+	pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", h, true, true)
+	pcall(N, "VEHICLE::DELETE_VEHICLE", "buf->", buf(h))
+end
+
+function G.not_stolen(h: string)
+	pcall(N, "VEHICLE::SET_VEHICLE_IS_STOLEN", "h,b->", h, false)
+end
+
+-- Moves a car (the real one, never a copy) to a spot. Frozen there, because the ground may not be loaded yet;
+-- settle() unfreezes it and puts it on its wheels once the player is near.
+function G.move(h: string, x: number, y: number, z: number, heading: number)
+	pcall(N, "ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", h, x, y, z + 0.8, false, false, false, 0.0)
+	pcall(N, "ENTITY::SET_ENTITY_HEADING", "h,f32->", h, heading)
+	pcall(N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, true)
+end
+
+function G.settle(h: string)
+	pcall(N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, false)
+	pcall(N, "VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "h,b,i32,b->b", h, true, 0, true)
+end
+
+-- Health --------------------------------------------------------------------------------------------------------
+-- 1.0.2.1 gives engine and body health as 0.0-1.0 (not V's 0-1000). Kept as whole percents. Dents, glass and tyres
+-- can't be read back or put back, so a car shown again drives as hurt as it was but looks clean.
+
+-- Engine and body health, 0-100 each (a wreck that won't drive counts as 0/0), or nil when unreadable.
+function G.health(h: string): (number?, number?)
+	local ok_e, e = pcall(N, "VEHICLE::GET_VEHICLE_ENGINE_HEALTH", "h->f32", h)
+	local ok_b, b = pcall(N, "VEHICLE::GET_VEHICLE_BODY_HEALTH", "h->f32", h)
+	if not (ok_e and ok_b and type(e) == "number" and type(b) == "number") then return nil, nil end
+	local ok_d, drives = pcall(N, "VEHICLE::IS_VEHICLE_DRIVEABLE", "h,b,b->b", h, false, false)
+	if ok_d and drives == false then return 0, 0 end
+	return math.clamp(math.floor(e * 100 + 0.5), 0, 100), math.clamp(math.floor(b * 100 + 0.5), 0, 100)
+end
+
+-- Puts saved health back on a car shown again. The engine never below ENGINE_FLOOR: lower, the game sets it alight
+-- (a Patriot came back burning, 2026-12-17), so a near-dead engine comes back smoking and weak, not on fire.
+local ENGINE_FLOOR, BODY_FLOOR = 30, 30
+function G.set_health(h: string, eng: number, body: number)
+	pcall(N, "VEHICLE::SET_VEHICLE_ENGINE_HEALTH", "h,f32->", h, math.max(ENGINE_FLOOR, eng) / 100)
+	pcall(N, "VEHICLE::SET_VEHICLE_BODY_HEALTH", "h,f32->", h, math.max(BODY_FLOOR, body) / 100)
+end
+
+-- A wreck: burnt out or destroyed, no longer drivable.
+function G.wrecked(h: string): boolean
+	local ok, drives = pcall(N, "VEHICLE::IS_VEHICLE_DRIVEABLE", "h,b,b->b", h, false, false)
+	return ok and drives == false
+end
+
+-- A full repair: bodywork, engine, body and tank.
+function G.repair(h: string)
+	pcall(N, "VEHICLE::SET_VEHICLE_FIXED", "h->", h)
+	pcall(N, "VEHICLE::SET_VEHICLE_ENGINE_HEALTH", "h,f32->", h, 1.0)
+	pcall(N, "VEHICLE::SET_VEHICLE_BODY_HEALTH", "h,f32->", h, 1.0)
+	pcall(N, "VEHICLE::SET_VEHICLE_PETROL_TANK_HEALTH", "h,f32->", h, 1.0)
+end
+
+-- Turns the game's parked-car generators in a box on or off (the spots where it parks street cars). Off over a
+-- lot's spaces, so it stops parking new cars on them; cars already there are cleared by slot_clear. Not kept in
+-- the save: the game turns them back on when it restarts. Returns false when the call isn't there.
+function G.generators(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, on: boolean): boolean
+	local ok = pcall(N, "VEHICLE::SET_ALL_VEHICLE_GENERATORS_ACTIVE_IN_AREA", "v3,v3,b->",
+		math.min(x1, x2), math.min(y1, y2), math.min(z1, z2), math.max(x1, x2), math.max(y1, y2), math.max(z1, z2), on)
+	return ok
+end
+
+-- The in-game clock's hour, 0-23 (for counting in-game days), or nil.
+function G.clock_hour(): number?
+	local ok, hr = pcall(N, "CLOCK::GET_CLOCK_HOURS", "->i32")
+	return if ok and type(hr) == "number" then hr else nil
+end
+
+-- Delivery ------------------------------------------------------------------------------------------------------
+-- A spot for a delivered car: on a road, empty, near the player's height, preferring behind the player so it
+-- doesn't appear on screen. The game's road-node natives write to aligned out-pointers Luau can't give, so roads are
+-- found with the pointer-free PATH::IS_POINT_ON_ROAD, as VISE's own examples do.
+
+function G.on_road(x: number, y: number, z: number): boolean
+	local ok, yes = pcall(N, "PATH::IS_POINT_ON_ROAD", "v3->b", x, y, z)
+	return ok and yes == true
+end
+
+-- Ground height at (x, y) near hint_z, or nil.
+function G.ground_z(x: number, y: number, hint_z: number): number?
+	pcall(N, "STREAMING::REQUEST_COLLISION_AT_COORD", "v3->", x, y, hint_z)
+	for _, up in { 3.0, 12.0, 40.0 } do
+		local out_z, out_n = buffer.create(4), buffer.create(16)
+		local ok, hit = pcall(N, "MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", "v3,buf,buf->b", x, y, hint_z + up, out_z, out_n)
+		if ok and hit == true then
+			local z = buffer.readf32(out_z, 0)
+			if z == z and z > -200 and z < 4000 then return z end
+		end
+	end
+	return nil
+end
+
+-- The road's direction at a point (radians, game convention: forward is (-sin h, cos h)), the one of its two ways
+-- that points more toward (tx, ty); nil if no direction has road both ways.
+function G.road_heading(x: number, y: number, z: number, tx: number, ty: number): number?
+	local best, best_dot = nil, -math.huge
+	for i = 0, 11 do
+		local h = i * math.pi / 12
+		local fx, fy = -math.sin(h), math.cos(h)
+		if G.on_road(x + fx * 6, y + fy * 6, z) and G.on_road(x - fx * 6, y - fy * 6, z) then
+			for _, hh in { h, h + math.pi } do
+				local dot = -math.sin(hh) * (tx - x) + math.cos(hh) * (ty - y)
+				if dot > best_dot then best, best_dot = hh, dot end
+			end
+		end
+	end
+	if best and best > math.pi then best -= 2 * math.pi end
+	return best
+end
+
+-- The curb side of a road point: step right from (x, y) along heading h until the road ends, then pull in from the
+-- edge by half a car and a bit. Traffic keeps right, so a car with the curb on its right faces the right way. Road
+-- again just past the "edge" means a median, not a curb: that side is no good. Returns x, y, z or nil.
+local CURB_IN_M = 1.4
+local function curb_spot(x: number, y: number, z: number, h: number): (number?, number?, number?)
+	local rx, ry = math.cos(h), math.sin(h) -- the car's right, for forward (-sin h, cos h)
+	local edge = 0.0
+	local d = 0.75
+	while d <= 16 and G.on_road(x + rx * d, y + ry * d, z) do edge = d; d += 0.75 end
+	if d > 16 then return nil, nil, nil end -- no edge found: a plaza or a very wide road
+	for _, k in { 2.5, 5.0, 8.0 } do
+		if G.on_road(x + rx * (edge + k), y + ry * (edge + k), z) then return nil, nil, nil end
+	end
+	local back = math.max(0, edge - CURB_IN_M)
+	local cx, cy = x + rx * back, y + ry * back
+	local cz = G.ground_z(cx, cy, z)
+	if not cz or math.abs(cz - z) > 2.5 then return nil, nil, nil end
+	return cx, cy, cz
+end
+
+-- One ring of the search (radius r around the player, angles from straight behind outwards). Returns x, y, z, h:
+-- a spot at the curb, on the side nearer the player, with nothing within 7 m (a bus's middle is 6 m from its ends).
+local ANGLES = { 0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.3, -2.3, math.pi }
+function G.delivery_spot(px: number, py: number, pz: number, facing: number, r: number): (number?, number?, number?, number?)
+	for _, a in ANGLES do
+		local h = facing + math.pi + a
+		local x, y = px - math.sin(h) * r, py + math.cos(h) * r
+		local z = G.ground_z(x, y, pz)
+		if z and math.abs(z - pz) < 12 and G.on_road(x, y, z) then
+			local axis = G.road_heading(x, y, z, px, py)
+			if axis then
+				local best, bx, by, bz, bh = math.huge, nil, nil, nil, nil
+				for _, hh in { axis, axis + math.pi } do
+					local cx, cy, cz = curb_spot(x, y, z, hh)
+					if cx then
+						local dd = G.dist(px, py, pz, cx, cy :: number, cz :: number)
+						if dd < best then best, bx, by, bz, bh = dd, cx, cy, cz, hh end
+					end
+				end
+				if bx and not G.any_car_at(bx, by :: number, bz :: number, 7.0) then
+					if (bh :: number) > math.pi then bh = (bh :: number) - 2 * math.pi end
+					return bx, by, bz, bh
+				end
+			end
+		end
+	end
+	return nil, nil, nil, nil
+end
+
+function G.wanted(): number
+	local ok, n = pcall(N, "PLAYER::GET_PLAYER_WANTED_LEVEL", "h->i32", G.me())
+	return if ok and type(n) == "number" then n else 0
+end
+
+-- Map blips: coordinate blips (made, moved and removed in game in VISE's research). Which styles draw was only
+-- partly checked there, so the style is a setting (real_garages_data.delivery.blip_style).
+function G.blip_add(style: number, x: number, y: number, z: number): number?
+	local ok, id = pcall(N, "MAP::BLIP_ADD_FOR_COORDS", "u32,v3->i32", style, x, y, z)
+	return if ok and type(id) == "number" and id ~= 0 then id else nil
+end
+
+function G.blip_move(id: number, x: number, y: number, z: number)
+	pcall(N, "MAP::SET_BLIP_COORDS", "i32,v3->b", id, x, y, z)
+end
+
+function G.blip_remove(id: number)
+	if id == 0 then return end
+	local b = buffer.create(4)
+	buffer.writei32(b, 0, id)
+	pcall(N, "MAP::REMOVE_BLIP", "buf->", b)
+end
+
+-- Spawning: load the model, then ask the create queue. Returns "wait", "asked" or "refused", why.
+function G.request_model(model: string)
+	N("STREAMING::REQUEST_MODEL", "u64->", model)
+end
+
+function G.model_loaded(model: string): boolean
+	return N("STREAMING::HAS_MODEL_LOADED", "u64->b", model) == true
+end
+
+function G.model_done(model: string)
+	pcall(N, "STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED", "u64->", model)
+end
+
+function G.create(model: string, x: number, y: number, z: number, h: number): (string, string?)
+	local ok, taken = pcall(N, "VISE::_CREATE_VEHICLE", "u64,v3,f32->i32", model, x, y, z, h)
+	if ok and taken == 0 then return "wait", nil end
+	if ok and taken == 1 then return "asked", nil end
+	return "refused", tostring(taken)
+end
+
+-- Money: the bank's balance, and a booking out of it. -1 / nil when the bank can't be read (a save is loading).
+function G.bank(): number
+	if not vise.native.resolve("VISE::_ADD_CASH") then return -1 end
+	return N("VISE::_ADD_CASH", "u32,i64->i64", G.BANK, 0)
+end
+
+function G.pay(amount: number): (boolean, string?)
+	local before = G.bank()
+	if before < 0 then return false, "The bank can't be reached right now." end
+	if amount > before then return false, "Not enough money in the bank." end
+	local after = N("VISE::_ADD_CASH", "u32,i64->i64", G.BANK, -amount)
+	if after ~= before - amount then return false, "The bank didn't take the payment." end
+	return true, nil
+end
+
+function G.refund(amount: number)
+	pcall(N, "VISE::_ADD_CASH", "u32,i64->i64", G.BANK, amount)
+end
+
+-- The car's look ---------------------------------------------------------------------------------------------
+
+local function u32(n: number): number
+	return if n < 0 then n + 4294967296 else n
+end
+
+-- The part in a slot, 0 for none (an empty slot reads as the slot's own hash).
+function G.part_in(h: string, slot: number): number
+	local ok, item = pcall(N, "VEHICLE::_GET_CURRENT_MOD_ITEM_IN_SLOT_ON_VEHICLE", "h,u32->i32", h, slot)
+	if not (ok and type(item) == "number") then return 0 end
+	item = u32(item)
+	return if item == slot then 0 else item
+end
+
+-- The game's list natives write a pointer to a script array in the first cell of the out buffer:
+-- {vtable, u32 count at +0x08, u32 capacity at +0x0C, .., u32 hashes from +0x28}.
+local function array_call(native: string, v: string): { number }?
+	local out = buffer.create(64)
+	local ok = pcall(N, native, "h,buf->", v, out)
+	if not ok then return nil end
+	local at = buffer.readu32(out, 0) + buffer.readu32(out, 4) * 4294967296
+	if at == 0 then return {} end
+	local head = vise.memory.read(at, 0x28)
+	if not head then return nil end
+	local count = buffer.readu32(head, 0x08)
+	if count == 0 then return {} end
+	if count > 1000 or count > buffer.readu32(head, 0x0C) then return nil end
+	local data = vise.memory.read(at + 0x28, count * 4)
+	if not data then return nil end
+	local list = {}
+	for i = 0, count - 1 do
+		local x = buffer.readu32(data, i * 4)
+		if x ~= 0 then table.insert(list, x) end
+	end
+	return list
+end
+
+-- The slots to read on a car: its own list (shop-only and model-only slots included) and every known slot.
+function G.slots_of(v: string): { number }
+	local own = array_call("VEHICLE::_GET_MOD_SLOTS_FOR_VEHICLE", v)
+	local seen, list = {}, {}
+	for _, x in own or {} do if not seen[x] then seen[x] = true; table.insert(list, x) end end
+	for _, sl in SLOTS do if not seen[sl[1]] then seen[sl[1]] = true; table.insert(list, sl[1]) end end
+	return list
+end
+
+-- The look: every part fitted in a slot, as a list of part hashes (a part knows its own slot).
+function G.read_look(h: string): { number }
+	local items = {}
+	for _, slot in G.slots_of(h) do
+		local item = G.part_in(h, slot)
+		if item ~= 0 then table.insert(items, item) end
+	end
+	table.sort(items) -- the same look always packs the same way
+	return items
+end
+
+-- Puts a look on a car: takes off every part it shouldn't have, fits the missing ones. Returns how many of the
+-- look's parts are on, and how many parts are on that the look doesn't have.
+function G.apply_look(h: string, items: { number }): (number, number)
+	local want = {}
+	for _, x in items do want[x] = true end
+	local slots = G.slots_of(h)
+	local have = {}
+	for _, slot in slots do
+		local cur = G.part_in(h, slot)
+		if cur ~= 0 then
+			if want[cur] then have[cur] = true
+			else pcall(N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", h, cur) end
+		end
+	end
+	for _, x in items do
+		if not have[x] then pcall(N, "VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE", "h,u32->", h, x) end
+	end
+	local took, extra, on = 0, 0, {}
+	for _, slot in slots do
+		local cur = G.part_in(h, slot)
+		if cur ~= 0 then on[cur] = true; if not want[cur] then extra += 1 end end
+	end
+	for _, x in items do if on[x] then took += 1 end end
+	return took, extra
+end
+
+-- Every game call this file and the mod use: listed at load if VISE can't find one.
+G.NEEDED = {
+	"VEHICLE::GET_VEHICLE_ENGINE_HEALTH", "VEHICLE::GET_VEHICLE_BODY_HEALTH", "VEHICLE::IS_VEHICLE_DRIVEABLE",
+	"VEHICLE::SET_VEHICLE_ENGINE_HEALTH", "VEHICLE::SET_VEHICLE_BODY_HEALTH", "VEHICLE::SET_VEHICLE_FIXED",
+	"CLOCK::GET_CLOCK_HOURS", "VEHICLE::DELETE_VEHICLE", "VEHICLE::SET_ALL_VEHICLE_GENERATORS_ACTIVE_IN_AREA",
+	"PLAYER::PLAYER_PED_ID", "PLAYER::GET_PLAYERS_LAST_VEHICLE", "ENTITY::GET_ENTITY_COORDS",
+	"ENTITY::GET_ENTITY_HEADING", "ENTITY::GET_ENTITY_MODEL", "ENTITY::DOES_ENTITY_EXIST",
+	"ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "ENTITY::DELETE_ENTITY",
+	"PED::IS_PED_IN_ANY_VEHICLE", "PED::GET_VEHICLE_PED_IS_USING", "VEHICLE::GET_CLOSEST_VEHICLE",
+	"VEHICLE::SET_VEHICLE_IS_STOLEN", "STREAMING::REQUEST_MODEL", "STREAMING::HAS_MODEL_LOADED",
+	"STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED", "VISE::_CREATE_VEHICLE", "VISE::_ADD_CASH",
+	"VEHICLE::_GET_CURRENT_MOD_ITEM_IN_SLOT_ON_VEHICLE", "VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE",
+	"VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "VEHICLE::_GET_MOD_SLOTS_FOR_VEHICLE", "ENTITY::IS_ENTITY_ON_SCREEN",
+	"ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "ENTITY::SET_ENTITY_HEADING", "ENTITY::FREEZE_ENTITY_POSITION",
+	"VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "ENTITY::GET_ENTITY_POPULATION_TYPE", "VEHICLE::IS_VEHICLE_SEAT_FREE",
+	"PATH::IS_POINT_ON_ROAD", "MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", "STREAMING::REQUEST_COLLISION_AT_COORD",
+	"PLAYER::GET_PLAYER_WANTED_LEVEL", "MAP::BLIP_ADD_FOR_COORDS", "MAP::SET_BLIP_COORDS", "MAP::REMOVE_BLIP",
+}
+
+function G.missing(): { string }
+	local list = {}
+	for _, name in G.NEEDED do
+		local ok, found = pcall(vise.native.resolve, name)
+		if not (ok and found) then table.insert(list, name) end
+	end
+	return list
+end
+
+return G

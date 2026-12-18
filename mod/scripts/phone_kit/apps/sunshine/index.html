@@ -1,0 +1,933 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sunshine</title>
+<style>
+  /* Sunshine Storage & Registry: a light app like the phone's own Messages and Contacts, with the
+     property app's dark header bar, and a sunset stripe of its own. Built for the d-pad: everything you can
+     press is a row or a button, and the focused one gets an orange outline. */
+  :root {
+    --bg: #E8E6E2; --card: #F8F7F4; --line: #D3D0CA; --ink: #1A1922; --muted: #6C6973;
+    --navy: #1E1B3A; --navy-2: #2A2650; --sun: #FFB627; --orange: #F47B20; --pink: #E0457B; --teal: #22BFA0;
+    --focus: #F47B20; --radius: 14px;
+    --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    color-scheme: light;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 400 15px/1.3 var(--font);
+    -webkit-font-smoothing: antialiased; overflow-x: hidden; scrollbar-width: none; user-select: none; }
+  html::-webkit-scrollbar { display: none; }
+  /* The window scrolls, not the body: phone-kit's base gives html and body height:100%, and with overflow-x hidden
+     the body became the scroller, so window.scrollBy (the right stick, and the SDK's scroll past the first or last
+     item) did nothing and the top of a screen could stay under the header. */
+  html, body { height: auto; }
+  body { overflow: visible; }
+  body {
+    /* a faint wallpaper of suns and palms, like the doodles behind Messages */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' fill='none' stroke='%23000' stroke-opacity='.035' stroke-width='2'%3E%3Ccircle cx='28' cy='30' r='9'/%3E%3Cpath d='M28 14v-6M28 52v-6M12 30H6M50 30h-6M17 19l-4-4M43 45l-4-4M17 41l-4 4M43 15l-4 4'/%3E%3Cpath d='M86 112V80M86 80c-8-8-20-6-24-2M86 80c8-8 20-6 24-2M86 80c-4-10-14-14-20-12M86 80c4-10 14-14 20-12'/%3E%3C/svg%3E");
+  }
+  [hidden] { display: none !important; }
+  /* the header bar stays on top: what gets focus scrolls into view below it, never under it */
+  html { scroll-padding-top: 76px; scroll-padding-bottom: 14px; }
+  button, [tabindex] { scroll-margin-top: 76px; scroll-margin-bottom: 14px; }
+  .thread > .bubble:first-child { scroll-margin-top: 230px; } /* the first message brings Marv's name into view */
+  button { all: unset; box-sizing: border-box; cursor: pointer; display: block; width: 100%; }
+  svg.i { width: 22px; height: 22px; display: block; fill: currentColor; flex: none; }
+
+  /* ---- header bar ---- */
+  .bar { position: sticky; top: 0; z-index: 5; background: var(--navy); color: #fff; }
+  .bar-in { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+  .bar .logo { width: 30px; height: 30px; flex: none; }
+  .bar .word { flex: 1; min-width: 0; }
+  .bar .name { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; line-height: 22px; }
+  .bar .sub { font-size: 10px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; opacity: .7; }
+  .bar .title { flex: 1; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { background: linear-gradient(90deg, #120F2A, #3A2F7A); border: 1px solid rgba(255,255,255,.18);
+    border-radius: 99px; padding: 4px 12px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stripe { height: 9px; background: linear-gradient(var(--sun) 0 3px, var(--orange) 3px 6px, var(--pink) 6px 9px); }
+
+  main { padding: 6px 12px 18px; }
+  .section { font-size: 17px; font-weight: 700; margin: 14px 4px 8px; display: flex; align-items: center; gap: 6px; }
+  .section .count { font-weight: 500; color: var(--muted); font-size: 14px; }
+  .stack { display: flex; flex-direction: column; gap: 8px; }
+
+  /* ---- rows (vehicles, lots, menu entries) ---- */
+  .row { position: relative; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px 10px 10px;
+    background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .row .ic { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; flex: none;
+    background: #E3E1DC; color: var(--navy); }
+  .row .ic.sun { background: linear-gradient(160deg, var(--sun), var(--orange)); color: #fff; }
+  .row .ic.teal { background: var(--teal); color: #fff; }
+  .row .ic.navy { background: var(--navy); color: var(--sun); }
+  .row .ic.pink { background: var(--pink); color: #fff; }
+  .row .tx { flex: 1; min-width: 0; }
+  .row .t { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .d { font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .row .chev { color: var(--muted); }
+  .row .chev svg { width: 18px; height: 18px; }
+  .row.static { border-style: dashed; background: transparent; }
+  .row.info { cursor: default; }
+  .dot { position: absolute; left: 8px; top: 8px; width: 11px; height: 11px; border-radius: 50%; background: #E5322D;
+    border: 2px solid var(--card); }
+
+  .row .ic img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+  .row .ic { position: relative; }
+  .row.unread .ic::after { content: ''; position: absolute; left: -1px; top: -1px; width: 12px; height: 12px; border-radius: 50%;
+    background: #E5322D; border: 2px solid var(--card); }
+  .chip.count { background: #E5322D; }
+
+  /* ---- the conversation: like the phone's Messages ---- */
+  .who { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 14px 0 6px; }
+  .who img { width: 72px; height: 72px; border-radius: 50%; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+  .who .n { font-size: 18px; font-weight: 800; }
+  .who .f { font-size: 13px; color: var(--muted); margin-top: -4px; }
+  .thread { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 4px; }
+  .bubble { max-width: 86%; align-self: flex-start; background: var(--card); border: 1.5px solid var(--line);
+    border-radius: 18px 18px 18px 6px; padding: 10px 13px; font-size: 15px; line-height: 1.38; }
+  .bubble.new { border-color: #E9B7A0; }
+  .bubble .go { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line);
+    font-weight: 700; font-size: 14px; color: var(--orange); }
+  .bubble .go svg { width: 15px; height: 15px; }
+  .bubble.pk-focus { border-color: transparent; }
+
+  .chip { flex: none; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; color: #fff; background: var(--muted); }
+  .chip.parked { background: var(--teal); }
+  .chip.out { background: var(--orange); }
+  .chip.with_you { background: var(--navy); }
+  .chip.home { background: #8A86A8; }
+  .chip.coming { background: var(--orange); }
+  .chip.delivered { background: var(--teal); }
+
+  /* the focus outline, like the native apps' coloured ring around the selected row */
+  .pk-focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+  .row.pk-focus, .card.pk-focus, .listing.pk-focus { border-color: transparent; }
+
+  /* ---- cards ---- */
+  .card { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .card .body { padding: 12px 14px 14px; }
+  .card .k { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .card .big { font-size: 21px; font-weight: 800; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .line { display: flex; align-items: center; gap: 8px; font-size: 15px; color: #45434C; margin-top: 6px; }
+  .card .line svg { width: 18px; height: 18px; color: #5B5864; }
+  .price { font-size: 22px; font-weight: 800; color: var(--pink); font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .price small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+
+  /* the "you're in a car at your lot" card: a dark card like BuckMe's balance card */
+  .offer { background: linear-gradient(150deg, #15122C, #2C255C); color: #fff; border: 2px solid #4B3F9A; border-radius: 18px;
+    padding: 14px 16px 16px; position: relative; overflow: hidden; }
+  .offer .k { font-size: 11px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--sun); }
+  .offer .big { font-size: 24px; font-weight: 800; margin-top: 2px; }
+  .offer .d { font-size: 13.5px; opacity: .75; margin-top: 2px; }
+  .offer .fee { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .offer .cta { margin-top: 10px; border: 1.5px solid rgba(255,255,255,.35); border-radius: 99px; padding: 7px 14px;
+    display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+  .offer .cta svg { width: 18px; height: 18px; }
+  .offer .glow { position: absolute; right: -40px; top: -40px; width: 140px; height: 140px; border-radius: 50%;
+    background: radial-gradient(var(--orange), transparent 70%); opacity: .45; }
+  .offer.pk-focus { outline-offset: 2px; }
+  .offer.info { background: var(--card); color: var(--ink); border: 1.5px dashed var(--line); }
+  .offer.info .k { color: var(--orange); }
+  .offer.info .d { opacity: 1; color: var(--muted); }
+
+  /* ---- listings: like the property app's cards ---- */
+  .listing { display: block; background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .art { height: 118px; position: relative; overflow: hidden;
+    background: linear-gradient(#FFCF6B 0%, #F79A55 38%, #E7698A 62%, #6E5C8F 62.5%, #4A4752 63%, #3C3A43 100%); }
+  .art .s { position: absolute; left: 50%; top: 26px; width: 64px; height: 64px; margin-left: -32px; border-radius: 50%;
+    background: linear-gradient(#FFE39A, #FFB627); box-shadow: 0 0 30px rgba(255, 200, 80, .7); }
+  .art .ground { position: absolute; left: 0; right: 0; bottom: 0; height: 44px;
+    background: repeating-linear-gradient(100deg, transparent 0 46px, rgba(255,255,255,.85) 46px 49px); opacity: .55; }
+  .art .palm { position: absolute; bottom: 38px; color: #2A2340; opacity: .9; }
+  .art .palm svg { width: 56px; height: 72px; }
+  .banner { text-align: center; font-weight: 800; font-size: 15px; padding: 4px 0; color: #10302A; background: var(--teal); }
+  .banner.sale { background: var(--sun); color: #3A2400; }
+  .owned { font-size: 22px; font-weight: 800; color: var(--pink); margin-top: 4px; }
+  .blurb { font-size: 13.5px; color: var(--muted); margin-top: 6px; }
+
+  /* ---- spaces on a lot ---- */
+  .spaces { display: flex; gap: 5px; margin-top: 8px; }
+  .spaces span { flex: 1; height: 8px; border-radius: 4px; background: #D9D6D0; }
+  .spaces span.on { background: var(--teal); }
+
+  /* ---- buttons ---- */
+  .btn { text-align: center; font-weight: 700; font-size: 16px; padding: 12px 14px; border-radius: 99px; background: var(--navy); color: #fff; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--line); }
+  .btn.danger { background: transparent; color: #C62D3A; border: 1.5px solid #E3B3B8; }
+  .btn.small { font-size: 14px; padding: 9px 12px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  /* ---- the lawyer's letter ---- */
+  .paper { background: #FCFBF7; border-radius: 6px; box-shadow: 0 1px 0 #D9D5CC, 0 8px 20px rgba(0,0,0,.08); padding: 18px 18px 16px;
+    color: #2A2830; position: relative; }
+  .lh { text-align: center; border-bottom: 2px solid #2A2830; padding-bottom: 8px; margin-bottom: 12px; }
+  .lh .firm { font: 700 16.5px/1.1 Georgia, "Times New Roman", serif; letter-spacing: .08em; }
+  .lh .what { font: italic 12px Georgia, serif; color: #6C6973; margin-top: 3px; }
+  .paper p { font: 14px/1.45 Georgia, "Times New Roman", serif; margin: 0 0 10px; }
+  .paper .sign { font: italic 22px "Segoe Script", "Brush Script MT", cursive; margin: 4px 0 0; }
+  .paper .signed { font: 12px Georgia, serif; color: #6C6973; }
+  .stamp { position: absolute; right: 16px; bottom: 26px; transform: rotate(-12deg); border: 3px solid var(--teal); color: var(--teal);
+    font: 800 18px var(--font); letter-spacing: .12em; padding: 2px 10px; border-radius: 6px; opacity: .85; }
+
+  /* ---- detail pages ---- */
+  .hero { border-radius: var(--radius); overflow: hidden; position: relative; height: 150px; display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 110%, #FFC75A, #F47B20 45%, #8C3E7A 80%, #2A2350); color: #fff; }
+  .hero svg { width: 96px; height: 96px; filter: drop-shadow(0 6px 10px rgba(0,0,0,.35)); }
+  .hero.parked { background: radial-gradient(circle at 50% 110%, #8EF0D7, #22BFA0 45%, #167A79 80%, #1E1B3A); }
+  .hero.with_you, .hero.out, .hero.home, .hero.delivered { background: radial-gradient(circle at 50% 110%, #FFC75A, #F47B20 45%, #8C3E7A 80%, #2A2350); }
+  .h1 { font-size: 24px; font-weight: 800; margin: 12px 4px 0; line-height: 1.15; }
+  .h1 + .d { margin: 2px 4px 0; color: var(--muted); font-size: 14px; }
+  .facts { margin-top: 12px; }
+  .facts .line { display: flex; gap: 10px; align-items: center; padding: 10px 4px; border-top: 1px solid var(--line); font-size: 15px; }
+  .facts .line:last-child { border-bottom: 1px solid var(--line); }
+  .facts svg { width: 20px; height: 20px; color: #5B5864; }
+  .facts .v { margin-left: auto; font-weight: 700; text-align: right; }
+  .gap { height: 14px; }
+  .kicker { font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  #spend-kinds .line { padding: 8px 2px; }
+  .row .amt { margin-left: auto; font-weight: 800; font-size: 16px; white-space: nowrap; padding-left: 8px; }
+  .row .amt.back { color: #1E9E7A; }
+  .fine { font-size: 12px; line-height: 16px; color: var(--muted); margin: 10px 4px 0; }
+  .log { margin: 0; padding: 0 4px 0 20px; font: 12px/16px Consolas, monospace; color: var(--muted); }
+
+  /* ---- closed ---- */
+  .closed { text-align: center; padding: 60px 20px; }
+  .closed svg { width: 84px; height: 84px; margin: 0 auto 12px; display: block; opacity: .9; }
+  .closed .h1 { margin: 0; }
+  .closed .d { color: var(--muted); margin-top: 6px; }
+
+  /* ---- confirm sheet ---- */
+  dialog.sheet { margin: auto 0 0; width: 100%; max-width: none; border: 0; padding: 18px 16px 16px; border-radius: 20px 20px 0 0;
+    background: var(--card); color: var(--ink); box-shadow: 0 -10px 30px rgba(0,0,0,.25); }
+  dialog.sheet::backdrop { background: rgba(15, 12, 35, .55); }
+  .sheet .k { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--orange); }
+  .sheet .t { font-size: 21px; font-weight: 800; margin-top: 2px; }
+  .sheet .d { font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .sheet .amount { font-size: 30px; font-weight: 800; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  .sheet .bal { font-size: 13px; color: var(--muted); }
+  .sheet .pair { margin-top: 14px; }
+
+  .toast { position: fixed; left: 12px; right: 12px; bottom: 14px; z-index: 9; background: var(--navy); color: #fff;
+    border-radius: 14px; padding: 11px 14px; font-size: 14px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+  .toast.bad { background: #8E1F2C; }
+  .about { text-align: center; font-size: 12px; color: var(--muted); margin-top: 18px; }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="bar-in">
+    <span class="logo" data-svg="logo"></span>
+    <div class="word" id="bar-word"><div class="name">Sunshine</div><div class="sub">Storage &amp; Registry</div></div>
+    <div class="title" id="bar-title" hidden></div>
+    <span class="pill" id="bank" hidden></span>
+  </div>
+  <div class="stripe"></div>
+</header>
+
+<main>
+  <!-- No story loaded, or the script isn't running -->
+  <section class="screen closed" id="s-closed" hidden>
+    <span data-svg="logo"></span>
+    <div class="h1">We're closed</div>
+    <div class="d" id="closed-why">…</div>
+  </section>
+
+  <!-- Before the LLC, and later from the mail row: the lawyer's letter -->
+  <section class="screen" id="s-letter" hidden>
+    <div class="gap"></div>
+    <div class="paper">
+      <div class="lh"><div class="firm">TOLLIVER &amp; ASSOCIATES</div><div class="what">Attorneys at Law · Business Formation · Discretion</div></div>
+      <p>Word is you've got more cars than parking. In Leonida that's a problem: tickets, tows, the impound, and a DMV
+        that takes it personally.</p>
+      <p>Here's my idea. We form a company: <b>Sunshine Storage &amp; Registry LLC</b>. Your company buys the lots,
+        your company registers the cars, and when the state comes asking, it asks a filing cabinet in my office.</p>
+      <p>My fee for the paperwork is a one-time <b class="llc-fee">$25,000</b>. After that, you're in business.</p>
+      <div class="sign">Marv</div>
+      <div class="signed">Marv Tolliver, Esq.</div>
+      <div class="stamp" id="paid" hidden>FILED</div>
+    </div>
+    <div class="gap"></div>
+    <button class="btn" id="form-llc">Form the LLC · <span class="llc-fee">$25,000</span></button>
+  </section>
+
+  <!-- Home -->
+  <section class="screen" id="s-home" hidden>
+    <div class="gap" style="height:8px"></div>
+    <div id="offer-box"></div>
+
+    <div class="section">My Vehicles <span class="count" id="car-count"></span></div>
+    <div class="stack" id="cars"></div>
+    <div class="row static" id="cars-empty"><span class="ic"><span data-svg="car"></span></span>
+      <div class="tx"><div class="t">No vehicles on file</div><div class="d" id="cars-empty-d">Drive one to your lot and register it.</div></div></div>
+
+    <div class="section">My Lots</div>
+    <div class="stack" id="my-lots"></div>
+    <div class="row static" id="lots-empty"><span class="ic"><span data-svg="pin"></span></span>
+      <div class="tx"><div class="t">You don't own a lot yet</div><div class="d">Browse the listings below.</div></div></div>
+
+    <div class="section">Sunshine</div>
+    <div class="stack">
+      <button class="row" id="to-market"><span class="ic sun"><span data-svg="store"></span></span>
+        <div class="tx"><div class="t">Lots for Sale</div><div class="d" id="market-d"></div></div><span class="chev" data-svg="chev"></span></button>
+      <button class="row" id="to-mail"><span class="ic"><img src="marv.png" alt=""></span>
+        <div class="tx"><div class="t" id="mail-t">Marv Tolliver</div><div class="d" id="mail-d">Tolliver &amp; Associates</div></div><span class="chev" id="mail-chev" data-svg="chev"></span></button>
+      <button class="row" id="to-driver" hidden><span class="ic sun"><span data-svg="key"></span></span>
+        <div class="tx"><div class="t" id="driver-t">Hire a driver</div><div class="d" id="driver-d"></div></div><span class="chev" id="driver-chev" data-svg="chev"></span></button>
+      <button class="row" id="to-spend"><span class="ic sun"><span data-svg="receipt"></span></span>
+        <div class="tx"><div class="t">Spending</div><div class="d" id="spend-d"></div></div><span class="chev" data-svg="chev"></span></button>
+      <button class="row" id="to-tools"><span class="ic"><span data-svg="info"></span></span>
+        <div class="tx"><div class="t" id="tools-t">About</div><div class="d" id="tools-d">Activity, version</div></div><span class="chev" data-svg="chev"></span></button>
+    </div>
+    <div class="about" id="about">korpsicle/real-garages-vi v0.6.0</div>
+  </section>
+
+  <!-- Lots for sale -->
+  <section class="screen" id="s-market" hidden>
+    <div class="gap" style="height:8px"></div>
+    <div class="stack" id="listings"></div>
+  </section>
+
+  <!-- One lot -->
+  <section class="screen" id="s-lot" hidden>
+    <div class="gap" style="height:8px"></div>
+    <div class="card"><div class="art" id="lot-art"></div><div class="banner">Owned</div>
+      <div class="body"><div class="big" id="lot-name"></div><div class="blurb" id="lot-blurb"></div>
+        <div class="line"><span data-svg="car"></span><span id="lot-spaces"></span></div>
+        <div class="line"><span data-svg="pin"></span><span id="lot-where"></span></div>
+        <div class="spaces" id="lot-bar"></div></div></div>
+    <div class="section">Spaces</div>
+    <div class="stack" id="lot-cars"></div>
+  </section>
+
+  <!-- One vehicle -->
+  <section class="screen" id="s-car" hidden>
+    <div class="gap" style="height:8px"></div>
+    <div class="hero" id="car-hero"><span id="car-hero-ic"></span></div>
+    <div class="h1" id="car-title"></div>
+    <div class="d" id="car-cat"></div>
+    <div class="facts">
+      <div class="line"><span data-svg="dot"></span>Status<span class="v" id="car-state"></span></div>
+      <div class="line"><span data-svg="pin"></span>Kept at<span class="v" id="car-lot"></span></div>
+      <div class="line"><span data-svg="ruler"></span><span id="car-dist-k">Distance</span><span class="v" id="car-dist"></span></div>
+      <div class="line"><span data-svg="wrench"></span>Condition<span class="v" id="car-cond"></span></div>
+      <div class="line"><span data-svg="receipt"></span>Spent on it<span class="v" id="car-spent"></span></div>
+    </div>
+    <div class="fine" id="car-hint"></div>
+    <div class="gap"></div>
+    <div class="stack">
+      <button class="btn" id="car-deliver">Deliver to me</button>
+      <button class="btn danger" id="car-cancel">Cancel registration</button>
+    </div>
+  </section>
+
+  <!-- Spending -->
+  <section class="screen" id="s-spend" hidden>
+    <div class="gap" style="height:8px"></div>
+    <div class="card" id="spend-card" tabindex="0"><div class="body">
+      <div class="kicker">Spent with Sunshine</div><div class="big" id="spend-total"></div>
+      <div class="facts" id="spend-kinds"></div></div></div>
+    <div class="section">Recent</div>
+    <div class="stack" id="spend-recent"></div>
+    <div class="row static" id="spend-empty"><span class="ic"><span data-svg="receipt"></span></span>
+      <div class="tx"><div class="t">Nothing yet</div><div class="d">Fees and deliveries show up here.</div></div></div>
+    <div class="fine">Sunshine keeps its own books: these payments aren't in the bank's history. Totals are kept for good,
+      the list holds the last 20.</div>
+  </section>
+
+  <!-- Marv's messages -->
+  <section class="screen" id="s-thread" hidden>
+    <div class="who"><img src="marv.png" alt=""><div class="n">Marv Tolliver</div><div class="f">Tolliver &amp; Associates · Attorney at Law</div></div>
+    <div class="thread" id="thread"></div>
+    <div class="fine" style="text-align:center">Marv's messages stay in this app, not in your phone's Messages.</div>
+  </section>
+
+  <!-- About & field tools -->
+  <section class="screen" id="s-tools" hidden>
+    <div class="section">About</div>
+    <div class="fine" style="margin-top:0">Sunshine Storage &amp; Registry is the Real Garages VI mod. Your vehicles are on file
+      with Sunshine, kept by the mod in your story save. If the mod is removed they wait in its records, and they're
+      back as you left them when it's installed again.</div>
+    <div class="about" id="about2"></div>
+    <div class="section">Activity</div>
+    <ul class="log" id="notes"></ul>
+    <div id="dev-tools" hidden>
+    <div class="section">Field Tools</div>
+    <div class="fine" style="margin-top:0">For setting up lots. Stand where a car should park, facing the way it should face.</div>
+    <div class="gap" style="height:8px"></div>
+    <div class="stack">
+      <button class="btn ghost small" id="dev-mark">Mark this spot (new lot)</button>
+      <div class="pair">
+        <button class="btn ghost small" id="dev-add">Place slot here</button>
+        <button class="btn ghost small" id="dev-reset">Reset slots</button>
+      </div>
+      <button class="btn ghost small" id="dev-replay">Replay Marv's messages</button>
+      <button class="btn ghost small" id="dev-fire">Let the driver go</button>
+    </div>
+    <ul class="log" id="cars-debug" style="margin-top:12px"></ul>
+    </div>
+  </section>
+</main>
+
+<dialog class="sheet" id="sheet">
+  <div class="k" id="sh-k"></div>
+  <div class="t" id="sh-t"></div>
+  <div class="d" id="sh-d"></div>
+  <div class="amount" id="sh-amount"></div>
+  <div class="bal" id="sh-bal"></div>
+  <div class="pair">
+    <button class="btn ghost" id="sh-no">Cancel</button>
+    <button class="btn" id="sh-yes"></button>
+  </div>
+</dialog>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+  const VERSION = '0.6.0'; // keep in step with the repo's VERSION file
+  const $ = (id) => document.getElementById(id);
+  const dollars = (n) => '$' + Number(n).toLocaleString('en-US');
+  const why = (e) => (e && e.message ? e.message : String(e));
+  const show = (el, on) => { if (el.hidden === !!on) el.hidden = !on; };
+  const setText = (el, t) => { t = t == null ? '' : String(t); if (el.textContent !== t) el.textContent = t; };
+  // Distances as the game's map shows them: feet up close, miles further out.
+  function imperial(m) {
+    const ft = m * 3.28084, mi = m / 1609.344;
+    return mi < 0.1 ? `${Math.round(ft / 10) * 10} ft` : `${mi.toFixed(mi < 10 ? 1 : 0)} mi`;
+  }
+  // A test preview (outside the game) sets window.SSR_DEMO to answer the script's calls.
+  const call = (fn, ...a) => (window.SSR_DEMO ? window.SSR_DEMO(fn, ...a) : phone.call(fn, ...a));
+
+  // ---- icons: solid shapes like the phone's own -------------------------------------------------------------
+  const SVG = {
+    logo: '<svg viewBox="0 0 32 32" class="i" style="width:100%;height:100%"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD36A"/><stop offset=".55" stop-color="#F47B20"/><stop offset="1" stop-color="#E0457B"/></linearGradient></defs><circle cx="16" cy="16" r="15" fill="url(#g)"/><path d="M1 18h30v2H1zM2 22.5h28v2H2zM4.5 27h23v2h-23z" fill="#1E1B3A"/></svg>',
+    car: '<svg viewBox="0 0 24 24" class="i"><path d="M6.6 5.2A2.5 2.5 0 0 1 8.9 3.7h6.2a2.5 2.5 0 0 1 2.3 1.5L19 9h.6a1.4 1.4 0 0 1 0 2.8H21v6.2a1 1 0 0 1-1 1h-1.6a1 1 0 0 1-1-1V17H6.6v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6.2h1.4a1.4 1.4 0 0 1 0-2.8H5zM8.6 6l-1.3 3.4h9.4L15.4 6zM6.8 12.3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm10.4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
+    bike: '<svg viewBox="0 0 24 24" class="i"><path d="M9 3h6v2h-2.1v2.3l1.9 1.2V7h3v2.6l-3.6 1.4.8 1.3V20a2 2 0 0 1-4 0v-3h-.2v3a2 2 0 0 1-4 0v-7.7l.8-1.3L3.9 9.6V7h3v1.5l1.9-1.2V5H9zM10 13.5h4V11h-4z"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" class="i"><path d="M12 2a7 7 0 0 1 7 7c0 5.2-7 13-7 13S5 14.2 5 9a7 7 0 0 1 7-7zm0 4.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z"/></svg>',
+    store: '<svg viewBox="0 0 24 24" class="i"><path d="M4 4h16l1.5 5a3 3 0 0 1-5 2.2 3 3 0 0 1-4.5 0 3 3 0 0 1-4.5 0A3 3 0 0 1 2.5 9zM4 13.2a4.8 4.8 0 0 0 2.5.3V20h4v-4h3v4h4v-6.5a4.8 4.8 0 0 0 2.5-.3V22H4z"/></svg>',
+    mail: '<svg viewBox="0 0 24 24" class="i"><path d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1.5 2.2v.6l7.5 5 7.5-5v-.6zm0 3V17h15v-6.8L12 15.2z"/></svg>',
+    info: '<svg viewBox="0 0 24 24" class="i"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm-1.3 8v8h2.6v-8zm1.3-4.3a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z"/></svg>',
+    key: '<svg viewBox="0 0 24 24" class="i"><path d="M7.5 9a5.5 5.5 0 0 1 10.7-1.8A5.5 5.5 0 0 1 13 14.4V16h-2v2H9v2H5v-3.6l5.1-5.1A5.5 5.5 0 0 1 7.5 9zm8-1.8a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z"/></svg>',
+    receipt: '<svg viewBox="0 0 24 24" class="i"><path d="M6 2.5h12a1 1 0 0 1 1 1v18l-2.5-1.6-2.5 1.6-2-1.6-2 1.6-2.5-1.6L5 21.5v-18a1 1 0 0 1 1-1zm2.5 5h7m-7 4h7m-7 4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    wrench: '<svg viewBox="0 0 24 24" class="i"><path d="M21.7 6.3a6 6 0 0 1-8.2 7.1l-7.3 7.3a2.1 2.1 0 0 1-3-3l7.3-7.3a6 6 0 0 1 7.1-8.2l-3.7 3.7.6 2.9 2.9.6z"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" class="i"><path d="M8.6 4.6 10 3.2 18.8 12 10 20.8l-1.4-1.4 7.4-7.4z"/></svg>',
+    dot: '<svg viewBox="0 0 24 24" class="i"><circle cx="12" cy="12" r="5"/></svg>',
+    ruler: '<svg viewBox="0 0 24 24" class="i"><path d="M2 12l5-5v3.5h10V7l5 5-5 5v-3.5H7V17z"/></svg>',
+    palm: '<svg viewBox="0 0 56 72" class="i"><path d="M29 72h-4c1-14 2-26 1-40l3 .4c1 14 1 26 0 39.6zM27 30C20 18 8 18 2 24c8-2 16 0 25 6zm0 0c-3-12-12-20-22-19 9 3 16 10 22 19zm0 0c4-12 14-18 24-15-10 2-17 7-24 15zm0 0c8-8 20-8 27-1-9-2-18-2-27 1zm0 0c1-10-2-20-8-26 3 8 6 17 8 26z"/></svg>',
+  };
+  const svgEl = (name) => { const t = document.createElement('template'); t.innerHTML = SVG[name]; return t.content.firstChild; };
+  const hydrate = (root) => { for (const el of root.querySelectorAll('[data-svg]')) if (!el.firstChild) el.appendChild(svgEl(el.dataset.svg)); };
+  const isBike = (c) => /Motorcycle/.test(c.category || '');
+  const STATE = { parked: 'Parked', with_you: 'With you', out: 'Out', home: 'Going home', delivered: 'Delivered' };
+  // a car on its way to you shows as that, whatever it was before
+  const stateOf = (c) => (c.coming != null ? 'coming' : c.state);
+  const stateName = (c) => (c.coming != null ? 'On its way' : STATE[c.state] || 'Out');
+
+  // ---- screens and the B button -----------------------------------------------------------------------------
+  // A screen is the page's hash, so B (the browser's back) returns from a vehicle to the list, then out of the app.
+  // Focus goes to the element marked autofocus: the one you came back to, or the screen's first button.
+  const lastFocus = {};
+  let focused = null;
+  phone.on('focus', (el) => { focused = el; const r = route().name; if (el && !$('sheet').open) lastFocus[r] = el; });
+  function route() {
+    const [name, id] = location.hash.replace(/^#/, '').split('/');
+    return { name: name || 'home', id };
+  }
+  function setAutofocus(el) {
+    for (const o of document.querySelectorAll('[autofocus]')) if (o !== el) o.removeAttribute('autofocus');
+    if (el) el.setAttribute('autofocus', '');
+  }
+  const go = (hash) => { location.hash = hash; };
+  addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
+
+  // where focus starts on a screen: the newest message in the conversation, else the first button
+  function firstButton(screen) {
+    if (screen.id === 's-spend') return $('spend-card');
+    if (screen.id === 's-thread') { const b = screen.querySelectorAll('.bubble'); if (b.length) return b[b.length - 1]; }
+    return screen.querySelector('button:not([hidden]):not([disabled])');
+  }
+
+  // ---- the confirm sheet ------------------------------------------------------------------------------------
+  let sheetDone = null;
+  function confirmSheet({ k, t, d, amount, yes, danger }) {
+    setText($('sh-k'), k); setText($('sh-t'), t); setText($('sh-d'), d || '');
+    setText($('sh-amount'), amount == null ? '' : dollars(amount)); show($('sh-amount'), amount != null);
+    const bank = last && last.bank >= 0 ? last.bank : null;
+    setText($('sh-bal'), amount != null && bank != null ? `Bank balance ${dollars(bank)} · after ${dollars(bank - amount)}` : '');
+    setText($('sh-yes'), yes);
+    $('sh-yes').style.background = danger ? '#C62D3A' : '';
+    const opener = focused;
+    return new Promise((resolve) => {
+      // the opener keeps autofocus (it's first in the page), so focus returns to it when the sheet closes;
+      // while the sheet is open, focus stays inside it and starts on the sheet's own autofocus button
+      setAutofocus(opener);
+      const inside = danger ? $('sh-no') : $('sh-yes');
+      sheetDone = (ok) => { sheetDone = null; inside.removeAttribute('autofocus'); $('sheet').close(); resolve(ok); };
+      inside.setAttribute('autofocus', '');
+      $('sheet').showModal();
+    });
+  }
+  $('sh-yes').addEventListener('click', () => sheetDone && sheetDone(true));
+  $('sh-no').addEventListener('click', () => sheetDone && sheetDone(false));
+  $('sheet').addEventListener('close', () => sheetDone && sheetDone(false));
+
+  let toastT = null;
+  function toast(text, bad) {
+    setText($('toast'), text); $('toast').classList.toggle('bad', !!bad); show($('toast'), true);
+    clearTimeout(toastT); toastT = setTimeout(() => show($('toast'), false), 3500);
+  }
+
+  async function act(fn, args, done) {
+    try {
+      const s = await call(fn, ...args);
+      take(s);
+      if (done) { toast(done); call('notify', done).catch(() => {}); }
+      return true;
+    } catch (e) { toast(why(e), true); return false; }
+  }
+
+  // ---- lists, updated in place so the d-pad focus stays put ----------------------------------------------------
+  function keyedList(box, items, make, update) {
+    const seen = new Set();
+    let prev = null;
+    for (const it of items) {
+      const key = String(it.id);
+      seen.add(key);
+      let el = box.querySelector(`:scope > [data-key="${CSS.escape(key)}"]`);
+      if (!el) { el = make(it); el.dataset.key = key; hydrate(el); }
+      const want = prev ? prev.nextSibling : box.firstChild;
+      if (el !== want) box.insertBefore(el, want);
+      update(el, it);
+      prev = el;
+    }
+    for (const el of [...box.children]) if (!seen.has(el.dataset.key)) el.remove();
+  }
+  function row(icon, onPress) {
+    const el = document.createElement(onPress ? 'button' : 'div');
+    el.className = 'row' + (onPress ? '' : ' static');
+    el.innerHTML = `<span class="ic"><span data-svg="${icon}"></span></span><div class="tx"><div class="t"></div><div class="d"></div></div>`;
+    if (onPress) el.addEventListener('click', onPress);
+    return el;
+  }
+  function chipOn(el, cls, text) {
+    let c = el.querySelector('.chip');
+    if (!c) { c = document.createElement('span'); el.appendChild(c); }
+    const want = 'chip ' + cls;
+    if (c.className !== want) c.className = want;
+    setText(c, text);
+  }
+
+  // An empty Luau table reaches the page as {} rather than []: lists are read through this.
+  const list = (x) => Array.isArray(x) ? x : (x && typeof x === 'object' ? Object.values(x) : []);
+
+  function carLine(c) {
+    if (c.coming != null) return c.coming > 0 ? `Arriving in ${c.coming} s` : 'Arriving any moment';
+    if (c.state === 'delivered') return c.away != null ? `Delivered · ${imperial(c.away)} from you` : 'Delivered near you';
+    if (c.state === 'parked') return `${c.lot_name} · Space ${c.slot}`;
+    if (c.state === 'with_you') return 'Out with you';
+    if (c.state === 'home') return `On its way back to ${c.lot_name}`;
+    return c.away != null ? `Left ${imperial(c.away)} from you` : 'Out · last seen with you';
+  }
+
+  // ---- drawing ------------------------------------------------------------------------------------------------
+  let last = null;
+  let readSent = false;
+  const seenUnread = new Set(); // messages that were unread when you opened the conversation: they stay marked new
+  function take(s) {
+    if (s && s.open) { s.lots = list(s.lots); s.cars = list(s.cars); s.notes = list(s.notes); s.messages = list(s.messages); }
+    last = s;
+    draw();
+  }
+
+  function draw() {
+    const s = last;
+    let r = route();
+    let screenId;
+    if (!s || !s.open) screenId = 's-closed';
+    else if (!s.llc) screenId = 's-letter';
+    else if (r.name === 'letter') screenId = 's-letter';
+    else if (r.name === 'mail') screenId = 's-thread';
+    else if (r.name === 'market' || r.name === 'tools' || r.name === 'spend') screenId = 's-' + r.name;
+    else if (r.name === 'car' && s.cars.some((c) => String(c.id) === r.id)) screenId = 's-car';
+    else if (r.name === 'lot' && s.lots.some((l) => l.id === r.id && l.owned)) screenId = 's-lot';
+    else {
+      // a vehicle or lot that's gone (cancelled, or a save loaded): back to the list
+      if (r.name !== 'home' && (r.name === 'car' || r.name === 'lot')) { history.back(); }
+      screenId = 's-home';
+    }
+
+    if (s && s.open) fill(s, r);
+    if (!s || !s.open) setText($('closed-why'), s ? s.why : 'Our script is not running.');
+
+    // the header: the wordmark at home, a title elsewhere
+    const nSale = s && s.lots ? s.lots.filter((l) => !l.owned).length : 0;
+    const titles = { 's-market': `${nSale} Lot${nSale === 1 ? '' : 's'} for Sale`, 's-tools': 'About',
+      's-letter': 'Tolliver & Associates', 's-thread': 'Messages', 's-car': 'My Vehicle', 's-lot': 'My Lot', 's-spend': 'Spending' };
+    const t = titles[screenId];
+    show($('bar-word'), !t || (screenId === 's-letter' && s && !s.llc)); show($('bar-title'), !!t && !(screenId === 's-letter' && s && !s.llc));
+    setText($('bar-title'), t || '');
+    if (s && s.open && s.bank >= 0) { setText($('bank'), dollars(s.bank)); show($('bank'), true); } else show($('bank'), false);
+
+    const screen = $(screenId);
+    if (screen.hidden) {
+      const back = lastFocus[route().name];
+      setAutofocus(back && screen.contains(back) && !back.hidden ? back : firstButton(screen));
+      for (const el of document.querySelectorAll('.screen')) show(el, el === screen);
+    }
+  }
+
+  function fill(s, r) {
+    for (const el of document.querySelectorAll('.llc-fee')) setText(el, dollars(s.llc_fee));
+    show($('paid'), !!s.llc); show($('form-llc'), !s.llc);
+    if (!s.llc) return;
+
+    // the vehicle you're sitting in
+    const box = $('offer-box');
+    const o = s.current;
+    const kind = !o ? '' : o.registered ? 'registered' : o.ok ? 'ok' : 'no';
+    if (box.dataset.kind !== kind) {
+      box.dataset.kind = kind;
+      box.innerHTML = '';
+      if (kind === 'ok') {
+        const b = document.createElement('button');
+        b.className = 'offer';
+        b.innerHTML = `<div class="glow"></div><div class="k">Register this vehicle</div><div class="big"></div><div class="d"></div>
+          <div class="fee"></div><div class="cta"><span data-svg="chev"></span><span>Register with Sunshine</span></div>`;
+        b.addEventListener('click', register);
+        box.appendChild(b);
+      } else if (kind) {
+        const d = document.createElement('div');
+        d.className = 'offer info';
+        d.innerHTML = '<div class="k"></div><div class="big"></div><div class="d"></div>';
+        box.appendChild(d);
+      }
+      hydrate(box);
+    }
+    if (kind) {
+      const el = box.firstChild;
+      setText(el.querySelector('.big'), o.title);
+      if (kind === 'ok') {
+        setText(el.querySelector('.d'), `${o.category} · kept at ${o.lot}`);
+        setText(el.querySelector('.fee'), dollars(o.fee) + (o.estimate ? ' est.' : ''));
+      } else if (kind === 'registered') {
+        setText(el.querySelector('.k'), 'On file'); setText(el.querySelector('.d'), 'This vehicle is registered with Sunshine.');
+      } else {
+        setText(el.querySelector('.k'), 'Not registered');
+        setText(el.querySelector('.d'), [o.category, o.fee != null ? `${o.off_books ? 'Off the books' : 'Registration'} ${dollars(o.fee)}${o.estimate ? ' (est.)' : ''}` : '', o.why].filter(Boolean).join(' · '));
+      }
+    }
+
+    // vehicles
+    const carSort = (c) => ({ with_you: 0, coming: 1, delivered: 1, out: 2, home: 3, parked: 4 }[stateOf(c)] ?? 5);
+    const cars = [...s.cars].sort((a, b) => carSort(a) - carSort(b) || a.id - b.id);
+    keyedList($('cars'), cars, (c) => {
+      return row(isBike(c) ? 'bike' : 'car', () => go('car/' + c.id));
+    }, (el, c) => {
+      const ic = el.querySelector('.ic');
+      const want = 'ic' + (c.state === 'parked' ? '' : ' teal');
+      if (ic.className !== want) ic.className = want;
+      setText(el.querySelector('.t'), c.title);
+      setText(el.querySelector('.d'), carLine(c));
+      chipOn(el, stateOf(c), stateName(c));
+    });
+    setText($('car-count'), s.cars.length ? String(s.cars.length) : '');
+    show($('cars-empty'), s.cars.length === 0);
+    const mine = s.lots.filter((l) => l.owned);
+    setText($('cars-empty-d'), mine.length ? `Drive one to ${mine[0].name} and register it.` : 'Buy a lot first, then register vehicles there.');
+
+    // lots you own
+    keyedList($('my-lots'), mine, (l) => row('pin', () => go('lot/' + l.id)), (el, l) => {
+      el.querySelector('.ic').className = 'ic pink';
+      setText(el.querySelector('.t'), l.name);
+      setText(el.querySelector('.d'), `${l.used} of ${l.slots} spaces used` + (l.distance != null ? ` · ${imperial(l.distance)}` : ''));
+    });
+    show($('lots-empty'), mine.length === 0);
+    const forSale = s.lots.filter((l) => !l.owned).length;
+    setText($('market-d'), forSale ? `${forSale} available` : 'You own every lot on the market');
+
+    // listings
+    keyedList($('listings'), s.lots, (l) => {
+      const b = document.createElement('button');
+      b.className = 'listing';
+      b.innerHTML = `<div class="art"><div class="s"></div><div class="ground"></div><span class="palm" style="left:14px" data-svg="palm"></span>
+          <span class="palm" style="right:10px;transform:scaleX(-1) scale(.8);transform-origin:bottom" data-svg="palm"></span></div>
+        <div class="banner"></div><div class="card" style="border:0;border-radius:0"><div class="body">
+        <div class="big"></div><div class="price"></div><div class="owned">Owned</div><div class="blurb"></div>
+        <div class="line"><span data-svg="car"></span><span class="sp"></span></div>
+        <div class="line"><span data-svg="pin"></span><span class="wh"></span></div></div></div>`;
+      b.addEventListener('click', () => {
+        const lot = last.lots.find((x) => x.id === l.id);
+        if (!lot) return;
+        if (lot.owned) return go('lot/' + lot.id);
+        buyLot(lot);
+      });
+      return b;
+    }, (el, l) => {
+      const ban = el.querySelector('.banner');
+      setText(ban, l.owned ? 'Sold' : 'For Sale');
+      ban.className = 'banner' + (l.owned ? '' : ' sale');
+      setText(el.querySelector('.big'), l.name);
+      setText(el.querySelector('.price'), dollars(l.price)); show(el.querySelector('.price'), !l.owned);
+      show(el.querySelector('.owned'), l.owned);
+      setText(el.querySelector('.blurb'), l.blurb || ''); show(el.querySelector('.blurb'), !!l.blurb);
+      setText(el.querySelector('.sp'), `${l.slots} Parking Space${l.slots === 1 ? '' : 's'}`);
+      setText(el.querySelector('.wh'), [l.area, l.distance != null ? `${imperial(l.distance)} away` : ''].filter(Boolean).join(' · '));
+    });
+
+    // one lot
+    if (r.name === 'lot') {
+      const l = s.lots.find((x) => x.id === r.id);
+      if (l) {
+        const art = $('lot-art');
+        if (!art.firstChild) { art.innerHTML = '<div class="s"></div><div class="ground"></div><span class="palm" style="left:14px" data-svg="palm"></span>'; hydrate(art); }
+        setText($('lot-name'), l.name);
+        setText($('lot-blurb'), l.blurb || ''); show($('lot-blurb'), !!l.blurb);
+        setText($('lot-spaces'), `${l.used} of ${l.slots} spaces used`);
+        setText($('lot-where'), [l.area, l.distance != null ? `${imperial(l.distance)} away` : ''].filter(Boolean).join(' · ') || '—');
+        const bar = $('lot-bar');
+        const marks = Array.from({ length: l.slots }, (_, i) => s.cars.some((c) => c.lot === l.id && c.slot === i + 1) ? 'on' : '').join();
+        if (bar.dataset.m !== marks) { bar.dataset.m = marks; bar.innerHTML = marks.split(',').map((m) => `<span class="${m}"></span>`).join(''); }
+        const spaces = Array.from({ length: l.slots }, (_, i) => {
+          const c = s.cars.find((x) => x.lot === l.id && x.slot === i + 1);
+          return { id: (i + 1) + ':' + (c ? c.id : ''), n: i + 1, c };
+        });
+        keyedList($('lot-cars'), spaces, (sp) => sp.c ? row(isBike(sp.c) ? 'bike' : 'car', () => go('car/' + sp.c.id)) : row('dot', null), (el, sp) => {
+          setText(el.querySelector('.t'), sp.c ? sp.c.title : 'Empty');
+          setText(el.querySelector('.d'), `Space ${sp.n}` + (!sp.c ? ' · free' : sp.c.state === 'parked' ? '' : ' · ' + carLine(sp.c)));
+          if (sp.c) chipOn(el, stateOf(sp.c), stateName(sp.c));
+        });
+      }
+    }
+
+    // one vehicle
+    if (r.name === 'car') {
+      const c = s.cars.find((x) => String(x.id) === r.id);
+      if (c) {
+        const hero = $('car-hero');
+        const want = 'hero ' + (c.coming != null ? 'out' : c.state);
+        if (hero.className !== want) hero.className = want;
+        const ic = isBike(c) ? 'bike' : 'car';
+        if ($('car-hero-ic').dataset.svg !== ic) { $('car-hero-ic').dataset.svg = ic; $('car-hero-ic').innerHTML = SVG[ic]; }
+        setText($('car-title'), c.title);
+        setText($('car-cat'), c.category || 'Vehicle');
+        setText($('car-state'), stateName(c));
+        setText($('car-lot'), `${c.lot_name} · Space ${c.slot}`);
+        const out = c.state !== 'parked';
+        setText($('car-dist-k'), out && c.away != null ? 'Left' : 'Lot is');
+        const d = out && c.away != null ? c.away : c.distance;
+        setText($('car-dist'), d == null ? '—' : `${imperial(d)} from you`);
+        const q = c.quote || {};
+        setText($('car-spent'), dollars(c.spent || 0));
+        setText($('car-cond'), q.damage > 0 ? (q.damage >= 95 ? 'Wrecked' : `${100 - q.damage}%`) : 'Like new');
+        setText($('car-deliver'), 'Deliver to me · ' + (q.free ? 'free run' : dollars(q.total || 0)));
+        show($('car-deliver'), c.state !== 'with_you' && c.state !== 'delivered' && c.coming == null);
+        if (c.coming != null) setText($('car-hint'), 'Sunshine is bringing it to a road near you. It\'ll be marked on your map.');
+        else setText($('car-hint'), {
+          delivered: 'Waiting for you nearby, marked on your map.',
+          parked: 'Waiting on its space. Get in and drive it away whenever you like.',
+          with_you: 'Bring it back to a free space at your lot to park it, or leave it anywhere: Sunshine collects it once you\'ve moved on.',
+          out: 'Sunshine collects it once you\'re in another vehicle and a quarter mile away from it.',
+          home: 'Sunshine is bringing it back to its space.',
+        }[c.state] || '');
+      }
+    }
+
+    // Marv's messages: the home row, and the conversation (newest at the bottom)
+    const msgs = s.messages;
+    const latest = msgs[msgs.length - 1];
+    setText($('mail-d'), latest ? latest.preview : 'Tolliver & Associates');
+    $('to-mail').classList.toggle('unread', s.unread > 0);
+    if (s.unread > 0) chipOn($('to-mail'), 'count', String(s.unread)); else { const c = $('to-mail').querySelector('.chip'); if (c) c.remove(); }
+    show($('mail-chev'), !(s.unread > 0));
+    const dr = s.driver;
+    show($('to-driver'), !!dr && (dr.hired || dr.offered));
+    if (dr) {
+      setText($('driver-t'), dr.hired ? dr.name : 'Hire a driver');
+      setText($('driver-d'), dr.hired ? `${dr.left} of ${dr.per_day} free runs left today` : `${dr.name} · driver & mechanic · ${dollars(dr.price)}`);
+      // hired, it's just his status: nothing to open
+      show($('driver-chev'), !dr.hired);
+      $('to-driver').classList.toggle('info', !!dr.hired);
+    }
+    show($('dev-tools'), !!s.dev);
+    setText($('tools-t'), s.dev ? 'About & Field Tools' : 'About');
+    setText($('tools-d'), s.dev ? 'Activity, version, lot setup' : 'Activity, version');
+    const sp = s.spending || { total: 0, kinds: [], recent: [] };
+    const kinds = list(sp.kinds), recent = list(sp.recent);
+    setText($('spend-d'), sp.total > 0 ? `${dollars(sp.total)} all told` : 'Fees, deliveries and repairs');
+    setText($('spend-total'), dollars(sp.total));
+    const kindsBox = $('spend-kinds');
+    kindsBox.textContent = '';
+    for (const k of kinds) {
+      if (!k.amount) continue;
+      const l = document.createElement('div');
+      l.className = 'line';
+      l.append(k.name);
+      const v = document.createElement('span'); v.className = 'v'; v.textContent = dollars(k.amount);
+      l.append(v);
+      kindsBox.append(l);
+    }
+    const KIND = { reg: 'Registration', delivery: 'Delivery', repair: 'Repairs', lot: 'Lot', driver: 'Staff', llc: 'LLC' };
+    // keyed, so a refresh keeps the entries (and the d-pad's place on them); the same payment twice gets #2
+    const seenTx = new Map();
+    const txs = recent.map((t) => {
+      const k = `${t.kind}|${t.amount}|${t.what}|${t.ago}`;
+      const n = (seenTx.get(k) || 0) + 1;
+      seenTx.set(k, n);
+      return Object.assign({ id: k + '#' + n }, t);
+    });
+    keyedList($('spend-recent'), txs, () => {
+      const row = document.createElement('div');
+      row.className = 'row tx-row';
+      row.tabIndex = 0;
+      row.innerHTML = '<div class="tx"><div class="t"></div><div class="d"></div></div><div class="amt"></div>';
+      return row;
+    }, (row, t) => {
+      setText(row.querySelector('.t'), t.what);
+      setText(row.querySelector('.d'), `${KIND[t.kind] || t.kind}${t.amount < 0 ? ' refund' : ''} · ${t.ago === 0 ? 'today' : t.ago === 1 ? 'yesterday' : t.ago + ' days ago'}`);
+      const amt = row.querySelector('.amt');
+      amt.className = 'amt' + (t.amount < 0 ? ' back' : '');
+      setText(amt, (t.amount < 0 ? '+' : '−') + dollars(Math.abs(t.amount)));
+    });
+    show($('spend-empty'), recent.length === 0);
+
+    keyedList($('thread'), msgs, (m) => {
+      const b = document.createElement('div');
+      b.className = 'bubble';
+      b.tabIndex = 0;
+      b.innerHTML = '<div class="tx"></div>';
+      b.addEventListener('click', () => {
+        const x = (last.messages || []).find((y) => y.id === m.id);
+        if (!x || !x.link) return;
+        if (x.link === 'driver') { if (!(last.driver && last.driver.hired)) hireDriver(); } else go(x.link);
+      });
+      return b;
+    }, (el, m) => {
+      setText(el.querySelector('.tx'), m.text);
+      el.classList.toggle('new', !m.read || seenUnread.has(m.id));
+      let go_ = el.querySelector('.go');
+      const label = !m.link ? '' : m.link === 'market' ? 'View the listings' : m.link === 'letter' ? 'Read the letter' : m.link.startsWith('lot/') ? 'Open the lot'
+        : m.link === 'driver' ? (s.driver && s.driver.hired ? '' : `Hire ${s.driver ? s.driver.name : 'him'}`) : 'Open';
+      if (label && !go_) { go_ = document.createElement('div'); go_.className = 'go'; go_.innerHTML = '<span></span>'; go_.appendChild(svgEl('chev')); el.appendChild(go_); }
+      if (go_) { setText(go_.querySelector('span'), label); show(go_, !!label); }
+    });
+    if (r.name === 'mail' && s.unread > 0 && !readSent) {
+      readSent = true;
+      for (const m of msgs) if (!m.read) seenUnread.add(m.id);
+      call('ssr.read_all').then(take, () => {}).finally(() => { readSent = false; });
+    }
+
+    // about & tools
+    const notes = $('notes');
+    const text = s.notes.join('\n');
+    if (notes.dataset.text !== text) {
+      notes.dataset.text = text; notes.innerHTML = '';
+      for (const n of s.notes) { const li = document.createElement('li'); li.textContent = n; notes.appendChild(li); }
+    }
+    const dbg = $('cars-debug');
+    const dtext = s.cars.map((c) => `${c.title}: ${c.where.replace(/(\d+) m\b/, (_, m) => imperial(+m))}`).join('\n');
+    if (dbg.dataset.text !== dtext) {
+      dbg.dataset.text = dtext; dbg.innerHTML = '';
+      for (const n of dtext ? dtext.split('\n') : []) { const li = document.createElement('li'); li.textContent = n; dbg.appendChild(li); }
+    }
+  }
+
+  // ---- actions ------------------------------------------------------------------------------------------------
+  async function register() {
+    const o = last && last.current;
+    if (!o || !o.ok) return;
+    const ok = await confirmSheet({ k: 'Sunshine Registry', t: `Register the ${o.title}?`,
+      d: `It's kept at ${o.lot}.${o.off_books ? " The state won't register this one, so Marv files it his way. That costs extra." : o.estimate ? ' The fee is an estimate for this model.' : ''}`, amount: o.fee, yes: 'Pay & Register' });
+    if (ok) act('ssr.register', [], 'Registered. Leave it on a free space at the lot to park it.');
+  }
+  async function buyLot(l) {
+    const ok = await confirmSheet({ k: 'Buy property', t: l.name, d: `${l.slots} parking spaces, owned by Sunshine Storage & Registry LLC.`,
+      amount: l.price, yes: 'Buy' });
+    if (ok && await act('ssr.buy_lot', [l.id], `You own ${l.name}. Drive a vehicle there to register it.`)) history.back();
+  }
+  $('form-llc').addEventListener('click', async () => {
+    const ok = await confirmSheet({ k: 'Tolliver & Associates', t: 'Form Sunshine Storage & Registry LLC?',
+      d: 'A one-time fee for the paperwork.', amount: last ? last.llc_fee : 25000, yes: 'Pay Marv' });
+    if (ok) act('ssr.form_llc', [], "Paperwork's filed. Sunshine Storage & Registry is in business.");
+  });
+  $('car-deliver').addEventListener('click', async () => {
+    const c = last && last.cars.find((x) => String(x.id) === route().id);
+    if (!c) return;
+    const q = c.quote || {};
+    if (!q.free && q.total > 0) {
+      const parts = [`Delivery ${dollars(q.delivery)} (${q.miles} mi)`];
+      if (q.repair > 0) parts.push(`repairs ${dollars(q.repair)}`);
+      const ok = await confirmSheet({ k: 'Sunshine Delivery', t: `Deliver the ${c.title}?`,
+        d: parts.join(' + ') + '. Cash to the driver. Brought to a road near you and marked on your map.', amount: q.total, yes: 'Pay & Deliver' });
+      if (!ok) return;
+    }
+    const dr = last.driver;
+    act('ssr.deliver', [c.id], q.free ? `${dr.name} is bringing your ${c.title}.` : `Your ${c.title} is on its way.`);
+  });
+  $('car-cancel').addEventListener('click', async () => {
+    const c = last && last.cars.find((x) => String(x.id) === route().id);
+    if (!c) return;
+    const ok = await confirmSheet({ k: 'Cancel registration', t: `Take the ${c.title} off the books?`,
+      d: 'There\'s no refund. The vehicle stays where it is as an ordinary car.', yes: 'Cancel it', danger: true });
+    if (ok) act('ssr.unregister', [c.id], `${c.title} is off the books.`);
+  });
+  async function hireDriver() {
+    const dr = last && last.driver;
+    if (!dr || dr.hired) return;
+    const ok = await confirmSheet({ k: 'Tolliver & Associates', t: `Put ${dr.name} on retainer?`,
+      d: `Driver & mechanic: ${dr.per_day} free deliveries a day, repaired on the way. Cars from crime scenes cleaned up before the tow truck.`,
+      amount: dr.price, yes: 'Pay Marv' });
+    if (ok) act('ssr.hire_driver', [], `${dr.name} is on the payroll.`);
+  }
+  $('to-driver').addEventListener('click', () => { if (last && last.driver && !last.driver.hired) hireDriver(); });
+  $('dev-fire').addEventListener('click', () => act('ssr.dev_fire_driver', [], "The driver's gone; Marv will offer again."));
+  $('to-market').addEventListener('click', () => go('market'));
+  $('to-mail').addEventListener('click', () => go('mail'));
+  $('dev-replay').addEventListener('click', () => act('ssr.dev_replay_msgs', [], "Marv's messages will arrive again."));
+  $('to-tools').addEventListener('click', () => go('tools'));
+  $('to-spend').addEventListener('click', () => go('spend'));
+  $('dev-mark').addEventListener('click', () => act('ssr.dev_mark', [], 'Spot marked (see the log).'));
+  $('dev-add').addEventListener('click', () => act('ssr.dev_add_slot', [], 'Slot placed.'));
+  $('dev-reset').addEventListener('click', () => act('ssr.dev_reset_slots', [], 'Slots reset.'));
+
+  hydrate(document);
+
+  // The right stick scrolls (our script reads it while the app is open and sends how far).
+  // The right stick: the game script sends its push (-1..1, already shaped); the page scrolls smoothly at that speed
+  // every frame, easing in and out, and stops if the updates stop (the app lost the stick, or it was let go).
+  const STICK_PX_S = 700;
+  let stickWant = 0, stickNow = 0, stickAt = 0, stickRaf = 0, stickLast = 0;
+  function stickFrame(t) {
+    const dt = Math.min(0.05, (t - (stickLast || t)) / 1000);
+    stickLast = t;
+    if (performance.now() - stickAt > 300) stickWant = 0;
+    stickNow += (stickWant - stickNow) * Math.min(1, dt * 12);
+    if (Math.abs(stickNow) < 0.01 && stickWant === 0) { stickNow = 0; stickRaf = 0; stickLast = 0; return; }
+    scrollBy(0, stickNow * STICK_PX_S * dt);
+    stickRaf = requestAnimationFrame(stickFrame);
+  }
+  phone.on('ssr.stick', (v) => {
+    if (typeof v !== 'number') return;
+    stickWant = Math.max(-1, Math.min(1, v));
+    stickAt = performance.now();
+    if (!stickRaf) stickRaf = requestAnimationFrame(stickFrame);
+  });
+
+  // The footer names the mod and its version; it also says when our script is missing or a different version.
+  (async () => {
+    const about = `korpsicle/real-garages-vi v${VERSION}`;
+    let text = about;
+    try {
+      const v = await call('ssr.version');
+      text = typeof v !== 'string' ? `${about} · script not running` : v === VERSION ? about : `${about} · script v${v}`;
+    } catch (e) { text = `${about} · script not running`; }
+    setText($('about'), text); setText($('about2'), text);
+  })();
+
+  // Only a call that fails means the script is gone; a mistake in drawing the page is logged, not shown as that.
+  const poll = () => call('ssr.status').then((s) => {
+    try { take(s); } catch (e) { phone.log('render: ' + why(e)); }
+  }, () => { try { take(null); } catch (e) { phone.log('render: ' + why(e)); } });
+  setInterval(poll, 1500);
+  poll();
+</script>
+</body>
+</html>

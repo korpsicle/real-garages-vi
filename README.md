@@ -1,0 +1,92 @@
+# Real Garages VI
+
+Expanded garages for GTA VI, run in game by **Sunshine Storage & Registry**.
+
+Form a company with a lawyer, buy lots from a phone app, register your vehicles there, and they stay parked on
+their spaces for real: walk up and drive one away, or have it brought to you, fixed up, by Rafi.
+
+- **Marv Tolliver**, attorney at law, sets up your LLC and keeps you posted. His messages arrive in the Sunshine
+  app with a game notice, never in the phone's own Messages.
+- **Four lots** to buy, from a one-space yard behind a Pay 'n' Spray in Key Lento to a six-space parking garage in
+  Ocean Beach, marked on the pause map.
+- **Registration fees match the game's own**, per model. Work vehicles the state won't register go through
+  off the books, at three times the price.
+- **Your cars stay as you left them:** paint, parts and body damage, on their space, through saves and reloads.
+- **Delivery to a road near you**, repaired on the way: $20 plus $30 a mile, plus repairs. Or hire Rafi, driver and
+  mechanic, for five free runs a day.
+- **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
+
+Version 0.6.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+
+## Requirements
+
+- GTA VI **1.0.2.1** on PC. Other builds aren't supported (the game call the mod uses for money is checked for
+  this build only).
+- [VISE](https://github.com/letilav0/VISE) 0.6.0 or later, the scripting runtime.
+- [phone-kit](https://github.com/dazacode/phone-kit) 0.3.0 or later, which puts the Sunshine app on the in-game phone.
+
+## Install
+
+1. Download `real-garages-vi-<version>.zip` from the releases.
+2. Copy what's in its `scripts` folder into the game's VISE `scripts` folder (the one with `phone_kit` in it),
+   keeping the folders, and replace any files it asks about.
+3. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
+
+From a copy of this repo instead: `powershell -File tools/install.ps1 -Scripts <game>\scripts`.
+
+## Uninstall
+
+Delete these from the `scripts` folder:
+
+- `real_garages.luau`
+- `lib\real_garages_*.luau`
+- `phone_kit\apps\sunshine\`
+- `.data\real_garages.json` (your cars' paint and parts), only if you won't reinstall
+
+The mod never writes to the game's own data. Your story saves keep a small record of your company, lots and cars
+that the game ignores; reinstall and everything is back as you left it. Without the mod:
+
+- **Registered vehicles are on file only with Sunshine.** They aren't on the spaces and can't be delivered.
+- **Money already spent stays spent**, as with any purchase in the game.
+- Nothing else changes: no messages, contacts or map markers are left behind.
+
+## Known limits
+
+- **The phone can freeze or crash with the app open,** especially if Jason puts the phone away suddenly (a crash,
+  getting into a car). That's a phone-kit bug, not this mod's. Close and reopen the phone; if it stays stuck,
+  reload the save. Fixes have been worked out and are waiting on a phone-kit release.
+- **Engine damage isn't kept on a parked car,** only body damage: setting a car's engine health makes the game set
+  it on fire. Engine damage still counts toward the repair bill.
+- **Spending isn't in the bank's history.** The game's history is part of your save, so Sunshine keeps its own
+  books in the app instead.
+- **A car you've left in the world can linger** until the game clears it, after it's back on its space.
+- **Gang hangout cars** near the 10th Avenue Lot are the game's own and keep turning up; its spaces are set back
+  from them.
+- **Boats and aircraft** can't be registered yet.
+
+## Credits
+
+- Vehicle models and mod slots: [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT; see
+  [third_party/LICENSE-Kerosene.txt](third_party/LICENSE-Kerosene.txt)).
+- Registration fees: [gta6bible.com/vehicles](https://gta6bible.com/vehicles/), checked against the game's scanner.
+- Built on [VISE](https://github.com/letilav0/VISE) and [phone-kit](https://github.com/dazacode/phone-kit).
+
+No game files, art or fonts are included. The app's logos are drawn by `tools/gen_icon.ps1`.
+
+## For developers
+
+- Tests: `luau tests/core_test.luau` (the [Luau CLI](https://github.com/luau-lang/luau/releases)), plus an in-game
+  run before a release: see [docs/TESTING.md](docs/TESTING.md).
+- `tools/install.ps1 -Dev` also installs the Field Tools (in the app's About page), for placing a lot's spaces.
+- `tools/package.ps1` builds the release zip.
+
+## Changes
+
+- **0.6.0:** four lots with pause-map markers; off-the-books registration for work vehicles; parked game cars kept
+  off your spaces; wrecks and damage handled; Spending page; right-stick scrolling.
+- **0.5.0:** paid delivery with repairs; Rafi, driver and mechanic.
+- **0.2.0 to 0.4.0:** the first lot and parked cars, Marv's messages, delivery to a road near you.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
