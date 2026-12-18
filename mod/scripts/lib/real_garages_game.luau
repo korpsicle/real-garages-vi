@@ -367,6 +367,62 @@ function G.delivery_spot(px: number, py: number, pz: number, facing: number, r: 
 	return nil, nil, nil, nil
 end
 
+-- The fallback for roads the game doesn't call road (gravel and dirt tracks: IS_POINT_ON_ROAD is false all along one,
+-- 2026-12-18, while PATH::_IS_POINT_NEAR_ROAD is true on it). Used only when no proper road with a curb was found
+-- at any distance, since "near road" also takes in sidewalks and verges beside a real road.
+function G.near_road(x: number, y: number, z: number): boolean
+	local ok, yes = pcall(N, "PATH::_IS_POINT_NEAR_ROAD", "v3,b->b", x, y, z, false)
+	return ok and yes == true
+end
+
+-- Flat, dry ground for a car at (x, y) facing h: its corners and ends within 0.6 m of its middle. Returns z or nil.
+local function car_fits(x: number, y: number, z: number, h: number): number?
+	local cz = G.ground_z(x, y, z)
+	if not cz or math.abs(cz - z) > 3 then return nil end
+	local w = G.water_z(x, y, cz)
+	if w and w > cz - 0.2 then return nil end -- in the water, or a puddle deep enough to matter
+	local fx, fy, rx, ry = -math.sin(h), math.cos(h), math.cos(h), math.sin(h)
+	for _, p in { { 2.6, 0 }, { -2.6, 0 }, { 2.2, 1.2 }, { 2.2, -1.2 }, { -2.2, 1.2 }, { -2.2, -1.2 } } do
+		local qz = G.ground_z(x + fx * p[1] + rx * p[2], y + fy * p[1] + ry * p[2], cz)
+		if not qz or math.abs(qz - cz) > 0.6 then return nil end
+	end
+	return cz
+end
+
+-- The track's direction at a point, like G.road_heading but with "near road"; nil when it runs no clear way.
+local function track_heading(x: number, y: number, z: number, tx: number, ty: number): number?
+	local best, best_dot = nil, -math.huge
+	for i = 0, 11 do
+		local h = i * math.pi / 12
+		local fx, fy = -math.sin(h), math.cos(h)
+		if G.near_road(x + fx * 8, y + fy * 8, z) and G.near_road(x - fx * 8, y - fy * 8, z) then
+			for _, hh in { h, h + math.pi } do
+				local dot = -math.sin(hh) * (tx - x) + math.cos(hh) * (ty - y)
+				if dot > best_dot then best, best_dot = hh, dot end
+			end
+		end
+	end
+	if best and best > math.pi then best -= 2 * math.pi end
+	return best
+end
+
+-- One ring of the fallback search: a spot near a track, flat for a whole car, with nothing within 7 m.
+function G.track_spot(px: number, py: number, pz: number, facing: number, r: number): (number?, number?, number?, number?)
+	for _, a in ANGLES do
+		local h = facing + math.pi + a
+		local x, y = px - math.sin(h) * r, py + math.cos(h) * r
+		local z = G.ground_z(x, y, pz)
+		if z and math.abs(z - pz) < 12 and G.near_road(x, y, z) then
+			local th = track_heading(x, y, z, px, py)
+			if th then
+				local cz = car_fits(x, y, z, th)
+				if cz and not G.any_car_at(x, y, cz, 7.0) then return x, y, cz, th end
+			end
+		end
+	end
+	return nil, nil, nil, nil
+end
+
 function G.wanted(): number
 	local ok, n = pcall(N, "PLAYER::GET_PLAYER_WANTED_LEVEL", "h->i32", G.me())
 	return if ok and type(n) == "number" then n else 0
@@ -527,7 +583,7 @@ G.NEEDED = {
 	"VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "VEHICLE::_GET_MOD_SLOTS_FOR_VEHICLE", "ENTITY::IS_ENTITY_ON_SCREEN",
 	"ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "ENTITY::SET_ENTITY_HEADING", "ENTITY::FREEZE_ENTITY_POSITION",
 	"VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "ENTITY::GET_ENTITY_POPULATION_TYPE", "VEHICLE::IS_VEHICLE_SEAT_FREE",
-	"PATH::IS_POINT_ON_ROAD", "MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", "STREAMING::REQUEST_COLLISION_AT_COORD",
+	"PATH::IS_POINT_ON_ROAD", "PATH::_IS_POINT_NEAR_ROAD", "MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", "STREAMING::REQUEST_COLLISION_AT_COORD",
 	"PLAYER::GET_PLAYER_WANTED_LEVEL", "MAP::BLIP_ADD_FOR_COORDS", "MAP::SET_BLIP_COORDS", "MAP::REMOVE_BLIP",
 	"VEHICLE::SET_BOAT_ANCHOR", "WATER::GET_WATER_HEIGHT_NO_WAVES", "MISC::GET_MODEL_DIMENSIONS",
 }

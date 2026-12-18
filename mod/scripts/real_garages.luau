@@ -71,7 +71,8 @@ local function hex32(ok: boolean, x: any): string
 	return string.format("0x%08X", x % 0x100000000)
 end
 local job: any = nil -- one spawn at a time: { id, phase, t, model, x, y, z, h, deliver? }
--- One phone delivery at a time: { id, t, eta, phase = "wait" | "spawn", ring, rings, tries, paid }
+-- One phone delivery at a time: { id, t, eta, phase = "wait" | "spawn", ring, rings, tries, paid, track? }
+-- (track: the proper-road search came up empty, so the rings are searched again beside dirt and gravel tracks)
 local delivery: any = nil
 local painting: { any } = {}
 local notes: { string } = {}
@@ -897,19 +898,29 @@ local function tick_delivery(dt: number, inside: string?)
 	if boat then
 		x, y, z, h = G.water_spot(px, py, pz, G.heading(inside or me), dv.rings[dv.ring], boat_len(c.model) or 12,
 			Data.water_delivery.depth_m)
+	elseif dv.track then
+		x, y, z, h = G.track_spot(px, py, pz, G.heading(inside or me), dv.rings[dv.ring])
 	else
 		x, y, z, h = G.delivery_spot(px, py, pz, G.heading(inside or me), dv.rings[dv.ring])
 	end
 	if not x then
 		dv.ring += 1
-		if dv.ring > #dv.rings then
-			dv.ring, dv.tries = 1, dv.tries + 1
+		if dv.ring > #dv.rings and not boat and not dv.track then
+			-- no proper road at any distance: look again, beside tracks the game doesn't call road (gravel, dirt)
+			dv.ring, dv.track = 1, true
+		elseif dv.ring > #dv.rings then
+			dv.ring, dv.track, dv.tries = 1, false, dv.tries + 1
 			if dv.tries >= 3 then
 				return drop_delivery(if boat then "there's no open water near you we could bring it to" else "there's no road near you we could use")
 			end
 			dv.eta = dv.t + 5 -- try again in a moment: you may be moving
 		end
 		return
+	end
+	if dv.track and not dv.said then
+		dv.said = true
+		vise.log(string.format("[real-garages] %s: no proper road near you; brought beside a track, %.0f m away",
+			title(c.model), G.dist(px, py, pz, x :: number, y :: number, z :: number)))
 	end
 	local v = nil
 	if c.state == "parked" and G.exists(r.copy) then v = r.copy
