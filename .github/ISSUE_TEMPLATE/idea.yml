@@ -1,0 +1,16 @@
+name: Idea
+description: A feature, a vehicle, a Marv line, anything else.
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What's the idea?
+      placeholder: Let me rename my lots in the app.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it be fun?
+      description: Optional. How you'd use it, or what it'd add.

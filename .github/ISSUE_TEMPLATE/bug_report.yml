@@ -1,0 +1,52 @@
+name: Bug report
+description: Something went wrong with Real Garages VI.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! If the **phone froze or crashed** with the app open, that's usually phone-kit's bug
+        (see the README's known limits), but tell us anyway if it keeps happening.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+      placeholder: I parked my Zorrusso at Chip's Back Lot, drove away, and when I came back it was gone.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be made to happen again?
+      description: Steps, if you know them. "Not sure" is fine.
+      placeholder: |
+        1. Register a car at ...
+        2. ...
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Real Garages VI (shown at the bottom of the Sunshine app), VISE and phone-kit.
+      placeholder: Real Garages VI 0.6.0, VISE 0.6.0, phone-kit 0.3.0
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Game build and port
+      placeholder: 1.0.2.1, <port name>
+  - type: textarea
+    id: log
+    attributes:
+      label: The mod's lines from vise.log
+      description: |
+        Open `vise.log` (in the game folder, next to the VISE files) and copy the lines that contain
+        `real-garages` or `real_garages` from around when it happened. They're what makes most bugs fixable.
+        They don't contain anything personal.
+      render: text
+  - type: textarea
+    id: screens
+    attributes:
+      label: Screenshots
+      description: Optional. Drag images in here.

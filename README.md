@@ -35,7 +35,7 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.6.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.6.1. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -83,6 +83,12 @@ that the game ignores; reinstall and everything is back as you left it. Without 
   from them.
 - **Boats and aircraft** can't be registered yet.
 
+## Feedback
+
+Found a bug, know a spot that should be a lot, or have an idea?
+[Open an issue](https://github.com/korpsicle/real-garages-vi/issues/new/choose): there's a short form for each.
+Lots that make it in are credited in the release notes.
+
 ## Credits
 
 - Vehicle models and mod slots: [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT; see
@@ -101,6 +107,7 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.6.1:** Ocean Beach spaces 1 and 2 moved off a pillar; issue forms for bugs, lot suggestions and ideas.
 - **0.6.0:** four lots with pause-map markers; off-the-books registration for work vehicles; parked game cars kept
   off your spaces; wrecks and damage handled; Spending page; right-stick scrolling.
 - **0.5.0:** paid delivery with repairs; Rafi, driver and mechanic.

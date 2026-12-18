@@ -1,0 +1,47 @@
+name: Suggest a lot
+description: Know a spot that should be a Sunshine lot? Tell us where.
+title: "Lot: "
+labels: ["lot suggestion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The best lots are spots where cars look like they belong: an old parking lot, a yard behind a shop, a
+        floor of a parking garage. If it makes it in, you'll be credited in the release notes.
+  - type: input
+    id: name
+    attributes:
+      label: What would you call it?
+      placeholder: Ocean Beach Parking, Level 2
+  - type: textarea
+    id: where
+    attributes:
+      label: Where is it?
+      description: The street and area as the pause map shows it, plus a landmark nearby.
+      placeholder: NW 10th Ave, La Perle, Vice City. Behind the laundromat, across from the basketball court.
+    validations:
+      required: true
+  - type: dropdown
+    id: spaces
+    attributes:
+      label: About how many cars fit?
+      options:
+        - "1-2"
+        - "3-5"
+        - "6-10"
+        - "More than 10"
+    validations:
+      required: true
+  - type: textarea
+    id: flavour
+    attributes:
+      label: What's it like?
+      description: Anything that gives it character, and anything in the way (parked cars that keep turning up, a gang hangout, traffic).
+      placeholder: Second floor of a parking garage next to where the street racers hang out. Pricey, but your supers fit right in.
+  - type: textarea
+    id: screens
+    attributes:
+      label: Screenshots
+      description: A shot of the spot and one of the pause map help a lot. Drag images in here.
+    validations:
+      required: true

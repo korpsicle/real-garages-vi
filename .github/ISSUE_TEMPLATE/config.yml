@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Known limits
+    url: https://github.com/korpsicle/real-garages-vi#known-limits
+    about: Engine damage, phone freezes and a few other things that are known already.

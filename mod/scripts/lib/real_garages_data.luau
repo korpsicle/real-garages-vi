@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.6.0", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.6.1", -- keep in step with the repo's VERSION file and the app's footer
 
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,
@@ -138,8 +138,8 @@ return {
 			slots = {
 				-- the second floor, marked in game 2026-12-17, then squared up: two side by side, facing the same way,
 				-- and four nose to tail in a straight row, evenly spaced, facing along it
-				{ 1417.42, 1354.11, 6.79, 3.25 },
-				{ 1413.25, 1353.63, 6.79, 3.25 },
+				{ 1417.27, 1353.97, 6.79, 3.26 }, -- moved off the pillar (2026-12-17)
+				{ 1413.59, 1353.85, 6.79, 3.26 },
 				{ 1424.09, 1349.97, 6.80, 1.68 },
 				{ 1433.20, 1350.94, 6.80, 1.68 },
 				{ 1442.32, 1351.90, 6.79, 1.68 },
