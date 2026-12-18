@@ -37,7 +37,7 @@ Write-Host "wrote $Out (and sunshine.png)"
 
 # Marv Tolliver's picture (the app's inbox and the game's notice card): Tolliver & Associates' monogram,
 # gold on green, to mod/scripts/phone_kit/apps/sunshine/marv.png.
-$MarvOut = Join-Path $PSScriptRoot '..\mod\scripts\phone_kit\apps\sunshine\marv.png'
+$MarvOut = Join-Path (Split-Path $Out) 'marv.png' # next to -Out, like sunshine.png, so a test run elsewhere can't touch the repo
 $bmp = New-Object System.Drawing.Bitmap $Size, $Size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
