@@ -181,5 +181,22 @@ return {
 				{ -914.42, -2476.68, 0.30, 5.26 }, -- Slip 34
 			},
 		},
+		{
+			id = "manatee3",
+			name = "Manatee Harbor Marina, Pier 3",
+			area = "Penmarch Isle",
+			blurb = "Slip 1, alone at the end of Pier 3, with deep water and room for anything that floats. The "
+				.. "harbormaster calls it the Admiral's Berth and charges like it.",
+			price = 100000, -- one slip, but it takes the biggest boat in the game
+			kinds = { "water" },
+			radius = 60,
+			-- no max_len_m: 90 m of open water along the slip (checked 2026-12-18), the 61 m Flatdeck fits
+			marker = { 834.00, 1757.35, 0.84 }, -- marked at the slip 2026-12-18
+			space_names = { "Slip 1" },
+			slots = {
+				-- the mark moved 6 m off the pier (which runs 4 m to its left): a 16 m wide hull clears the pier by 2 m
+				{ 828.36, 1755.30, 0.30, 3.49 }, -- Slip 1
+			},
+		},
 	},
 }

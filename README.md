@@ -11,7 +11,8 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
   app with a game notice, never in the phone's own Messages.
 - **Four lots** to buy, from a one-space yard behind a Pay 'n' Spray in Key Lento to a six-space parking garage in
   Ocean Beach, marked on the pause map.
-- **A marina for your boats:** two slips at the far end of Peacock Bay's Pier 2. The state doesn't register boats,
+- **Marinas for your boats:** two cheap slips at the far end of Peacock Bay's Pier 2, and the Admiral's Berth at
+  Manatee Harbor on Penmarch Isle, big enough for the largest ship in the game. The state doesn't register boats,
   so Marv documents them at $500 a foot. Your boat waits at anchor in its slip, and Rafi brings it round by water
   when you call.
 - **Registration fees match the game's own**, per model. Work vehicles the state won't register go through
@@ -49,10 +50,15 @@ Version 0.7.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md
 
 ## Install
 
-1. Download `real-garages-vi-<version>.zip` from the releases.
-2. Copy what's in its `scripts` folder into the game's VISE `scripts` folder (the one with `phone_kit` in it),
+1. Install phone-kit **in full**. With [Keystone](https://github.com/dazacode/keystone), unzip
+   `dazacode.phone-kit-<version>.zip` into the game's `mods` folder as phone-kit says. Without Keystone, copy both
+   halves of its `dazacode.phone-kit` folder into VISE: `scripts` into VISE's `scripts` folder, and `plugins`
+   (`phone-kit.asi` and the `PhoneKit` folder with `phone-kit-host.exe`) into VISE's `plugins` folder. The scripts
+   alone load but put no app on the phone; Sunshine tells you if phone-kit's plugin isn't running.
+2. Download `real-garages-vi-<version>.zip` from the releases.
+3. Copy what's in its `scripts` folder into the game's VISE `scripts` folder (the one with `phone_kit` in it),
    keeping the folders, and replace any files it asks about.
-3. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
+4. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
 
 From a copy of this repo instead: `powershell -File tools/install.ps1 -Scripts <game>\scripts`.
 
@@ -73,6 +79,9 @@ that the game ignores; reinstall and everything is back as you left it. Without 
 - Nothing else changes: no messages, contacts or map markers are left behind.
 
 ## Known limits
+
+- **No Sunshine app on the phone,** but Marv's notices show: phone-kit's plugin isn't installed (see Install,
+  step 1). Sunshine says so with a notice about a minute after a save loads.
 
 - **The phone can freeze or crash with the app open,** especially if Jason puts the phone away suddenly (a crash,
   getting into a car). That's a phone-kit bug, not this mod's. Close and reopen the phone; if it stays stuck,

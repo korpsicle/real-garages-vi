@@ -737,8 +737,9 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 		local lot = LOTS[c.lot]
 		if not lot then return end
 		local cx, cy, cz = G.pos(r.car :: string)
-		-- a boat's middle sits further from where it's tied up, and the water moves it about
-		local best, best_d = nil, if boat then PARK_M * 1.5 else PARK_M
+		-- a boat's middle sits further from where it's tied up, and the water moves it about; a long one more so
+		-- (a 61 m Flatdeck tied up well sat 10.8 m along its slip, 2026-12-18): a quarter of its length, 9 m at least
+		local best, best_d = nil, if boat then math.max(PARK_M * 1.5, (boat_len(c.model) or 0) / 4) else PARK_M
 		for i, s in slots(lot) do
 			local owner = Core.slot_owner(state :: Core.State, c.lot, i)
 			local d = G.dist(cx, cy, cz, s[1], s[2], s[3])
@@ -1865,6 +1866,42 @@ local function tick_stick(dt: number)
 	end
 end
 
+-- phone-kit check: Sunshine lives on phone-kit, whose plugin runs a web host that lists the apps and puts their
+-- tiles on the phone. With the plugin missing (scripts copied without it: issue 2026-12-18) the scripts load, Marv's
+-- notices show, and no app appears. Once a save is loaded we ask the host for its app list (phone-kit takes a second
+-- list without adding tiles twice); no answer in PK_WAIT_S means no host: one notice a session, and the log says
+-- what to install. The number of apps on the phone doesn't matter.
+local PK_WAIT_S = 45
+local pk = { asked = false, t = 0, answered = false, listed = false, warned = false }
+vise.events.on("phone_kit.host", function(msg)
+	if type(msg) ~= "table" or msg.t ~= "apps" then return end
+	local was = pk.answered
+	pk.answered = true
+	pk.listed = false
+	if type(msg.list) == "table" then
+		for _, a in msg.list do if type(a) == "table" and a.id == "sunshine" then pk.listed = true end end
+	end
+	if not was then
+		vise.log("[real-garages] phone-kit's host answered" .. (if pk.listed then "; Sunshine is on its list"
+			else "; Sunshine is NOT on its list (is scripts\\phone_kit\\apps\\sunshine there?)"))
+	end
+end)
+
+local function tick_phone_kit(dt: number)
+	if pk.answered or pk.warned then return end
+	if not pk.asked then
+		pk.asked = true
+		pcall(vise.events.emit, "phone_kit.to_host", { t = "hello" })
+		return
+	end
+	pk.t += dt
+	if pk.t < PK_WAIT_S then return end
+	pk.warned = true
+	say("phone-kit's app host never answered: install phone-kit with its plugin (plugins\\phone-kit.asi and its "
+		.. "PhoneKit folder), not just its scripts; see the README")
+	sunshine("The Sunshine app can't reach your phone: phone-kit's plugin isn't running. Install phone-kit in full (see the Real Garages README).")
+end
+
 vise.on_tick(function(dt: number)
 	if not vise.native.available() then return end
 	pcall(GameUI.update)
@@ -1883,6 +1920,7 @@ vise.on_tick(function(dt: number)
 		end
 	end
 	if gen == nil then return end
+	pcall(tick_phone_kit, dt)
 	clock += dt
 	world_dt += dt
 	-- VISE stops the whole handler past 120,000 steps in one frame (the app's status plus the world did, with 12
