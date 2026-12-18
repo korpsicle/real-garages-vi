@@ -172,8 +172,9 @@ return {
 			-- where the marina is: its map marker, and the middle of where you can register (marked on the pier
 			-- by the slips, 2026-12-18)
 			marker = { -928.72, -2478.26, 2.54 },
-			-- the pier's gate, where you walk on (marked in game 2026-12-18): not used yet
+			-- the pier's gate, where you walk on (marked in game 2026-12-18): where the app's Set GPS sends you
 			entrance = { -1076.94, -2230.56, 2.57, 3.61 },
+			entrance_note = "Slips 33-34: far end of the pier.", -- the notice at the gate, 40 characters at most
 			space_names = { "Slip 33", "Slip 34" },
 			slots = {
 				-- marked from a boat in each slip 2026-12-18; z is the water (0.30 m there)

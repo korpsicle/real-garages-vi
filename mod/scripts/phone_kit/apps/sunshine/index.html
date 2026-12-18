@@ -291,12 +291,17 @@
   <!-- One lot -->
   <section class="screen" id="s-lot" hidden>
     <div class="gap" style="height:8px"></div>
-    <div class="card"><div class="art" id="lot-art"></div><div class="banner">Owned</div>
+    <div class="card"><div class="art" id="lot-art"></div><div class="banner" id="lot-banner">Owned</div>
       <div class="body"><div class="big" id="lot-name"></div><div class="blurb" id="lot-blurb"></div>
         <div class="line"><span data-svg="car"></span><span id="lot-spaces"></span></div>
         <div class="line"><span data-svg="pin"></span><span id="lot-where"></span></div>
         <div class="spaces" id="lot-bar"></div></div></div>
-    <div class="section">Spaces</div>
+    <div class="gap"></div>
+    <div class="stack">
+      <button class="btn" id="lot-buy">Buy</button>
+      <button class="btn" id="lot-gps">Set GPS</button>
+    </div>
+    <div class="section" id="lot-cars-k">Spaces</div>
     <div class="stack" id="lot-cars"></div>
   </section>
 
@@ -316,6 +321,7 @@
     <div class="fine" id="car-hint"></div>
     <div class="gap"></div>
     <div class="stack">
+      <button class="btn" id="car-gps">Set GPS</button>
       <button class="btn" id="car-deliver">Deliver to me</button>
       <button class="btn danger" id="car-cancel">Cancel registration</button>
     </div>
@@ -495,11 +501,15 @@
     clearTimeout(toastT); toastT = setTimeout(() => show($('toast'), false), 3500);
   }
 
-  async function act(fn, args, done) {
+  // done: the app's toast. note: the game's notice, which shows about 40 characters; without one, a short done goes
+  // there too and a long one stays in the app.
+  async function act(fn, args, done, note) {
     try {
       const s = await call(fn, ...args);
       take(s);
-      if (done) { toast(done); call('notify', done).catch(() => {}); }
+      if (done) toast(done);
+      const n = note || (done && done.length <= 40 ? done : null);
+      if (n) call('notify', n).catch(() => {});
       return true;
     } catch (e) { toast(why(e), true); return false; }
   }
@@ -573,7 +583,7 @@
     else if (r.name === 'mail') screenId = 's-thread';
     else if (r.name === 'market' || r.name === 'tools' || r.name === 'spend') screenId = 's-' + r.name;
     else if (r.name === 'car' && s.cars.some((c) => String(c.id) === r.id)) screenId = 's-car';
-    else if (r.name === 'lot' && s.lots.some((l) => l.id === r.id && l.owned)) screenId = 's-lot';
+    else if (r.name === 'lot' && s.lots.some((l) => l.id === r.id)) screenId = 's-lot';
     else {
       // a vehicle or lot that's gone (cancelled, or a save loaded): back to the list
       if (r.name !== 'home' && (r.name === 'car' || r.name === 'lot')) { history.back(); }
@@ -645,7 +655,7 @@
     const carSort = (c) => ({ with_you: 0, coming: 1, delivered: 1, out: 2, home: 3, parked: 4 }[stateOf(c)] ?? 5);
     const cars = [...s.cars].sort((a, b) => carSort(a) - carSort(b) || a.id - b.id);
     keyedList($('cars'), cars, (c) => {
-      return row(isBike(c) ? 'bike' : 'car', () => go('car/' + c.id));
+      return row(vIcon(c), () => go('car/' + c.id));
     }, (el, c) => {
       const ic = el.querySelector('.ic');
       const want = 'ic' + (c.state === 'parked' ? '' : ' teal');
@@ -682,8 +692,7 @@
       b.addEventListener('click', () => {
         const lot = last.lots.find((x) => x.id === l.id);
         if (!lot) return;
-        if (lot.owned) return go('lot/' + lot.id);
-        buyLot(lot);
+        go('lot/' + lot.id);
       });
       return b;
     }, (el, l) => {
@@ -705,8 +714,13 @@
         const art = $('lot-art');
         if (!art.firstChild) { art.innerHTML = '<div class="s"></div><div class="ground"></div><span class="palm" style="left:14px" data-svg="palm"></span>'; hydrate(art); }
         setText($('lot-name'), l.name);
+        setText($('lot-banner'), l.owned ? 'Owned' : 'For Sale');
+        $('lot-banner').className = 'banner' + (l.owned ? '' : ' sale');
+        setText($('lot-buy'), 'Buy · ' + dollars(l.price)); show($('lot-buy'), !l.owned);
+        show($('lot-cars-k'), l.owned); show($('lot-cars'), l.owned); show($('lot-bar'), l.owned);
         setText($('lot-blurb'), l.blurb || ''); show($('lot-blurb'), !!l.blurb);
-        setText($('lot-spaces'), `${l.used} of ${l.slots} ${unit(l, l.slots)} used`);
+        setText($('lot-spaces'), l.owned ? `${l.used} of ${l.slots} ${unit(l, l.slots)} used`
+          : (l.water ? `${l.slots} Boat Slip${l.slots === 1 ? '' : 's'}${l.max_ft ? ` · up to ${l.max_ft} ft` : ''}` : `${l.slots} Parking Space${l.slots === 1 ? '' : 's'}`));
         setText($('lot-where'), [l.area, l.distance != null ? `${imperial(l.distance)} away` : ''].filter(Boolean).join(' · ') || '—');
         const bar = $('lot-bar');
         const marks = Array.from({ length: l.slots }, (_, i) => s.cars.some((c) => c.lot === l.id && c.slot === i + 1) ? 'on' : '').join();
@@ -745,6 +759,8 @@
         setText($('car-cond'), q.damage > 0 ? (q.damage >= 95 ? 'Wrecked' : `${100 - q.damage}%`) : 'Like new');
         setText($('car-deliver'), 'Deliver to me · ' + (q.free ? 'free run' : dollars(q.total || 0)));
         show($('car-deliver'), c.state !== 'with_you' && c.state !== 'delivered' && c.coming == null);
+        setText($('car-gps'), c.state === 'parked' ? `Set GPS to ${c.space || 'its space'}` : 'Set GPS to it');
+        show($('car-gps'), c.state !== 'with_you' && c.coming == null);
         if (c.coming != null) setText($('car-hint'), isBoat(c) ? 'Sunshine is bringing it round by water, as close as it can get to you. It\'ll be marked on your map.' : 'Sunshine is bringing it to a road near you. It\'ll be marked on your map.');
         else setText($('car-hint'), {
           delivered: 'Waiting for you nearby, marked on your map.',
@@ -861,17 +877,30 @@
     if (!o || !o.ok) return;
     const ok = await confirmSheet({ k: 'Sunshine Registry', t: `Register the ${o.title}?`,
       d: `It's kept at ${o.lot}.${o.boat ? ` The state doesn't register boats, so Marv documents it his way: $${o.boat.per_foot} a foot, ${o.boat.feet} ft.` : o.off_books ? " The state won't register this one, so Marv files it his way. That costs extra." : o.estimate ? ' The fee is an estimate for this model.' : ''}`, amount: o.fee, yes: 'Pay & Register' });
-    if (ok) act('ssr.register', [], o.boat ? 'Registered. Tie it up in a free slip to keep it there.' : 'Registered. Leave it on a free space at the lot to park it.');
+    if (ok) act('ssr.register', [], o.boat ? 'Registered. Tie it up in a free slip to keep it there.' : 'Registered. Leave it on a free space at the lot to park it.', 'Registered.');
   }
   async function buyLot(l) {
     const ok = await confirmSheet({ k: 'Buy property', t: l.name, d: `${l.slots} ${l.water ? 'boat slips' : 'parking spaces'}, owned by Sunshine Storage & Registry LLC.`,
       amount: l.price, yes: 'Buy' });
-    if (ok && await act('ssr.buy_lot', [l.id], (l.water ? `You own ${l.name}. Bring a boat there to register it.` : `You own ${l.name}. Drive a vehicle there to register it.`))) history.back();
+    // bought from its own page, which then shows it as yours
+    if (ok) act('ssr.buy_lot', [l.id], (l.water ? `You own ${l.name}. Bring a boat there to register it.` : `You own ${l.name}. Drive a vehicle there to register it.`), 'Property bought.');
   }
   $('form-llc').addEventListener('click', async () => {
     const ok = await confirmSheet({ k: 'Tolliver & Associates', t: 'Form Sunshine Storage & Registry LLC?',
       d: 'A one-time fee for the paperwork.', amount: last ? last.llc_fee : 25000, yes: 'Pay Marv' });
-    if (ok) act('ssr.form_llc', [], "Paperwork's filed. Sunshine Storage & Registry is in business.");
+    if (ok) act('ssr.form_llc', [], "Paperwork's filed. Sunshine Storage & Registry is in business.", 'Sunshine is in business.');
+  });
+  $('lot-buy').addEventListener('click', () => {
+    const l = last && last.lots.find((x) => x.id === route().id);
+    if (l && !l.owned) buyLot(l);
+  });
+  $('lot-gps').addEventListener('click', () => {
+    const l = last && last.lots.find((x) => x.id === route().id);
+    if (l) act('ssr.gps_lot', [l.id], `${l.name} is set as your destination.`, 'Destination set.');
+  });
+  $('car-gps').addEventListener('click', () => {
+    const c = last && last.cars.find((x) => String(x.id) === route().id);
+    if (c) act('ssr.gps', [c.id], `Your ${c.title} is set as your destination.`, 'Destination set.');
   });
   $('car-deliver').addEventListener('click', async () => {
     const c = last && last.cars.find((x) => String(x.id) === route().id);
@@ -885,14 +914,15 @@
       if (!ok) return;
     }
     const dr = last.driver;
-    act('ssr.deliver', [c.id], q.free ? `${dr.name} is bringing your ${c.title}.` : `Your ${c.title} is on its way.`);
+    act('ssr.deliver', [c.id], q.free ? `${dr.name} is bringing your ${c.title}.` : `Your ${c.title} is on its way.`,
+      q.free ? `${dr.name} is on the way.` : 'Delivery on its way.');
   });
   $('car-cancel').addEventListener('click', async () => {
     const c = last && last.cars.find((x) => String(x.id) === route().id);
     if (!c) return;
     const ok = await confirmSheet({ k: 'Cancel registration', t: `Take the ${c.title} off the books?`,
       d: 'There\'s no refund. The vehicle stays where it is as an ordinary car.', yes: 'Cancel it', danger: true });
-    if (ok) act('ssr.unregister', [c.id], `${c.title} is off the books.`);
+    if (ok) act('ssr.unregister', [c.id], `${c.title} is off the books.`, 'Registration cancelled.');
   });
   async function hireDriver() {
     const dr = last && last.driver;
@@ -900,7 +930,7 @@
     const ok = await confirmSheet({ k: 'Tolliver & Associates', t: `Put ${dr.name} on retainer?`,
       d: `Driver & mechanic: ${dr.per_day} free deliveries a day, repaired on the way. Cars from crime scenes cleaned up before the tow truck.`,
       amount: dr.price, yes: 'Pay Marv' });
-    if (ok) act('ssr.hire_driver', [], `${dr.name} is on the payroll.`);
+    if (ok) act('ssr.hire_driver', [], `${dr.name} is on the payroll.`, `${dr.name} is on the payroll.`.slice(0, 40));
   }
   $('to-driver').addEventListener('click', () => { if (last && last.driver && !last.driver.hired) hireDriver(); });
   $('dev-fire').addEventListener('click', () => act('ssr.dev_fire_driver', [], "The driver's gone; Marv will offer again."));

@@ -171,6 +171,15 @@ local function lot_point(lot: any): { number }?
 	return lot.marker or slots(lot)[1]
 end
 
+-- Where Set GPS sends you for a lot: GPS routes by road, so a lot with an entrance mark (a long pier) is reached from
+-- there, a marina without one from its marker on the pier (a slip out on the water gets no route), a lot from its
+-- marker or first space.
+local function lot_gps(lot: any): { number }?
+	if lot.entrance then return lot.entrance end
+	if Core.lot_takes(lot, "water") and lot.marker then return lot.marker end
+	return lot_point(lot)
+end
+
 local function slot_of(c: Core.Car): { number }?
 	local lot = LOTS[c.lot]
 	return if lot then slots(lot)[c.slot] else nil
@@ -400,7 +409,7 @@ local function tick_spawn(dt: number)
 		elseif job.t > FIND_WAIT_S then
 			if job.deliver then
 				G.model_done(job.model); job = nil
-				drop_delivery("the car was made but not found")
+				drop_delivery("the car was made but not found", "Delivery called off. Try again.")
 				return
 			end
 			say(title(c.model) .. ": created, but not found on its slot")
@@ -793,7 +802,8 @@ local function card(who: string, pic: string, line: string)
 end
 
 local function notice(line: string) card(Messages.from.name, "marv", line) end
-local function sunshine(line: string) card("Sunshine Storage & Registry", "sunshine", line) end
+-- The game's notices show about 40 characters of their line and cut the rest (2026-12-18): keep each one short.
+local function sunshine(line: string) card("Sunshine", "sunshine", line) end
 
 local function deliver(d: any)
 	local s = state :: Core.State
@@ -836,7 +846,7 @@ end
 -- when there is one (the copy on its slot, or the car where you left it): moved, never copied. Only a car that's
 -- nowhere in the world is made new, with its look.
 
-drop_delivery = function(why: string)
+drop_delivery = function(why: string, line: string?)
 	local dv = delivery
 	delivery = nil
 	if not dv then return end
@@ -857,7 +867,7 @@ drop_delivery = function(why: string)
 		commit(t)
 	end
 	say("delivery of the " .. what .. " called off: " .. why)
-	sunshine("We couldn't deliver your " .. what .. ": " .. why .. ".")
+	sunshine(line or "Delivery called off.")
 end
 
 finish_delivery = function(c: Core.Car, r: Run, v: string)
@@ -877,10 +887,9 @@ finish_delivery = function(c: Core.Car, r: Run, v: string)
 	r.blip = G.blip_add(Data.delivery.blip_style, x, y, z)
 	say(string.format("%s delivered (%s%s)", title(c.model), if r.blip then "marked on the map" else "no map marker",
 		if fixed then ", repaired" else ""))
-	local who = if dv and dv.free then Data.driver.name .. " brought" else "Your"
-	local what = if who == "Your" then "Your " .. title(c.model) .. " is here" else who .. " your " .. title(c.model)
-	sunshine(what .. (if fixed then ", fixed up" else "")
-		.. (if is_boat(c.model) then ". It's anchored just offshore, marked on your map." else ". It's marked on your map."))
+	-- short: the game cuts a notice's line at about 40 characters (the map marker says where it is)
+	local name = Core.short_title(title(c.model))
+	sunshine(if dv and dv.free then Data.driver.name .. " brought your " .. name .. "." else "Your " .. name .. " is here.")
 end
 
 local function tick_delivery(dt: number, inside: string?)
@@ -911,7 +920,8 @@ local function tick_delivery(dt: number, inside: string?)
 		elseif dv.ring > #dv.rings then
 			dv.ring, dv.track, dv.tries = 1, false, dv.tries + 1
 			if dv.tries >= 3 then
-				return drop_delivery(if boat then "there's no open water near you we could bring it to" else "there's no road near you we could use")
+				return drop_delivery(if boat then "there's no open water near you we could bring it to" else "there's no road near you we could use",
+					if boat then "No open water near you." else "No road near you to bring it to.")
 			end
 			dv.eta = dv.t + 5 -- try again in a moment: you may be moving
 		end
@@ -1477,6 +1487,35 @@ local function handle(c: any): (boolean, any)
 		local ok, why = commit(t)
 		if not ok then return false, why end
 		say(Data.driver.name .. " let go (field tool); Marv's offer will come again")
+	elseif fn == "ssr.gps" then
+		-- a map destination on the vehicle: its space, where it is now, or where it was last seen
+		local id = tonumber(c.args and c.args[1])
+		local car = id and Core.car(s, id :: number)
+		if not car then return false, "No such vehicle." end
+		local r = R[car.id]
+		if car.state == "out" and not (r and G.exists(r.car)) and not out_pos[tostring(car.id)] then
+			return false, "Nobody's seen it since you took it out, so there's no telling where it is."
+		end
+		local x, y, z = car_pos(car)
+		if car.state == "parked" then
+			local lot = LOTS[car.lot]
+			if lot and (lot.entrance or Core.lot_takes(lot, "water")) then
+				local to = lot_gps(lot)
+				if to then x, y, z = to[1], to[2], to[3] end
+			end
+		end
+		if not x then return false, "There's no telling where it is." end
+		local ok = pcall(G.N, "HUD::_SET_NEW_WAYPOINT_AT_COORD", "f32,f32,f32,i32->", x, y, z, 0)
+		if not ok then return false, "The map wouldn't take the destination." end
+		say(title(car.model) .. ": map destination set")
+	elseif fn == "ssr.gps_lot" then
+		local lot = LOTS[tostring(c.args and c.args[1])]
+		if not lot then return false, "No such property." end
+		local to = lot_gps(lot)
+		if not to then return false, "There's no telling where it is." end
+		local ok = pcall(G.N, "HUD::_SET_NEW_WAYPOINT_AT_COORD", "f32,f32,f32,i32->", to[1], to[2], to[3], 0)
+		if not ok then return false, "The map wouldn't take the destination." end
+		say(lot.name .. ": map destination set")
 	elseif fn == "ssr.unregister" then
 		local id = tonumber(c.args and c.args[1])
 		local car = id and Core.car(s, id :: number)
@@ -1898,6 +1937,26 @@ vise.events.on("phone_kit.host", function(msg)
 	end
 end)
 
+-- At a lot's entrance (a long pier's gate) a short notice says where its spaces are (lot.entrance_note), once a
+-- session: picking the map icon gives no route out to the slips, and a blurb is easy to miss.
+local GATE_M = 15
+local gate_said: { [string]: boolean } = {}
+local gate_t = 0
+local function tick_gates(dt: number)
+	gate_t += dt
+	if gate_t < 1 then return end
+	gate_t = 0
+	if not (state and (state :: Core.State).llc) then return end -- before the LLC, the lots mean nothing to you
+	local px, py, pz = G.pos(G.me())
+	for _, lot in Data.lots do
+		local e = lot.entrance
+		if e and lot.entrance_note and not gate_said[lot.id] and G.dist(px, py, pz, e[1], e[2], e[3]) < GATE_M then
+			gate_said[lot.id] = true
+			sunshine(lot.entrance_note)
+		end
+	end
+end
+
 local function tick_phone_kit(dt: number)
 	if pk.answered or pk.warned then return end
 	if not pk.asked then
@@ -1910,7 +1969,7 @@ local function tick_phone_kit(dt: number)
 	pk.warned = true
 	say("phone-kit's app host never answered: install phone-kit with its plugin (plugins\\phone-kit.asi and its "
 		.. "PhoneKit folder), not just its scripts; see the README")
-	sunshine("The Sunshine app can't reach your phone: phone-kit's plugin isn't running. Install phone-kit in full (see the Real Garages README).")
+	sunshine("No app: phone-kit's plugin is missing.")
 end
 
 vise.on_tick(function(dt: number)
@@ -1932,6 +1991,7 @@ vise.on_tick(function(dt: number)
 	end
 	if gen == nil then return end
 	pcall(tick_phone_kit, dt)
+	pcall(tick_gates, dt)
 	clock += dt
 	world_dt += dt
 	-- VISE stops the whole handler past 120,000 steps in one frame (the app's status plus the world did, with 12

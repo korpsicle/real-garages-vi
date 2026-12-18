@@ -252,6 +252,12 @@ function Core.kind(info: { string }?): string
 	return "land"
 end
 
+-- A vehicle's name for a short notice: without its year ("Patriot (1992)" -> "Patriot").
+function Core.short_title(t: string): string
+	local short = string.gsub(t, "%s*%(%d%d%d%d%)$", "")
+	return short
+end
+
 function Core.lot_takes(lot: any, kind: string): boolean
 	for _, k in lot.kinds or { "land" } do if k == kind then return true end end
 	return false
