@@ -33,7 +33,7 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
   </tr>
 </table>
 
-![The pause map with Sunshine lot markers](docs/images/map-lots.jpg)
+![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
 Version 0.6.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
@@ -109,3 +109,5 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<!-- portwatch-verify-vewxxshypaxk -->
