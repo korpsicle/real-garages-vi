@@ -11,10 +11,13 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
   app with a game notice, never in the phone's own Messages.
 - **Four lots** to buy, from a one-space yard behind a Pay 'n' Spray in Key Lento to a six-space parking garage in
   Ocean Beach, marked on the pause map.
+- **A marina for your boats:** two slips at the far end of Peacock Bay's Pier 2. The state doesn't register boats,
+  so Marv documents them at $500 a foot. Your boat waits at anchor in its slip, and Rafi brings it round by water
+  when you call.
 - **Registration fees match the game's own**, per model. Work vehicles the state won't register go through
   off the books, at three times the price.
 - **Your cars stay as you left them:** paint, parts and body damage, on their space, through saves and reloads.
-- **Delivery to a road near you**, repaired on the way: $20 plus $30 a mile, plus repairs. Or hire Rafi, driver and
+- **Delivery to a road near you** (or open water, for a boat), repaired on the way: $20 plus $30 a mile, plus repairs. Or hire Rafi, driver and
   mechanic, for five free runs a day.
 - **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
 
@@ -35,7 +38,7 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.6.1. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.7.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -79,9 +82,13 @@ that the game ignores; reinstall and everything is back as you left it. Without 
 - **Spending isn't in the bank's history.** The game's history is part of your save, so Sunshine keeps its own
   books in the app instead.
 - **A car you've left in the world can linger** until the game clears it, after it's back on its space.
+- **Parked cars may stay in the world when you leave a lot.** With VISE 0.8.0 a script's delete doesn't remove a
+  vehicle, so Sunshine leaves your car on its space and picks it up again when you're back. Nothing is lost or
+  doubled; there are just more cars in the world than needed.
 - **Gang hangout cars** near the 10th Avenue Lot are the game's own and keep turning up; its spaces are set back
   from them.
-- **Boats and aircraft** can't be registered yet.
+- **Aircraft** can't be registered yet. The marina's slips take boats up to 62 ft: the big yachts, the pontoon and
+  the barge are turned away.
 
 ## Feedback
 
@@ -107,6 +114,10 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.7.0:** a marina, Peacock Bay, Pier 2 (two slips, $20,000), with boats priced by length ($500 a foot) and
+  delivered by water; the app loads again with 13 or more vehicles; a vehicle that comes out wrong on its space
+  (under another one) isn't billed as wrecked; a car the game registered itself is never taken over; smoother
+  frames with many cars.
 - **0.6.1:** Ocean Beach spaces 1 and 2 moved off a pillar; issue forms for bugs, lot suggestions and ideas.
 - **0.6.0:** four lots with pause-map markers; off-the-books registration for work vehicles; parked game cars kept
   off your spaces; wrecks and damage handled; Spending page; right-stick scrolling.

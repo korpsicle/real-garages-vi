@@ -203,16 +203,77 @@ function Core.free_slot(s: State, lot: string, slots: number): number?
 	return nil
 end
 
+-- JSON text for a plain value (tables of strings, numbers, booleans; a table with [1] is a list, an empty one {}).
+-- The app's status goes out with its big lists packed as text: VISE counts every value in an event (512 at most),
+-- and 13 vehicles with their fields went over (2026-12-18). One text is one value, up to 16 KiB.
+local function json_str(x: string): string
+	return '"' .. string.gsub(x, '[%c"\\]', function(ch)
+		if ch == '"' then return '\\"' elseif ch == "\\" then return "\\\\" elseif ch == "\n" then return "\\n" end
+		return string.format("\\u%04x", string.byte(ch))
+	end) .. '"'
+end
+
+function Core.json(v: any): string
+	local t = type(v)
+	if t == "nil" then return "null" end
+	if t == "boolean" then return if v then "true" else "false" end
+	if t == "number" then
+		if v ~= v or v == math.huge or v == -math.huge then return "null" end
+		if v == math.floor(v) and math.abs(v) < 2 ^ 53 then return string.format("%d", v) end
+		return string.format("%.4f", v)
+	end
+	if t == "string" then return json_str(v) end
+	if t == "table" then
+		local out = {}
+		if v[1] ~= nil then
+			for i = 1, #v do out[i] = Core.json(v[i]) end
+			return "[" .. table.concat(out, ",") .. "]"
+		end
+		local keys = {}
+		for k in v do table.insert(keys, tostring(k)) end
+		table.sort(keys)
+		for _, k in keys do table.insert(out, json_str(k) .. ":" .. Core.json(v[k])) end
+		return "{" .. table.concat(out, ",") .. "}"
+	end
+	return "null"
+end
+
+-- Metres to whole feet (lengths the player reads).
+function Core.feet(m: number): number
+	return math.floor(m * 3.28084 + 0.5)
+end
+
+-- Where a vehicle of this category is kept: "water" (boats, at a marina), "air" (planes and helicopters), else
+-- "land". A lot lists the kinds it takes (data lots' `kinds`; a lot without the list takes land vehicles).
+function Core.kind(info: { string }?): string
+	local cat = if info then info[3] else nil
+	if cat == "Boats" then return "water" end
+	if cat == "Planes" or cat == "Helicopters" then return "air" end
+	return "land"
+end
+
+function Core.lot_takes(lot: any, kind: string): boolean
+	for _, k in lot.kinds or { "land" } do if k == kind then return true end end
+	return false
+end
+
 -- The registration fee for a model, from the data tables: fee, exact (the game's own fee, not an estimate), or
 -- nil and why it can't be registered. info is the model's row from real_garages_models: { name, display name,
 -- category } (nil if unknown); key is the model key ("0x..."); site: real_garages_fees (model name -> fee).
 -- Returns (fee, true) for a known price, (fee, false) for an estimate, (fee, "off_books") for a vehicle the game
 -- won't register, or (nil, why) for one Sunshine refuses.
-function Core.fee(data: any, info: { string }?, key: string?, site: { [string]: number }?): (number?, boolean | string)
+-- Boats: the state doesn't register them, so Sunshine prices them by length (len_m, the model's length in metres),
+-- data.boats.per_foot a foot, rounded to $50; returned as (fee, "boat").
+function Core.fee(data: any, info: { string }?, key: string?, site: { [string]: number }?, len_m: number?): (number?, boolean | string)
 	local cat = if info then info[3] else nil
 	if cat and data.refused[cat] then return nil, data.refused[cat] end
 	local exact = (info and data.fees[info[1]]) or (key and data.fees[key]) or (info and site and site[info[1]])
 	if exact then return exact, true end
+	if cat == "Boats" and data.boats then
+		if not len_m or len_m <= 0 then return data.boats.unknown, false end
+		local raw = data.boats.per_foot * Core.feet(len_m)
+		return math.max(data.boats.min_fee, math.floor(raw / 50 + 0.5) * 50), "boat"
+	end
 	local base = (cat and data.category_fees[cat]) or data.fee_unknown
 	if cat and data.off_books and data.off_books[cat] then
 		return math.floor(base * (data.off_books_x or 1)), "off_books"

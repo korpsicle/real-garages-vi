@@ -17,6 +17,7 @@ local Core = require("real_garages_core")
 local LooksLib = require("real_garages_looks")
 local Models = require("real_garages_models")
 local Fees = require("real_garages_fees")
+local BoatLengths = require("real_garages_boats")
 local G = require("real_garages_game")
 local Messages = require("real_garages_messages")
 -- The Field Tools (placing lots' spaces, replaying messages) are on only with lib/real_garages_dev.luau installed:
@@ -46,8 +47,29 @@ local closed = "Load a story save to open Sunshine."
 type Run = { copy: string?, theirs: boolean, verify: { h: string, t: number }?, car: string?, other: boolean,
 	look_t: number, stopped: boolean, collect_wait: number, seen_logged: boolean?, frozen: boolean?, blocked: string?, wreck: string?, wreck_logged: boolean?, heal: any?, guard_t: number?,
 	made: string?, -- the copy this mod created (only that one may get the vehicle delete)
+	born: number?, -- when that copy was made (clock): one wrecked right away came out wrong, it wasn't damaged
 	held: boolean?, blip: number? }
 local R: { [number]: Run } = {}
+local world_dt = 0 -- frame time the world hasn't been given yet (see on_tick)
+local lab_setup_tries = 0
+local lab_owner: buffer? = nil
+-- Lab: decorators the game's own scripts use on a registered car (summon and stash traces, 2026-12-18)
+local LAB_DECORS: { { hash: number, kind: string } } = {
+	{ hash = 0x05C88851, kind = "bool" }, -- set true by the summon
+	{ hash = 0x45EEBD7D, kind = "int" }, -- read by the stash script before it builds the screen (0x99ACBA41)
+	{ hash = 0x8966D371, kind = "int" }, -- set by the summon (0xC88C943D)
+	{ hash = 0xE1F42F54, kind = "int" }, -- read by the summon
+	{ hash = 0x46AC052A, kind = "int" }, -- removed by the summon (type unknown: exists only)
+	{ hash = 0xD1A4510E, kind = "string" }, -- read by the summon (exists only; not copied)
+}
+local lab_decors: { [number]: any }? = nil
+local lab_stash_prompt: number? = nil -- lab: id of the game's stash interaction registered on one of our cars
+local function s32(x: number): number return if x >= 0x80000000 then x - 0x100000000 else x end
+local function hex32(ok: boolean, x: any): string
+	if not ok then return "err" end
+	if type(x) ~= "number" then return tostring(x) end
+	return string.format("0x%08X", x % 0x100000000)
+end
 local job: any = nil -- one spawn at a time: { id, phase, t, model, x, y, z, h, deliver? }
 -- One phone delivery at a time: { id, t, eta, phase = "wait" | "spawn", ring, rings, tries, paid }
 local delivery: any = nil
@@ -68,6 +90,38 @@ end
 local function title(model: string): string
 	local m = info(model)
 	return if m then m[2] else "Vehicle " .. string.sub(model, -6)
+end
+
+-- Boats: kept at marinas, found with the boat search, anchored in their slips.
+local function is_boat(model: string): boolean
+	local m = info(model)
+	return m ~= nil and m[3] == "Boats"
+end
+
+-- A model's length in metres: the measured table, else asked of the game once a session.
+local measured: { [string]: number | boolean } = {}
+local function boat_len(model: string): number?
+	local m = info(model)
+	if m and BoatLengths[m[1]] then return BoatLengths[m[1]] end
+	if measured[model] == nil then measured[model] = G.length(model) or false end
+	local l = measured[model]
+	return if type(l) == "number" then l else nil
+end
+
+local function fee_of(model: string): (number?, boolean | string)
+	return Core.fee(Data, info(model), model, Fees, if is_boat(model) then boat_len(model) else nil)
+end
+
+-- How far round a space nothing else may be before a vehicle is put there: a boat's hull reaches well past the
+-- middle of its slip (a 700 GT came out under a moored boat, 2026-12-18), so half its length and a bit.
+local function clearance(model: string): number
+	if not is_boat(model) then return 2.5 end
+	return math.max(2.5, (boat_len(model) or 10) / 2 + 3)
+end
+
+-- What a lot calls its spaces: its own names, else Space 1, 2, ...
+local function space_name(lot: any, i: number): string
+	return if lot and lot.space_names and lot.space_names[i] then lot.space_names[i] else "Space " .. i
 end
 
 local function run(id: number): Run
@@ -109,6 +163,11 @@ local function slots(lot: any): { { number } }
 		if not dup then table.insert(out, p) end
 	end
 	return out
+end
+
+-- Where a lot is, for distances and registering: its marker, else its first space.
+local function lot_point(lot: any): { number }?
+	return lot.marker or slots(lot)[1]
 end
 
 local function slot_of(c: Core.Car): { number }?
@@ -316,19 +375,23 @@ local function tick_spawn(dt: number)
 		end
 		job.phase, job.t = "find", 0
 	else
-		local v = G.car_at(job.x, job.y, job.z, FIND_M, job.model)
-		if v and not claimed(v) then
+		local boat = is_boat(job.model)
+		-- a boat bobs and drifts as it lands on the water: looked for a little wider
+		local v = G.car_at(job.x, job.y, job.z, if boat then FIND_M * 2 else FIND_M, job.model, boat)
+		if v and not claimed(v) and not G.game_registered(v) then
 			local deliver = job.deliver
 			G.claim(v)
 			G.not_stolen(v)
+			if boat then G.anchor(v, true) end
 			G.model_done(job.model)
 			local items = if c.look then looks.get(c.look) else nil
 			if items and #items > 0 then paint(v, items, title(c.model) .. (if deliver then " delivered" else " on its slot")) end
 			job = nil
 			if deliver then
+				r.made = v -- ours: when it's put away later, it gets the vehicle delete (the gentle one doesn't take)
 				finish_delivery(c, r, v)
 			else
-				r.copy, r.theirs, r.made = v, false, v
+				r.copy, r.theirs, r.made, r.born = v, false, v, clock
 				-- Saved health is put back later, step by step (tick_heal): set at once on a freshly made car it wrecked
 				-- the car (a Patriot set to 66/58 read 100/100, then burned out, 2026-12-17).
 				if c.eng or c.body then r.heal = { t = 0, step = 0 } end
@@ -362,7 +425,7 @@ slot_clear = function(c: Core.Car, r: Run, s: { number }, inside: string?, d: nu
 		end
 		return false
 	end
-	local v = G.any_car_at(s[1], s[2], s[3], FIND_M)
+	local v = G.any_car_at(s[1], s[2], s[3], clearance(c.model))
 	if not v or claimed(v) then
 		r.blocked = nil
 		return true
@@ -428,6 +491,7 @@ end
 local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py: number, pz: number, dt: number)
 	-- you got into it: it's out, an ordinary game car from now on
 	if inside and r.copy == inside then
+		if is_boat(c.model) then G.anchor(inside, false) end
 		G.release(inside)
 		r.car, r.copy, r.other, r.look_t = inside, nil, false, 0
 		c.state = "out"
@@ -444,9 +508,12 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 			-- a delete doesn't always take the first time (the same cars went and stayed on different days): tried
 			-- again, three times in all, before the car is left to the game
 			r.verify.tries = (r.verify.tries or 1)
-			if G.exists(r.verify.h) and r.verify.tries < 3 and G.last_vehicle() ~= r.verify.h then
+			-- never a car registered the game's way: its trunk opens the player's stash, and the game keeps it
+			if G.exists(r.verify.h) and r.verify.tries < 3 and G.last_vehicle() ~= r.verify.h
+				and not G.game_registered(r.verify.h) then
 				r.verify.tries += 1
 				r.verify.t = 0
+				if is_boat(c.model) then G.anchor(r.verify.h, false) end -- an anchored boat may not let go
 				-- a copy we made: the vehicle delete (never on a car the game made: that crashes it)
 				if r.made == r.verify.h then
 					r.verify.own = true
@@ -461,8 +528,12 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 				-- until the game clears it; then a copy, with the saved health and look, takes its place
 				r.theirs = true
 				G.release(r.verify.h)
-				local why = if G.last_vehicle() == r.verify.h then "it's your last car" else "the game won't let it be removed"
-				say(title(c.model) .. ": you left; it stays on the slot (" .. why .. ") until the game clears it")
+				-- "the delete didn't take": under VISE 0.8.0 a script's delete clears the handle and the vehicle stays
+				-- (2026-12-18, even on a car the script just made). Harmless: it's kept and picked up again here.
+				local why = if G.game_registered(r.verify.h) then "it's registered with the state too; the game keeps it"
+					elseif G.last_vehicle() == r.verify.h then "it's your last car" else "the delete didn't take; it's kept here"
+				say(title(c.model) .. ": you left; it stays on the slot (" .. why .. ") until the game clears it"
+					.. string.format(" [%d tries, %s]", r.verify.tries or 1, if r.made == r.verify.h then "ours: the vehicle delete" else "not made by us"))
 			else
 				r.copy = nil
 				say(title(c.model) .. ": you left; put away until you're back" ..
@@ -481,6 +552,14 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 			say(string.format("%s: putting its %s health back wrecked it; not done again this session", title(c.model), part))
 			r.heal = nil
 		end
+		if r.made == r.copy and r.born and clock - r.born < 20 then
+			-- wrecked moments after we made it: it came out wrong (under something, in the ground), so it's not on
+			-- the books as damaged; removed, and not tried again this session
+			say(title(c.model) .. " came out wrong on its slot (wrecked straight away); removed, not counted as damage")
+			G.remove_own(r.copy :: string)
+			r.copy, r.stopped, r.heal = nil, true, nil
+			return
+		end
 		-- burnt out or blown up on its space: a wreck isn't kept. Fully damaged on the books, and a fresh copy takes
 		-- its place (a delivery brings it back fixed, at the full repair cost or a free run).
 		c.eng, c.body = 0, 0
@@ -497,7 +576,7 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 		r.guard_t = (r.guard_t or 0) - dt
 		if r.guard_t <= 0 then
 			r.guard_t = 2
-			local o = G.game_car_at(s[1], s[2], s[3], FIND_M + 1.0)
+			local o = G.game_car_at(s[1], s[2], s[3], clearance(c.model) + 1.0, is_boat(c.model))
 			if o and o ~= r.copy and o ~= inside and o ~= G.last_vehicle() and not claimed(o) then
 				local pop = G.pop_type(o)
 				if (pop == 6 or pop == 8) and G.driver_free(o) then
@@ -516,10 +595,11 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 	if G.exists(r.copy) and r.frozen and d < SPAWN_M then
 		-- collected from far away: frozen on the slot until the ground around it was loaded
 		r.frozen = false
-		G.settle(r.copy :: string)
+		G.settle(r.copy :: string, is_boat(c.model))
 	end
 	if G.exists(r.copy) then
 		if d > DESPAWN_M and not r.theirs then
+			if is_boat(c.model) then G.anchor(r.copy :: string, false) end -- an anchored boat may not let go
 			G.remove(r.copy :: string)
 			r.verify = { h = r.copy :: string, t = 0 }
 		end
@@ -527,7 +607,9 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 	end
 	r.copy, r.theirs = nil, false
 	if d < SPAWN_M and not r.stopped and not job then
-		local there = G.car_at(s[1], s[2], s[3], FIND_M, c.model)
+		local boat = is_boat(c.model)
+		local there = G.car_at(s[1], s[2], s[3], if boat then FIND_M * 2 else FIND_M, c.model, boat)
+		if G.game_registered(there) then there = nil end -- the game's own registered car of that model: not ours
 		if there and there ~= inside and not claimed(there, c.id) and G.wrecked(there) then
 			-- a wreck of it on the slot: removed once; if the game keeps it, the slot waits until the game clears it
 			if r.wreck ~= there then
@@ -542,11 +624,13 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 		elseif there and there ~= inside and not claimed(there, c.id) then
 			r.copy = there
 			G.claim(there)
-			G.settle(there) -- it may have been frozen there by a collection before a script reload
+			G.settle(there, boat) -- it may have been frozen there by a collection before a script reload
 			say(title(c.model) .. ": still on its slot")
 		elseif slot_clear(c, r, s, inside, d) then
 			G.request_model(c.model)
-			job = { id = c.id, phase = "load", t = 0, model = c.model, x = s[1], y = s[2], z = s[3], h = s[4] }
+			-- a boat goes on the water's surface as the game has it now
+			local z = if boat then (G.water_z(s[1], s[2], s[3]) or s[3]) else s[3]
+			job = { id = c.id, phase = "load", t = 0, model = c.model, x = s[1], y = s[2], z = z, h = s[4] }
 		end
 	end
 end
@@ -566,24 +650,27 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 	-- which car is it: the one we know, the one where it was last seen, or (after the game recreated it) your last
 	-- car, if it's this model
 	local was = out_pos[tostring(c.id)]
+	local boat = is_boat(c.model)
 	if not G.exists(r.car) then
 		r.car = nil
 		if was then
-			local v = G.car_at(was[1], was[2], was[3], 10.0, c.model)
-			if v and not claimed(v, c.id) then
+			local v = G.car_at(was[1], was[2], was[3], if boat then 25.0 else 10.0, c.model, boat)
+			if v and not claimed(v, c.id) and not G.game_registered(v) then
 				r.car = v
 				if inside and inside ~= v then r.other = true end
 				say(title(c.model) .. ": found where you left it")
 			end
 		end
 		local last = G.last_vehicle()
-		if not r.car and not r.other and last and G.model(last) == c.model and not claimed(last, c.id) then
+		if not r.car and not r.other and last and G.model(last) == c.model and not claimed(last, c.id)
+			and not G.game_registered(last) then
 			r.car = last
 		end
 	end
 	-- a delivered car is held (a mission car, with its map marker) until you get in; then it's an ordinary out car
 	if r.held then
 		if inside and inside == r.car then
+			if boat then G.anchor(inside, false) end
 			G.release(inside)
 			r.held = nil
 			drop_blip(r)
@@ -595,7 +682,8 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 	end
 	if inside then
 		-- a mod shop's repair swaps in a new car of the same model: that one is ours now
-		if inside ~= r.car and G.model(inside) == c.model and not claimed(inside, c.id) and not G.exists(r.car) then
+		if inside ~= r.car and G.model(inside) == c.model and not claimed(inside, c.id) and not G.exists(r.car)
+			and not G.game_registered(inside) then
 			r.car = inside
 			r.look_t = LOOK_EVERY_S
 		end
@@ -632,7 +720,7 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 			local s = slot_of(c)
 			if far and not seen and s then
 				note_health(c, h)
-				G.move(h, s[1], s[2], s[3], s[4])
+				G.move(h, s[1], s[2], if boat then (G.water_z(s[1], s[2], s[3]) or s[3]) else s[3], s[4])
 				local mx, my, mz = G.pos(h)
 				if G.dist(mx, my, mz, s[1], s[2], s[3]) < 3 then
 					r.copy, r.theirs, r.frozen, r.stopped = h, true, true, false
@@ -649,7 +737,8 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 		local lot = LOTS[c.lot]
 		if not lot then return end
 		local cx, cy, cz = G.pos(r.car :: string)
-		local best, best_d = nil, PARK_M
+		-- a boat's middle sits further from where it's tied up, and the water moves it about
+		local best, best_d = nil, if boat then PARK_M * 1.5 else PARK_M
 		for i, s in slots(lot) do
 			local owner = Core.slot_owner(state :: Core.State, c.lot, i)
 			local d = G.dist(cx, cy, cz, s[1], s[2], s[3])
@@ -661,11 +750,12 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 			remember_pos(c.id, nil)
 			r.copy, r.car, r.theirs, r.stopped = h, nil, false, false
 			G.claim(h)
+			if boat then G.anchor(h, true) end
 			update_look(c, h)
 			note_health(c, h)
 			commit(state :: Core.State)
-			say(string.format("%s parked at %s, slot %d (engine %d%%, body %d%%)", title(c.model), lot.name, best,
-				c.eng or 100, c.body or 100))
+			say(string.format("%s %s at %s, %s (engine %d%%, body %d%%)", title(c.model), if boat then "tied up" else "parked",
+				lot.name, space_name(lot, best), c.eng or 100, c.body or 100))
 		end
 		return
 	end
@@ -787,7 +877,8 @@ finish_delivery = function(c: Core.Car, r: Run, v: string)
 		if fixed then ", repaired" else ""))
 	local who = if dv and dv.free then Data.driver.name .. " brought" else "Your"
 	local what = if who == "Your" then "Your " .. title(c.model) .. " is here" else who .. " your " .. title(c.model)
-	sunshine(what .. (if fixed then ", fixed up" else "") .. ". It's marked on your map.")
+	sunshine(what .. (if fixed then ", fixed up" else "")
+		.. (if is_boat(c.model) then ". It's anchored just offshore, marked on your map." else ". It's marked on your map."))
 end
 
 local function tick_delivery(dt: number, inside: string?)
@@ -800,12 +891,21 @@ local function tick_delivery(dt: number, inside: string?)
 	if inside and r.car == inside then delivery = nil; return end -- you got to it first
 	local me = G.me()
 	local px, py, pz = G.pos(me)
-	local x, y, z, h = G.delivery_spot(px, py, pz, G.heading(inside or me), dv.rings[dv.ring])
+	local boat = is_boat(c.model)
+	local x, y, z, h
+	if boat then
+		x, y, z, h = G.water_spot(px, py, pz, G.heading(inside or me), dv.rings[dv.ring], boat_len(c.model) or 12,
+			Data.water_delivery.depth_m)
+	else
+		x, y, z, h = G.delivery_spot(px, py, pz, G.heading(inside or me), dv.rings[dv.ring])
+	end
 	if not x then
 		dv.ring += 1
 		if dv.ring > #dv.rings then
 			dv.ring, dv.tries = 1, dv.tries + 1
-			if dv.tries >= 3 then return drop_delivery("there's no road near you we could use") end
+			if dv.tries >= 3 then
+				return drop_delivery(if boat then "there's no open water near you we could bring it to" else "there's no road near you we could use")
+			end
 			dv.eta = dv.t + 5 -- try again in a moment: you may be moving
 		end
 		return
@@ -814,8 +914,9 @@ local function tick_delivery(dt: number, inside: string?)
 	if c.state == "parked" and G.exists(r.copy) then v = r.copy
 	elseif c.state == "out" and G.exists(r.car) then v = r.car end
 	if v then
+		if boat then G.anchor(v :: string, false) end
 		G.move(v :: string, x :: number, y :: number, z :: number, h :: number)
-		G.settle(v :: string)
+		G.settle(v :: string, boat)
 		finish_delivery(c, r, v :: string)
 	elseif not job then
 		G.request_model(c.model)
@@ -843,7 +944,7 @@ local function quote(s: Core.State, c: Core.Car): any
 	local px, py, pz = G.pos(G.me())
 	local cx, cy, cz = car_pos(c)
 	local miles = if cx then G.dist(px, py, pz, cx, cy :: number, cz :: number) / 1609.344 else 1
-	local fee = Core.fee(Data, info(c.model), c.model, Fees) or 0
+	local fee = fee_of(c.model) or 0
 	local total, d, rp, free = Core.delivery_cost(s, c, Data, fee, miles)
 	return { total = total, delivery = d, repair = rp, free = free, miles = math.floor(miles * 10 + 0.5) / 10,
 		damage = math.floor(Core.damage(c) * 100 + 0.5) }
@@ -980,7 +1081,9 @@ local function tick_lot_blips(dt: number)
 		if want and not have and #sl > 0 then
 			local x, y, z = 0, 0, 0
 			for _, p in sl do x += p[1]; y += p[2]; z += p[3] end
-			local id, ui = lot_blip_add(want, lot.name, x / #sl, y / #sl, z / #sl)
+			x, y, z = x / #sl, y / #sl, z / #sl
+			if lot.marker then x, y, z = lot.marker[1], lot.marker[2], lot.marker[3] end
+			local id, ui = lot_blip_add(want, lot.name, x, y, z)
 			lot_blips[lot.id] = { id = id or 0, kind = want, ui = ui } -- 0: refused, not tried again this session
 			say(if id then string.format("map marker on %s (%s, %s)", lot.name, if want == "owned" then "yours" else "for sale",
 				if ui then "our style" else "the game's style") else "the game refused a map marker for " .. lot.name)
@@ -1012,16 +1115,22 @@ end
 
 -- The app's calls ------------------------------------------------------------------------------------------------
 
+-- A reply VISE won't take (too big) must not stop the script: the app gets the reason instead.
 local function reply(id, ok, v)
-	vise.events.emit("phone_kit.reply", { id = id, ok = ok, v = v })
+	local sent, err = pcall(vise.events.emit, "phone_kit.reply", { id = id, ok = ok, v = v })
+	if not sent then
+		say("couldn't answer the app: " .. tostring(err))
+		pcall(vise.events.emit, "phone_kit.reply", { id = id, ok = false, v = "Sunshine couldn't answer: " .. tostring(err) })
+	end
 end
 
-local function lot_here(): (any?, number?)
+-- The nearest lot that takes this kind of vehicle (land, water; nil: any lot), and how far it is (lot_point).
+local function lot_here(kind: string?): (any?, number?)
 	local px, py, pz = G.pos(G.me())
 	local best, best_d = nil, nil
 	for _, lot in Data.lots do
-		local s = slots(lot)[1]
-		if s then
+		local s = lot_point(lot)
+		if s and (kind == nil or Core.lot_takes(lot, kind :: string)) then
 			local d = G.dist(px, py, pz, s[1], s[2], s[3])
 			if best_d == nil or d < best_d then best, best_d = lot, d end
 		end
@@ -1041,21 +1150,49 @@ local function current_offer(s: Core.State): any
 			return o
 		end
 	end
-	local fee, exact = Core.fee(Data, info(model), model, Fees)
+	local fee, exact = fee_of(model)
 	o.fee = fee
 	if not fee then o.why = exact; return o end
 	o.off_books = exact == "off_books"
 	o.estimate = exact == false
 	o.model = if info(model) then (info(model) :: any)[1] else model
-	local lot, d = lot_here()
+	local kind = Core.kind(info(model))
+	local len = if kind == "water" then boat_len(model) else nil
+	if exact == "boat" then o.boat = { feet = Core.feet(len :: number), per_foot = Data.boats.per_foot } end
+	local lot, d = lot_here(kind)
 	if not (lot and s.lots[lot.id] and (d :: number) <= lot.radius) then
-		o.why = "Drive it to one of your Sunshine lots to register it."
+		o.why = if kind == "water" then "Bring it to one of your Sunshine slips to register it."
+			else "Drive it to one of your Sunshine lots to register it."
 		return o
 	end
 	o.lot = lot.name
+	if len and lot.max_len_m and len > lot.max_len_m then
+		o.why = string.format("At %d ft it's too long for %s. Its slips take up to %d ft.", Core.feet(len), lot.name,
+			Core.feet(lot.max_len_m))
+		return o
+	end
 	if not Core.free_slot(s, lot.id, #slots(lot)) then o.why = lot.name .. " is full."; return o end
 	o.ok = true
 	return o
+end
+
+-- One list as JSON text for the app, cut into pieces VISE takes: an event's text values are 4 KiB at most
+-- (max_event_string_bytes), its values 512 and the whole message 32 KiB. A piece never ends inside a UTF-8
+-- character. The page joins the pieces and parses them. A status near the 32 KiB cap is logged once a session.
+local PIECE = 3800
+local pack_total, pack_warned = 0, false
+local function pack(v: any): { string }
+	local j = Core.json(v)
+	local out, at = {}, 1
+	while at <= #j do
+		local stop = math.min(#j, at + PIECE - 1)
+		-- back off a continuation byte (10xxxxxx) so a character isn't split
+		while stop < #j and stop > at and bit32.band(string.byte(j, stop + 1), 0xC0) == 0x80 do stop -= 1 end
+		table.insert(out, string.sub(j, at, stop))
+		at = stop + 1
+	end
+	pack_total += #j
+	return out
 end
 
 local function status(): any
@@ -1065,10 +1202,12 @@ local function status(): any
 	local inside = G.current_vehicle()
 	local lots = {}
 	for _, lot in Data.lots do
-		local first = slots(lot)[1]
+		local first = lot_point(lot)
 		table.insert(lots, {
 			id = lot.id, name = lot.name, area = lot.area, blurb = lot.blurb, price = lot.price,
 			owned = s.lots[lot.id] == true, slots = #slots(lot),
+			water = Core.lot_takes(lot, "water"), max_ft = if lot.max_len_m then Core.feet(lot.max_len_m) else nil,
+			names = lot.space_names,
 			used = Core.used_slots(s, lot.id),
 			distance = if first then math.floor(G.dist(px, py, pz, first[1], first[2], first[3])) else nil,
 		})
@@ -1111,7 +1250,8 @@ local function status(): any
 		table.insert(cars, {
 			id = c.id, title = title(c.model), category = if info(c.model) then (info(c.model) :: any)[3] else "",
 			where = where, parked = c.state == "parked", state = st, away = away, coming = coming,
-			lot = c.lot, lot_name = if lot then lot.name else c.lot, slot = c.slot,
+			lot = c.lot, lot_name = if lot then lot.name else c.lot, slot = c.slot, space = space_name(lot, c.slot),
+			boat = is_boat(c.model),
 			distance = if sl then math.floor(G.dist(px, py, pz, sl[1], sl[2], sl[3])) else nil,
 			quote = quote(s, c), spent = s.cost[c.id] or 0,
 		})
@@ -1124,14 +1264,22 @@ local function status(): any
 			if not m.read then unread += 1 end
 		end
 	end
-	return {
-		open = true, version = VERSION, llc = s.llc, llc_fee = Data.llc_fee, bank = G.bank(),
-		lots = lots, cars = cars, current = if s.llc then current_offer(s) else nil, notes = notes,
-		from = Messages.from, messages = msgs, unread = unread,
-		spending = spending(s), dev = DEV,
+	-- the lists go as JSON text in pieces (see pack); the app joins and unpacks them
+	pack_total = 0
+	local out = {
+		open = true, version = VERSION, llc = s.llc, llc_fee = Data.llc_fee, bank = G.bank(), packed = true,
+		lots = pack(lots), cars = pack(cars), current = if s.llc then current_offer(s) else nil, notes = notes,
+		from = Messages.from, messages = pack(msgs), unread = unread,
+		spending = pack(spending(s)), dev = DEV,
 		driver = { name = Data.driver.name, hired = s.driver, price = Data.driver.price, per_day = Data.driver.free_per_day,
 			left = math.max(0, Data.driver.free_per_day - s.runs), offered = Core.msg(s, "driver") ~= nil },
 	}
+	-- quotes in the pieces are escaped again in the event: about a fifth more
+	if pack_total > 24000 and not pack_warned then
+		pack_warned = true
+		say(string.format("the app's status is %d bytes, near VISE's 32 KiB cap for one message", pack_total))
+	end
+	return out
 end
 
 -- What the company has spent, for the app's Spending page: totals by kind (all time), and the recent payments,
@@ -1168,6 +1316,36 @@ end
 -- The app asks for its status every 1.5 s while it's open: that's how we know it's on screen (for the right stick).
 local app_seen_t = -100.0
 
+-- Lab: while on, logs every game script thread that starts or ends (thread id and script hash), to find the
+-- script that opens the trunk stash. Off by default; Field Tools toggles it.
+local lab_watch: { [number]: number }? = nil
+local lab_watch_t = 0
+local function script_threads(): { [number]: number }
+	local out = {}
+	pcall(G.N, "SCRIPT::SCRIPT_THREAD_ITERATOR_RESET", "->")
+	for _ = 1, 256 do
+		local ok, id = pcall(G.N, "SCRIPT::SCRIPT_THREAD_ITERATOR_GET_NEXT_THREAD_ID", "->i32")
+		if not ok or type(id) ~= "number" or id == 0 then break end
+		local ok2, h = pcall(G.N, "SCRIPT::GET_NAME_OF_SCRIPT_WITH_THIS_ID", "i32->u32", id)
+		out[id] = if ok2 and type(h) == "number" then h else -1
+	end
+	return out
+end
+local function tick_watch(dt: number)
+	if not lab_watch then return end
+	lab_watch_t += dt
+	if lab_watch_t < 0.1 then return end
+	lab_watch_t = 0
+	local now = script_threads()
+	for id, h in now do
+		if lab_watch[id] ~= h then vise.log(string.format("[real-garages] lab script started: thread %d, script 0x%08X", id, h % 0x100000000)) end
+	end
+	for id, h in lab_watch do
+		if now[id] == nil then vise.log(string.format("[real-garages] lab script ended: thread %d, script 0x%08X", id, h % 0x100000000)) end
+	end
+	lab_watch = now
+end
+
 local function handle(c: any): (boolean, any)
 	local fn = c.fn
 	if fn == "ssr.status" then
@@ -1203,7 +1381,7 @@ local function handle(c: any): (boolean, any)
 		if o.registered then return false, "This vehicle is already registered." end
 		if not o.ok then return false, o.why end
 		local v = G.current_vehicle() :: string
-		local lot = lot_here()
+		local lot = lot_here(Core.kind(info(G.model(v))))
 		local t = Core.copy(s)
 		local car: Core.Car = { id = t.next, model = G.model(v), lot = lot.id, slot = Core.free_slot(t, lot.id, #slots(lot)) :: number, state = "out" }
 		t.next += 1
@@ -1240,7 +1418,7 @@ local function handle(c: any): (boolean, any)
 			local sl = slot_of(car)
 			local lot = LOTS[car.lot]
 			if sl and lot and G.dist(px, py, pz, sl[1], sl[2], sl[3]) < Data.delivery.at_lot_m then
-				return false, string.format("It's right here at %s, space %d.", lot.name, car.slot)
+				return false, string.format("It's right here at %s, %s.", lot.name, space_name(lot, car.slot))
 			end
 		end
 		local q = quote(s, car)
@@ -1257,10 +1435,12 @@ local function handle(c: any): (boolean, any)
 			local ok, why = pay_for(s, t, q.total)
 			if not ok then return false, why end
 		end
+		-- a boat comes by water, and open water may be further off than a road
+		local reach = if is_boat(car.model) then Data.water_delivery else Data.delivery
 		local rings = {}
-		local m = Data.delivery.min_m
-		while m < Data.delivery.max_m do table.insert(rings, m); m += 20 end
-		table.insert(rings, Data.delivery.max_m)
+		local m = reach.min_m
+		while m < reach.max_m do table.insert(rings, m); m += 20 end
+		table.insert(rings, reach.max_m)
 		delivery = { id = car.id, t = 0, eta = Data.delivery.eta_s, phase = "wait", ring = 1, rings = rings, tries = 0,
 			paid = if q.free then 0 else q.total, free = q.free, fee_delivery = q.delivery, fee_repair = q.repair }
 		say(string.format("%s requested for delivery (%s)", title(car.model),
@@ -1331,6 +1511,264 @@ local function handle(c: any): (boolean, any)
 		vise.storage.set("dev_marks", marks)
 		vise.log("[real-garages] spot marked " .. #marks .. ": " .. line)
 		say(string.format("spot %d marked", #marks))
+	elseif fn == "ssr.dev_inspect" then
+		-- Lab (read-only): what the game says about a car, to find why the game's registered cars open the trunk
+		-- stash and others don't. The car you're in, else the nearest within 8 m.
+		local me = G.me()
+		local v = G.current_vehicle()
+		if not v then
+			local x, y, z = G.pos(me)
+			for _, flags in { G.NEAREST_FLAGS, 0 } do
+				local ok, h = pcall(G.N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 8.0, 0, flags)
+				if ok and G.exists(h) then v = h; break end
+			end
+		end
+		if not v then return false, "No car within 8 m." end
+		local car = v :: string
+		local function read(name: string, sig: string, ...: any): string
+			local ok, r = pcall(G.N, name, sig, ...)
+			if not ok then return "err" end
+			if type(r) == "boolean" then return if r then "1" else "0" end
+			if type(r) == "number" then return if r > 255 or r < -255 then string.format("0x%08X", r % 0x100000000) else tostring(r) end
+			return tostring(r)
+		end
+		local ours = "no"
+		for id, r in R do if r.car == car or r.copy == car then ours = "yes (car " .. id .. ")" end end
+		local last = read("PLAYER::GET_PLAYERS_LAST_VEHICLE", "->h")
+		local slots_en, slots_act = {}, {}
+		for i = 0, 15 do
+			table.insert(slots_en, read("ENTITY::_GET_ENTITY_INTERACTION_ENABLED", "h,i32->b", car, i))
+			table.insert(slots_act, read("ENTITY::_GET_ENTITY_INTERACTION_ACTIVE", "h,i32->b", car, i))
+		end
+		local label = (c.args and type(c.args[1]) == "string") and c.args[1] or ""
+		local lines = {
+			string.format("inspect %s: %s (%s), sunshine %s", label, title(G.model(car)), G.model(car), ours),
+			string.format("  pop %s, mission %s, stolen %s, lock %s, ours-thread %s, last-vehicle %s, in-it %s",
+				read("ENTITY::GET_ENTITY_POPULATION_TYPE", "h->i32", car), read("ENTITY::IS_ENTITY_A_MISSION_ENTITY", "h->b", car),
+				read("VEHICLE::IS_VEHICLE_STOLEN", "h->b", car), read("VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS", "h->i32", car),
+				read("ENTITY::_DOES_THREAD_OWN_THIS_ENTITY", "h->b", car), if last == car then "1" else "0",
+				if G.current_vehicle() == car then "1" else "0"),
+			string.format("  inventory hash %s, linked interaction %s",
+				read("ENTITY::_GET_INVENTORY_HASH_FROM_ENTITY", "h->i32", car), read("ENTITY::_GET_LINKED_INTERACTION_HASH_OF_ENTITY", "h->u32", car)),
+			string.format("  decor 0x05C88851 exists %s value %s, decor-string 0xD1A4510E %s",
+				read("DECORATOR::DECOR_EXIST_ON", "h,i32->b", car, 0x05C88851), read("DECORATOR::DECOR_GET_BOOL", "h,i32->b", car, 0x05C88851),
+				read("DECORATOR::_DECOR_GET_STRING", "h,i32->i32", car, 0xD1A4510E - 0x100000000)),
+			"  interaction enabled 0-15: " .. table.concat(slots_en, ""),
+			"  interaction active  0-15: " .. table.concat(slots_act, ""),
+		}
+		-- The decorators the game's summon and stash scripts touch (traces of 2026-12-18), and the car's own
+		-- trunk inventory: its id, whether it may have one, and which entity the game says owns that id.
+		local decs = {}
+		for _, d in LAB_DECORS do
+			local has = read("DECORATOR::DECOR_EXIST_ON", "h,i32->b", car, s32(d.hash))
+			local val = ""
+			if has == "1" and d.kind == "int" then val = "=" .. hex32(pcall(G.N, "DECORATOR::DECOR_GET_INT", "h,i32->i32", car, s32(d.hash))) end
+			if has == "1" and d.kind == "bool" then val = "=" .. read("DECORATOR::DECOR_GET_BOOL", "h,i32->b", car, s32(d.hash)) end
+			table.insert(decs, string.format("%08X %s%s", d.hash, has, val))
+		end
+		table.insert(lines, "  decorators (hash exists=value): " .. table.concat(decs, ", "))
+		local okid, inv = pcall(G.N, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_VEHICLE", "h->i32", car)
+		local owner = "?"
+		if okid and type(inv) == "number" then
+			local oko, ent = pcall(G.N, "INVENTORY::_WORLD_GET_ENTITY_FROM_INVENTORY_ID", "i32->h", inv)
+			owner = if not oko then "err" elseif ent == car then "this car" elseif ent == me then "you" elseif G.exists(ent) then "other " .. tostring(ent) else "none"
+		end
+		table.insert(lines, string.format("  trunk inventory id %s (can have one %s, owned by %s); your inventory %s",
+			if okid then hex32(true, inv) else "err " .. tostring(inv),
+			read("INVENTORY::_INVENTORY_CAN_VEHICLE_HAVE_INVENTORY", "h->b", car), owner,
+			hex32(pcall(G.N, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED", "h->i32", me))))
+		for _, l in lines do vise.log("[real-garages] lab " .. l) end
+		say("inspected the " .. title(G.model(car)) .. " (see the log)")
+	elseif fn == "ssr.dev_owned" then
+		-- Lab (changes the car, not the save): marks the car you're sitting in as owned by the player, to see
+		-- whether its trunk then opens your stash like a car registered the game's way.
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local ok, err = pcall(G.N, "VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER", "h,b->", v, true)
+		vise.log(string.format("[real-garages] lab owned: SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(%s, true) -> %s",
+			title(G.model(v :: string)), if ok then "ok" else tostring(err)))
+		if not ok then return false, "The game refused: " .. tostring(err) end
+		say("marked the " .. title(G.model(v :: string)) .. " as owned (lab)")
+	elseif fn == "ssr.dev_setup" or fn == "ssr.dev_decor" then
+		-- Lab (changes the car, not the save): what the game did to a registered car it summoned (trace,
+		-- 2026-12-18): baked vehicle setup 0xFAAB6459 and equipped it, and set decorator 0x05C88851 true. Tried
+		-- one at a time on the car you're sitting in, to see whether its trunk then opens your stash.
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		if fn == "ssr.dev_decor" then
+			local ok, r = pcall(G.N, "DECORATOR::DECOR_SET_BOOL", "h,i32,b->b", car, 0x05C88851, true)
+			vise.log(string.format("[real-garages] lab decor: DECOR_SET_BOOL(%s, 0x05C88851, true) -> %s %s",
+				title(G.model(car)), tostring(ok), tostring(r)))
+			say("decorator set on the " .. title(G.model(car)) .. " (lab)")
+		else
+			lab_setup_tries += 1
+			local forced = lab_setup_tries % 2 == 0 -- the 4th argument isn't known: off first, on the next press
+			local SETUP = 0xFAAB6459 - 0x100000000
+			local ok, baked = pcall(G.N, "VEHICLE::_BAKE_VEHICLE_SETUP_FROM_DATA", "i32,u32,u64->u32", SETUP, 0, 0)
+			local ok2, r = false, nil
+			if ok and type(baked) == "number" then
+				local b32 = if baked >= 0x80000000 then baked - 0x100000000 else baked
+				ok2, r = pcall(G.N, "VEHICLE::_EQUIP_VEHICLE_SETUP_FORCED", "h,i32,i32,b->b", car, SETUP, b32, forced)
+			end
+			vise.log(string.format("[real-garages] lab setup: bake -> %s %s; equip(%s, p4 %d) -> %s %s",
+				tostring(ok), if type(baked) == "number" then string.format("0x%08X", baked % 0x100000000) else tostring(baked),
+				title(G.model(car)), if forced then 1 else 0, tostring(ok2), tostring(r)))
+			say(string.format("trunk setup equipped on the %s (p4 %d, lab)", title(G.model(car)), if forced then 1 else 0))
+		end
+	elseif fn == "ssr.dev_owner_read" or fn == "ssr.dev_owner_copy" then
+		-- Lab (changes the car, not the save): the game gave a summoned registered car an owner record
+		-- (_SET_ENTITY_OWNER with a pointer). Read it off the game's car, then write it onto one of ours, to see
+		-- whether the trunk checks it. The record's size isn't known: a 1 KB zeroed buffer, and the log shows how
+		-- much the game filled.
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		if fn == "ssr.dev_owner_read" then
+			local b = buffer.create(1024)
+			local ok, got = pcall(G.N, "ENTITY::_GET_ENTITY_MOST_RECENT_OWNER_DATA", "h,buf->b", car, b)
+			local last = -1
+			for i = 0, 1023 do if buffer.readu8(b, i) ~= 0 then last = i end end
+			local hex = {}
+			for i = 0, math.min(last, 255) do table.insert(hex, string.format("%02X", buffer.readu8(b, i))) end
+			vise.log(string.format("[real-garages] lab owner read %s: %s %s, %d bytes filled: %s", title(G.model(car)),
+				tostring(ok), tostring(got), last + 1, table.concat(hex, " ")))
+			if ok and got == true and last >= 0 then lab_owner = b end
+			say(string.format("owner record read: %s, %d bytes (lab)", tostring(got), last + 1))
+		else
+			if not lab_owner then return false, "Read an owner record off a car first." end
+			local ok, err = pcall(G.N, "ENTITY::_SET_ENTITY_OWNER", "h,buf->", car, lab_owner)
+			vise.log(string.format("[real-garages] lab owner copy onto %s: %s %s", title(G.model(car)), tostring(ok), tostring(err)))
+			say("owner record copied onto the " .. title(G.model(car)) .. " (lab)")
+		end
+	elseif fn == "ssr.dev_decor_read" or fn == "ssr.dev_decor_copy" then
+		-- Lab (changes the car, not the save): the stash script reads int decorator 0x45EEBD7D on the game's car
+		-- before it builds the stash screen; the summon sets 0x8966D371 and removes 0x46AC052A. Read every one of
+		-- them off the game's car, then copy what it has (and remove what it lacks) on the car you're sitting in.
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		if fn == "ssr.dev_decor_read" then
+			local got, parts = {}, {}
+			for _, d in LAB_DECORS do
+				if d.kind == "string" then continue end
+				local ok, has = pcall(G.N, "DECORATOR::DECOR_EXIST_ON", "h,i32->b", car, s32(d.hash))
+				local rec: any = { has = ok and has == true }
+				if rec.has and d.kind == "int" then
+					local okv, val = pcall(G.N, "DECORATOR::DECOR_GET_INT", "h,i32->i32", car, s32(d.hash))
+					rec.val = if okv then val else nil
+				elseif rec.has then
+					local okv, val = pcall(G.N, "DECORATOR::DECOR_GET_BOOL", "h,i32->b", car, s32(d.hash))
+					rec.val = if okv then val else nil
+				end
+				got[d.hash] = rec
+				table.insert(parts, string.format("%08X %s", d.hash, if rec.has then tostring(rec.val) else "absent"))
+			end
+			lab_decors = got
+			vise.log(string.format("[real-garages] lab decorators read off %s: %s", title(G.model(car)), table.concat(parts, ", ")))
+			say("decorators read off the " .. title(G.model(car)) .. " (lab)")
+		else
+			local got = lab_decors
+			if not got then return false, "Read the decorators off the game's car first." end
+			local parts = {}
+			for _, d in LAB_DECORS do
+				local rec = got[d.hash]
+				if not rec then continue end
+				local ok, r
+				if not rec.has then
+					ok, r = pcall(G.N, "DECORATOR::DECOR_REMOVE", "h,i32->b", car, s32(d.hash))
+					table.insert(parts, string.format("%08X remove -> %s %s", d.hash, tostring(ok), tostring(r)))
+				elseif d.kind == "int" and type(rec.val) == "number" then
+					ok, r = pcall(G.N, "DECORATOR::DECOR_SET_INT", "h,i32,i32->b", car, s32(d.hash), s32(rec.val))
+					table.insert(parts, string.format("%08X set %s -> %s %s", d.hash, hex32(true, rec.val), tostring(ok), tostring(r)))
+				elseif d.kind == "bool" and type(rec.val) == "boolean" then
+					ok, r = pcall(G.N, "DECORATOR::DECOR_SET_BOOL", "h,i32,b->b", car, s32(d.hash), rec.val)
+					table.insert(parts, string.format("%08X set %s -> %s %s", d.hash, tostring(rec.val), tostring(ok), tostring(r)))
+				end
+			end
+			vise.log(string.format("[real-garages] lab decorators copied onto %s: %s", title(G.model(car)), table.concat(parts, ", ")))
+			say("decorators copied onto the " .. title(G.model(car)) .. " (lab)")
+		end
+	elseif fn == "ssr.dev_cargo" then
+		-- Lab (changes the car, not the save): the game's registered car has no trunk inventory of its own (id
+		-- 0xFFFFFFFF) and its trunk opens the stash; ours has a loot inventory. The summon calls
+		-- _CLEAR_CARGO_FROM_VEHICLE(car, 1): call it the same way on the car you're in, and log the trunk id around it.
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		local before = hex32(pcall(G.N, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_VEHICLE", "h->i32", car))
+		local ok, err = pcall(G.N, "VEHICLE::_CLEAR_CARGO_FROM_VEHICLE", "h,b->", car, true)
+		local after = hex32(pcall(G.N, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_VEHICLE", "h->i32", car))
+		vise.log(string.format("[real-garages] lab cargo: _CLEAR_CARGO_FROM_VEHICLE(%s, true) -> %s %s; trunk inventory %s -> %s",
+			title(G.model(car)), tostring(ok), tostring(err), before, after))
+		say(string.format("cargo cleared on the %s: trunk %s -> %s (lab)", title(G.model(car)), before, after))
+	elseif fn == "ssr.dev_item_link" then
+		-- Lab (changes the car, not the save): registering a car at a mod shop links it to a vehicle item in the
+		-- player's inventory (INVENTORY::_SET_ITEM_FOR_ENTITY(0xC0000003, car, item)) and its trunk opens the stash.
+		-- The link is kept on the car; the item must exist. Links the car you're in to an item captured by the dev
+		-- tracer (traces\\links.log), whose bytes sit in lib/real_garages_lab_item.luau (written by hand).
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		local okm, item = pcall(require, "real_garages_lab_item")
+		if not okm or type(item) ~= "table" or type(item.hex) ~= "string" then return false, "No captured item yet." end
+		local b = buffer.create(64)
+		local i = 0
+		for byte in string.gmatch(item.hex, "%x%x") do
+			if i < 64 then buffer.writeu8(b, i, tonumber(byte, 16) :: number) end
+			i += 1
+		end
+		local ok, err = pcall(G.N, "INVENTORY::_SET_ITEM_FOR_ENTITY", "i32,h,buf->", s32(item.inv or 0xC0000003), car, b)
+		vise.log(string.format("[real-garages] lab item link: _SET_ITEM_FOR_ENTITY(0x%08X, %s, %d bytes of %s) -> %s %s",
+			item.inv or 0xC0000003, title(G.model(car)), i, tostring(item.name), tostring(ok), tostring(err)))
+		say(string.format("the %s is linked to %s (lab): try the trunk", title(G.model(car)), tostring(item.name)))
+	elseif fn == "ssr.dev_item_unlink" then
+		-- Lab (changes the car, not the save): before a summon deletes the old car the game unlinks it from its
+		-- vehicle item (_SET_ITEM_FOR_ENTITY with an empty item), then links the new one. Same call on the car you're in.
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		local ok, err = pcall(G.N, "INVENTORY::_SET_ITEM_FOR_ENTITY", "i32,h,buf->", s32(0xC0000003), car, buffer.create(64))
+		vise.log(string.format("[real-garages] lab item unlink: _SET_ITEM_FOR_ENTITY(0xC0000003, %s, empty) -> %s %s",
+			title(G.model(car)), tostring(ok), tostring(err)))
+		say("the " .. title(G.model(car)) .. " is unlinked from its item (lab)")
+	elseif fn == "ssr.dev_stash_prompt" then
+		-- Lab (B1): every summon registers interaction definition 0x05FA5BA2 on the new car
+		-- (PLAYER::_REGISTER_STANDALONE_INTERACTION, then granted). Maybe the trunk's stash prompt: register the same
+		-- definition on the car you're in, no words of ours, and see what the trunk offers. Press again to remove it.
+		if lab_stash_prompt then
+			local ok, err = pcall(G.N, "PLAYER::_UNREGISTER_STANDALONE_INTERACTION", "i32->", lab_stash_prompt)
+			vise.log(string.format("[real-garages] lab stash prompt %d removed: %s %s", lab_stash_prompt, tostring(ok), tostring(err)))
+			lab_stash_prompt = nil
+			say("stash prompt removed (lab)")
+			return true, status()
+		end
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		local ok, id = pcall(G.N, "PLAYER::_REGISTER_STANDALONE_INTERACTION", "i32,v3,h,v3,b,b,i32,b->i32",
+			0x05FA5BA2, 0, 0, 0, car, 0, 0, 0, false, false, 0, false)
+		local granted, gerr = false, nil
+		if ok and type(id) == "number" and id ~= 0 then
+			lab_stash_prompt = id
+			granted, gerr = pcall(G.N, "PLAYER::_GRANT_INTERACTION", "i32->", id)
+		end
+		vise.log(string.format("[real-garages] lab stash prompt on %s: register(0x05FA5BA2) -> %s %s, grant -> %s %s",
+			title(G.model(car)), tostring(ok), tostring(id), tostring(granted), tostring(gerr)))
+		if not lab_stash_prompt then return false, "The game made no interaction." end
+		say("the game's stash interaction is on the " .. title(G.model(car)) .. " (lab): get out and try the trunk")
+	elseif fn == "ssr.dev_watch" then
+		if lab_watch then
+			lab_watch = nil
+			vise.log("[real-garages] lab script watch off")
+			say("script watch off (lab)")
+		else
+			lab_watch = script_threads()
+			local n = 0
+			for id, h in lab_watch do n += 1; vise.log(string.format("[real-garages] lab script running: thread %d, script 0x%08X", id, h % 0x100000000)) end
+			vise.log("[real-garages] lab script watch on, " .. n .. " running")
+			say("script watch on: " .. n .. " running (lab)")
+		end
 	elseif fn == "ssr.dev_add_slot" or fn == "ssr.dev_reset_slots" then
 		local lot = lot_here()
 		if not lot then return false, "No lot." end
@@ -1341,7 +1779,7 @@ local function handle(c: any): (boolean, any)
 		else
 			local me = G.me()
 			local x, y, z = G.pos(me)
-			local first = slots(lot)[1]
+			local first = lot_point(lot)
 			if first and G.dist(x, y, z, first[1], first[2], first[3]) > lot.radius then
 				return false, "No lot here. Use Mark spot for a new lot's spaces."
 			end
@@ -1431,6 +1869,7 @@ vise.on_tick(function(dt: number)
 	if not vise.native.available() then return end
 	pcall(GameUI.update)
 	pcall(tick_stick, dt)
+	pcall(tick_watch, dt)
 	sync()
 	local batch = queued
 	queued = {}
@@ -1445,7 +1884,13 @@ vise.on_tick(function(dt: number)
 	end
 	if gen == nil then return end
 	clock += dt
-	local ok, err = pcall(tick_world, dt)
+	world_dt += dt
+	-- VISE stops the whole handler past 120,000 steps in one frame (the app's status plus the world did, with 12
+	-- cars, 2026-12-18): a frame that answered the app leaves the world to the next frame, time and all
+	if #batch > 0 then return end
+	local wdt = world_dt
+	world_dt = 0
+	local ok, err = pcall(tick_world, wdt)
 	if not ok then say("tick failed: " .. tostring(err)) end
 	local mok, merr = pcall(tick_messages)
 	if not mok then say("messages failed: " .. tostring(merr)) end

@@ -56,17 +56,32 @@ function G.last_vehicle(): string?
 	return if G.exists(v) then v else nil
 end
 
--- A car of this model within r metres of a point (cars we created included).
-function G.car_at(x: number, y: number, z: number, r: number, model: string): string?
-	local v = N("VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, model, G.NEAREST_FLAGS)
+-- GET_CLOSEST_VEHICLE flags that find boats (70 and 0 never return one; tested on a Shasa, 2026-12-18).
+G.BOAT_FLAGS = 12294
+
+-- A car of this model within r metres of a point (cars we created included). boat: search for boats.
+function G.car_at(x: number, y: number, z: number, r: number, model: string, boat: boolean?): string?
+	local v = N("VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, model,
+		if boat then G.BOAT_FLAGS else G.NEAREST_FLAGS)
 	return if G.exists(v) then v else nil
+end
+
+-- A car registered the game's way: the game sets decorator 0x05C88851 on it when it brings one out (trace,
+-- 2026-12-18; docs/research/trunk-stash.md). Never one of ours: never claimed, never deleted.
+G.GAME_REGISTERED_DECOR = 0x05C88851
+function G.game_registered(h: string?): boolean
+	if not G.exists(h) then return false end
+	local ok, on = pcall(N, "DECORATOR::DECOR_EXIST_ON", "h,i32->b", h, G.GAME_REGISTERED_DECOR)
+	if not (ok and on == true) then return false end
+	local ok2, v = pcall(N, "DECORATOR::DECOR_GET_BOOL", "h,i32->b", h, G.GAME_REGISTERED_DECOR)
+	return ok2 and v == true
 end
 
 -- Any vehicle near a point, whoever's it is (model 0). The flags-70 search finds cars a script made, flags 0 the
 -- street's own; the nearer of the two is returned.
 function G.any_car_at(x: number, y: number, z: number, r: number): string?
 	local best, best_d = nil, nil
-	for _, flags in { G.NEAREST_FLAGS, 0 } do
+	for _, flags in { G.NEAREST_FLAGS, 0, G.BOAT_FLAGS } do
 		local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, flags)
 		if ok and G.exists(v) then
 			local vx, vy, vz = G.pos(v)
@@ -79,8 +94,8 @@ end
 
 -- The game's own nearest car at a point (the flags-0 search: street and game-placed cars, not ones a script made),
 -- for a car turning up on top of one of ours.
-function G.game_car_at(x: number, y: number, z: number, r: number): string?
-	local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, 0)
+function G.game_car_at(x: number, y: number, z: number, r: number, boat: boolean?): string?
+	local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, if boat then G.BOAT_FLAGS else 0)
 	return if ok and G.exists(v) then v else nil
 end
 
@@ -136,9 +151,78 @@ function G.move(h: string, x: number, y: number, z: number, heading: number)
 	pcall(N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, true)
 end
 
-function G.settle(h: string)
+-- boat: let it float and drop anchor, so it stays in its slip (never "on the ground": that's the sea floor).
+function G.settle(h: string, boat: boolean?)
 	pcall(N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, false)
-	pcall(N, "VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "h,b,i32,b->b", h, true, 0, true)
+	if boat then
+		G.anchor(h, true)
+	else
+		pcall(N, "VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "h,b,i32,b->b", h, true, 0, true)
+	end
+end
+
+-- Boats ---------------------------------------------------------------------------------------------------------
+
+function G.anchor(h: string, on: boolean)
+	pcall(N, "VEHICLE::SET_BOAT_ANCHOR", "h,b->", h, on)
+end
+
+-- The water's surface at (x, y), without waves, or nil where the game reports none. The reference height picks
+-- the body of water: tried just above hint_z, then high up (as Kerosene's water teleports do).
+function G.water_z(x: number, y: number, hint_z: number): number?
+	for _, ref in { hint_z + 3, math.max(hint_z, 0) + 40 } do
+		local out = buffer.create(16)
+		local ok, hit = pcall(N, "WATER::GET_WATER_HEIGHT_NO_WAVES", "v3,buf->b", x, y, ref, out)
+		if ok and hit == true then
+			local w = buffer.readf32(out, 0)
+			if w == w and w > -20 and w < 300 then return w end
+		end
+	end
+	return nil
+end
+
+-- A model's length in metres (bow to stern; the game answers for models not loaded too), or nil.
+function G.length(model: string): number?
+	local mn, mx = buffer.create(32), buffer.create(32)
+	local ok = pcall(N, "MISC::GET_MODEL_DIMENSIONS", "u64,buf,buf->", model, mn, mx)
+	if not ok then return nil end
+	local l = buffer.readf32(mx, 4) - buffer.readf32(mn, 4)
+	return if l == l and l > 0.5 and l < 100 then l else nil
+end
+
+-- Open water at a point for a boat of length len: water there and around it (bow, stern, both sides), at least
+-- depth deep everywhere (the ground under it that far below the surface, or no ground found). Returns the surface.
+local function open_water(x: number, y: number, hint_z: number, h: number, len: number, depth: number): number?
+	local w = G.water_z(x, y, hint_z)
+	if not w or math.abs((w :: number) - hint_z) > 15 then return nil end
+	local fx, fy = -math.sin(h), math.cos(h)
+	local half, side = len / 2 + 2, math.max(3, len / 4)
+	for _, p in { { 0, 0 }, { half, 0 }, { -half, 0 }, { 0, side }, { 0, -side } } do
+		local px, py = x + fx * p[1] + fy * p[2], y + fy * p[1] - fx * p[2]
+		local pw = G.water_z(px, py, w :: number)
+		if not pw or math.abs((pw :: number) - (w :: number)) > 0.5 then return nil end
+		local g = G.ground_z(px, py, (w :: number) - 0.5)
+		if g and (g :: number) > (w :: number) - depth then return nil end
+	end
+	return w
+end
+
+-- One ring of the water search for a delivered boat (radius r around the player, from behind outwards): open water,
+-- nothing within the boat's length. Faces away from the player, so it can motor off. Returns x, y, z, h or nil.
+local WATER_ANGLES = { 0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.3, -2.3, math.pi }
+function G.water_spot(px: number, py: number, pz: number, facing: number, r: number, len: number, depth: number): (number?, number?, number?, number?)
+	for _, a in WATER_ANGLES do
+		local h = facing + math.pi + a
+		local x, y = px - math.sin(h) * r, py + math.cos(h) * r
+		local boat_h = h -- pointing away from you
+		local w = open_water(x, y, pz, boat_h, len, depth)
+		if w and not G.any_car_at(x, y, w :: number, len) then
+			if boat_h > math.pi then boat_h -= 2 * math.pi end
+			if boat_h < -math.pi then boat_h += 2 * math.pi end
+			return x, y, w, boat_h
+		end
+	end
+	return nil, nil, nil, nil
 end
 
 -- Health --------------------------------------------------------------------------------------------------------
@@ -445,6 +529,7 @@ G.NEEDED = {
 	"VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "ENTITY::GET_ENTITY_POPULATION_TYPE", "VEHICLE::IS_VEHICLE_SEAT_FREE",
 	"PATH::IS_POINT_ON_ROAD", "MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", "STREAMING::REQUEST_COLLISION_AT_COORD",
 	"PLAYER::GET_PLAYER_WANTED_LEVEL", "MAP::BLIP_ADD_FOR_COORDS", "MAP::SET_BLIP_COORDS", "MAP::REMOVE_BLIP",
+	"VEHICLE::SET_BOAT_ANCHOR", "WATER::GET_WATER_HEIGHT_NO_WAVES", "MISC::GET_MODEL_DIMENSIONS",
 }
 
 function G.missing(): { string }

@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.6.1", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.7.0", -- keep in step with the repo's VERSION file and the app's footer
 
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,
@@ -69,9 +69,17 @@ return {
 	off_books_x = 3,
 	off_books = { ["Emergency & Military"] = true, ["Police & Service"] = true, ["Industrial & Utility"] = true },
 
-	-- Not taken yet: the lots are for road vehicles (boats and aircraft come with marinas and hangars).
+	-- Boats: the state doesn't register them, so Marv documents them his way, priced by length like a marina does:
+	-- per_foot dollars a foot (lengths in real_garages_boats.luau), rounded to $50, never under min_fee. unknown: a
+	-- boat whose length the game won't give. A price in `fees` above wins.
+	boats = { per_foot = 500, min_fee = 2500, unknown = 15000 },
+
+	-- Delivery by water: a boat is brought to open water near you, at least depth_m deep, with nothing within its
+	-- own length; searched from min_m out to max_m.
+	water_delivery = { min_m = 30, max_m = 220, depth_m = 1.5 },
+
+	-- Not taken yet: aircraft come with hangars.
 	refused = {
-		["Boats"] = "Boats need a marina. Sunshine doesn't have one yet.",
 		["Planes"] = "Aircraft need a hangar. Sunshine doesn't have one yet.",
 		["Helicopters"] = "Aircraft need a helipad. Sunshine doesn't have one yet.",
 		["Trailers & Trains"] = "Sunshine doesn't register trailers or trains.",
@@ -81,6 +89,11 @@ return {
 	-- radius: how close to the lot's first slot you have to be to register a car there.
 	-- area (optional): the neighbourhood the app shows under the name, as the game's map names it.
 	-- blurb (optional): one line for the listing.
+	-- kinds: what it takes: { "land" } for a lot, { "water" } for a marina (slips: z is the water's surface; boats
+	-- are placed on the water there). max_len_m (optional): the longest boat its slips take.
+	-- space_names (optional): what each space is called in the app, in slot order (else Space 1, 2, ...).
+	-- marker (optional): { x, y, z } where the lot is: its map marker, distances, and the middle of `radius`
+	-- (else the marker is the middle of its spaces and the radius counts from its first space).
 	lots = {
 		{
 			id = "noveltease",
@@ -144,6 +157,28 @@ return {
 				{ 1433.20, 1350.94, 6.80, 1.68 },
 				{ 1442.32, 1351.90, 6.79, 1.68 },
 				{ 1451.43, 1352.87, 6.79, 1.68 },
+			},
+		},
+		{
+			id = "peacock2",
+			name = "Peacock Bay, Pier 2",
+			area = "Peacock Bay",
+			blurb = "Slips 33 and 34, the last two at the very end of a very long pier. Nobody wants the walk, so "
+				.. "nobody asks who's renting them.",
+			price = 20000, -- $10,000 a slip: cheap for the walk
+			kinds = { "water" },
+			radius = 60,
+			max_len_m = 19, -- stern to stern, 21 m apart: up to 62 ft
+			-- where the marina is: its map marker, and the middle of where you can register (marked on the pier
+			-- by the slips, 2026-12-18)
+			marker = { -928.72, -2478.26, 2.54 },
+			-- the pier's gate, where you walk on (marked in game 2026-12-18): not used yet
+			entrance = { -1076.94, -2230.56, 2.57, 3.61 },
+			space_names = { "Slip 33", "Slip 34" },
+			slots = {
+				-- marked from a boat in each slip 2026-12-18; z is the water (0.30 m there)
+				{ -932.07, -2488.49, 0.30, 2.11 }, -- Slip 33
+				{ -914.42, -2476.68, 0.30, 5.26 }, -- Slip 34
 			},
 		},
 	},

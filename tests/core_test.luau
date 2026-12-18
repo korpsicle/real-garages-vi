@@ -180,10 +180,10 @@ do
 	check(zorrusso ~= nil and zorrusso[1] == "zorrusso" and zorrusso[3] == "Super", "model table has the Zorrusso")
 	local f, exact = Core.fee(Data, zorrusso, "0xE2DB600C92AC9F01")
 	check(f == 87400 and exact == true, "the Zorrusso's fee is the game's own")
-	local boat
-	for _, m in Models do if m[3] == "Boats" then boat = m; break end end
-	local b, why = Core.fee(Data, boat)
-	check(b == nil and type(why) == "string", "boats refused")
+	local plane
+	for _, m in Models do if m[3] == "Planes" then plane = m; break end end
+	local pl, why = Core.fee(Data, plane)
+	check(pl == nil and type(why) == "string", "aircraft refused")
 	local u, ux = Core.fee(Data, nil, "0x0000000000000001")
 	check(u == Data.fee_unknown and ux == false, "unknown model is an estimate")
 	local banshee
@@ -206,6 +206,52 @@ do
 	local sup, skind = Core.fee(Data, { "nosuchcar", "", "Super" }, nil, Fees)
 	check(sup == Data.category_fees.Super and skind == false, "an unknown supercar is an estimate, not off the books")
 	for cat in Data.off_books do check(Data.category_fees[cat] ~= nil, cat .. " has a category fee") end
+end
+
+-- JSON for the app's packed lists
+do
+	check(Core.json({ 1, 2.5, "a\"b\\c\n", true }) == '[1,2.5000,"a\\"b\\\\c\\n",true]', "json list and escapes")
+	check(Core.json({ b = 1, a = { x = false } }) == '{"a":{"x":false},"b":1}', "json object, sorted keys")
+	check(Core.json({}) == "{}" and Core.json(nil) == "null" and Core.json(0 / 0) == "null", "json empties")
+	check(Core.json("\1") == '"\\u0001"', "json control character")
+end
+
+-- boats: priced by length, $500 a foot, rounded to $50; kept at marinas
+do
+	local Boats = require("../mod/scripts/lib/real_garages_boats")
+	local shasa
+	for _, m in Models do if m[1] == "shasa" then shasa = m end end
+	local f, kind = Core.fee(Data, shasa, nil, Fees, Boats.shasa)
+	check(f == 19500 and kind == "boat", "the Shasa (11.9 m, 39 ft) costs $19,500")
+	check(Core.fee(Data, { "inflatabletowring", "", "Boats" }, nil, Fees, Boats.inflatabletowring) == 3000, "a towring (6 ft) costs $3,000")
+	check(Core.fee(Data, { "tinyboat", "", "Boats" }, nil, Fees, 1.0) == Data.boats.min_fee, "a tiny boat costs the minimum")
+	local u, ux = Core.fee(Data, { "nosuchboat", "", "Boats" }, nil, Fees, nil)
+	check(u == Data.boats.unknown and ux == false, "a boat with no length is an estimate")
+	local n = 0
+	for _, m in Models do
+		if m[3] == "Boats" then
+			n += 1
+			check(Boats[m[1]] ~= nil, m[1] .. " has a measured length")
+			local bf = Core.fee(Data, m, nil, Fees, Boats[m[1]])
+			check(bf ~= nil and bf >= Data.boats.min_fee and bf % 50 == 0, m[1] .. " has a round boat fee")
+		end
+	end
+	check(n == 31, "31 boats in the model list")
+	check(Core.kind(shasa) == "water" and Core.kind({ "x", "", "Super" }) == "land" and Core.kind(nil) == "land", "vehicle kinds")
+	check(Core.feet(11.9) == 39, "metres to feet")
+	local marinas, lots = 0, 0
+	for _, lot in Data.lots do
+		if Core.lot_takes(lot, "water") then
+			marinas += 1
+			check(not Core.lot_takes(lot, "land"), lot.id .. " takes boats only")
+			check(lot.space_names == nil or #lot.space_names == #lot.slots, lot.id .. " names every slip")
+		else
+			lots += 1
+			check(Core.lot_takes(lot, "land"), lot.id .. " takes land vehicles")
+		end
+	end
+	check(marinas >= 1 and lots >= 4, "a marina and the lots")
+	check(Core.lot_takes({}, "land") and not Core.lot_takes({}, "water"), "a lot with no kinds takes land vehicles")
 end
 
 -- looks

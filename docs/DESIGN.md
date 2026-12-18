@@ -83,7 +83,7 @@ A garage system that feels like part of the game:
 - Pick which lot a registered vehicle is kept at.
 - Lot vehicles are physically parked there: walk up and drive one away, or ask the phone to deliver it
   (like the game's own vehicle delivery).
-- Later: more lots, boats (marinas), planes and helicopters (hangars, helipads).
+- Later: more lots and marinas, planes and helicopters (hangars, helipads).
 
 ## Rules
 1. **As close to vanilla as possible.** The game's own phone, prompts, notices, blips and money. No overlay where the
@@ -133,7 +133,15 @@ Cavalcade XL $28,250, XLS $16,000, Animus $8,650); `lib/real_garages_fees.luau`,
 gta6bible.com/vehicles (players' in-game readings; `tools/gen_fees.py`; it agrees with all four of ours); else an
 estimate for the category (`category_fees`, the median of the known fees), shown as "estimated" in the app and logged
 with the model name so it can be added.
-Boats, aircraft, trailers and trains are refused until marinas and hangars exist.
+Boats (0.7.0): the state doesn't register them, so Marv documents them at **$500 a foot**, rounded to $50 (min
+$2,500), from each model's length as the game gives it (`GET_MODEL_DIMENSIONS`, measured into
+`lib/real_garages_boats.luau`; a boat missing there is measured when registered). A lot lists the kinds it takes
+(`kinds = { "land" }` or `{ "water" }`); marinas take boats only, and `max_len_m` caps a slip's boat. Boats are found
+with `GET_CLOSEST_VEHICLE` flags 12294 (70 and 0 never return a boat), put on the water's surface
+(`GET_WATER_HEIGHT_NO_WAVES`) and anchored in their slips (`SET_BOAT_ANCHOR`), the anchor up when you take one out.
+Delivery by water: open water near you, at least 1.5 m deep (no ground or pier above that), nothing within the boat's
+length, searched 30-220 m out.
+Aircraft, trailers and trains are refused until hangars exist.
 Research, later and carefully (a wrong call can fault the game): the scanner probably reads the vehicle item's cost
 from the game's item database (`ITEMDATABASE::_ITEMDATABASE_GET_ITEM_SHOP_COST` and the acquire-cost natives; their
 arguments are only guessed so far). That would give every model's real fee.
@@ -194,7 +202,7 @@ Starter prices: LLC $25,000, Vice Noveltease $40,000 (2 spaces).
   `GET_PLAYER_INTERACTION_TARGET_ENTITY` and the game's greet as an experiment. Risks: shootouts and missions
   scaring him off (calm-ped natives to check), prompts belong to the script thread and need rebuilding after a
   reload. Anything he does stays a script function the app can call too.
-- **M5:** boats and aircraft.
+- **M5:** boats (done in 0.7.0: Peacock Bay, Pier 2) and aircraft.
 
 ## Open questions
 - Rafi at the lots (if ever): which ped model, so no story character appears twice.

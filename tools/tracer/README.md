@@ -1,0 +1,20 @@
+# rgvi-tracer (dev only)
+
+A VISE plugin that drives VISE's native call tracer from two hotkeys, to see which calls the game's own scripts make
+during one action. Not part of a release.
+
+- Note: Ctrl is a dive key and F10 opens the mouse-and-keyboard plugin's menu, so these keys clash on that setup.
+- **Ctrl+F9**: clear and start tracing the game's calls.
+- **Script watch** (always on): every game script thread that starts or ends, with its hash, in the log and `traces\scripts.log` (read from the game's thread table).
+- **Ctrl+F10**: stop and write `traces\trace-<n>-summary.tsv` (every distinct call: hits, last arguments) and
+  `traces\trace-<n>-events.jsonl` (the most recent calls in order) in the game's folder.
+
+Compare an action's trace with an idle one of the same length: what only the action calls is a candidate.
+
+Build (Visual Studio C++ build tools, from a VS x64 prompt):
+
+```
+cl /nologo /std:c++20 /EHsc /O2 /LD /I <VISE>\sdk\include /I <VISE>\core\include tools\tracer\rgvi_tracer.cpp /Fe:rgvi-tracer.asi
+```
+
+Put `rgvi-tracer.asi` in the game's VISE `plugins` folder and restart the game; delete it to remove it.

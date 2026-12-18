@@ -279,7 +279,7 @@
       <button class="row" id="to-tools"><span class="ic"><span data-svg="info"></span></span>
         <div class="tx"><div class="t" id="tools-t">About</div><div class="d" id="tools-d">Activity, version</div></div><span class="chev" data-svg="chev"></span></button>
     </div>
-    <div class="about" id="about">korpsicle/real-garages-vi v0.6.1</div>
+    <div class="about" id="about">korpsicle/real-garages-vi v0.7.0</div>
   </section>
 
   <!-- Lots for sale -->
@@ -361,6 +361,19 @@
         <button class="btn ghost small" id="dev-add">Place slot here</button>
         <button class="btn ghost small" id="dev-reset">Reset slots</button>
       </div>
+      <button class="btn ghost small" id="dev-inspect">Inspect car (lab)</button>
+      <button class="btn ghost small" id="dev-owned">Mark as owned (lab)</button>
+      <button class="btn ghost small" id="dev-setup">Equip trunk setup (lab)</button>
+      <button class="btn ghost small" id="dev-decor">Set decorator (lab)</button>
+      <button class="btn ghost small" id="dev-watch">Watch scripts on/off (lab)</button>
+      <button class="btn ghost small" id="dev-owner-read">Read owner record (lab)</button>
+      <button class="btn ghost small" id="dev-owner-copy">Copy owner record here (lab)</button>
+      <button class="btn ghost small" id="dev-decor-read">Read decorators: game car (lab)</button>
+      <button class="btn ghost small" id="dev-decor-copy">Copy decorators here (lab)</button>
+      <button class="btn ghost small" id="dev-cargo">Clear cargo (lab)</button>
+      <button class="btn ghost small" id="dev-item-link">Link to the game's item (lab)</button>
+      <button class="btn ghost small" id="dev-item-unlink">Unlink this car (lab)</button>
+      <button class="btn ghost small" id="dev-stash-prompt">Stash interaction on/off (lab)</button>
       <button class="btn ghost small" id="dev-replay">Replay Marv's messages</button>
       <button class="btn ghost small" id="dev-fire">Let the driver go</button>
     </div>
@@ -383,7 +396,7 @@
 <div class="toast" id="toast" hidden></div>
 
 <script>
-  const VERSION = '0.6.1'; // keep in step with the repo's VERSION file
+  const VERSION = '0.7.0'; // keep in step with the repo's VERSION file
   const $ = (id) => document.getElementById(id);
   const dollars = (n) => '$' + Number(n).toLocaleString('en-US');
   const why = (e) => (e && e.message ? e.message : String(e));
@@ -401,6 +414,7 @@
   const SVG = {
     logo: '<svg viewBox="0 0 32 32" class="i" style="width:100%;height:100%"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD36A"/><stop offset=".55" stop-color="#F47B20"/><stop offset="1" stop-color="#E0457B"/></linearGradient></defs><circle cx="16" cy="16" r="15" fill="url(#g)"/><path d="M1 18h30v2H1zM2 22.5h28v2H2zM4.5 27h23v2h-23z" fill="#1E1B3A"/></svg>',
     car: '<svg viewBox="0 0 24 24" class="i"><path d="M6.6 5.2A2.5 2.5 0 0 1 8.9 3.7h6.2a2.5 2.5 0 0 1 2.3 1.5L19 9h.6a1.4 1.4 0 0 1 0 2.8H21v6.2a1 1 0 0 1-1 1h-1.6a1 1 0 0 1-1-1V17H6.6v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6.2h1.4a1.4 1.4 0 0 1 0-2.8H5zM8.6 6l-1.3 3.4h9.4L15.4 6zM6.8 12.3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm10.4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
+    boat: '<svg viewBox="0 0 24 24" class="i"><path d="M11 2.5h1.6l6.2 9.3H12.6v1.4H11zM9.6 6.4v5.4H5.3zM2.5 14.6h19l-2.6 4.2a2 2 0 0 1-1.7.9H6.8a2 2 0 0 1-1.7-.9zM3 21.2c1.5 0 2.2-.8 4.5-.8s3 .8 4.5.8 2.2-.8 4.5-.8 3 .8 4.5.8v1.3c-1.5 0-2.2-.8-4.5-.8s-3 .8-4.5.8-2.2-.8-4.5-.8-3 .8-4.5.8z"/></svg>',
     bike: '<svg viewBox="0 0 24 24" class="i"><path d="M9 3h6v2h-2.1v2.3l1.9 1.2V7h3v2.6l-3.6 1.4.8 1.3V20a2 2 0 0 1-4 0v-3h-.2v3a2 2 0 0 1-4 0v-7.7l.8-1.3L3.9 9.6V7h3v1.5l1.9-1.2V5H9zM10 13.5h4V11h-4z"/></svg>',
     pin: '<svg viewBox="0 0 24 24" class="i"><path d="M12 2a7 7 0 0 1 7 7c0 5.2-7 13-7 13S5 14.2 5 9a7 7 0 0 1 7-7zm0 4.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z"/></svg>',
     store: '<svg viewBox="0 0 24 24" class="i"><path d="M4 4h16l1.5 5a3 3 0 0 1-5 2.2 3 3 0 0 1-4.5 0 3 3 0 0 1-4.5 0A3 3 0 0 1 2.5 9zM4 13.2a4.8 4.8 0 0 0 2.5.3V20h4v-4h3v4h4v-6.5a4.8 4.8 0 0 0 2.5-.3V22H4z"/></svg>',
@@ -417,6 +431,11 @@
   const svgEl = (name) => { const t = document.createElement('template'); t.innerHTML = SVG[name]; return t.content.firstChild; };
   const hydrate = (root) => { for (const el of root.querySelectorAll('[data-svg]')) if (!el.firstChild) el.appendChild(svgEl(el.dataset.svg)); };
   const isBike = (c) => /Motorcycle/.test(c.category || '');
+  const isBoat = (c) => c.boat === true || c.category === 'Boats';
+  const vIcon = (c) => isBoat(c) ? 'boat' : isBike(c) ? 'bike' : 'car';
+  // a lot's spaces, or a marina's slips: the word, and one space's own name
+  const unit = (l, n) => l && l.water ? (n === 1 ? 'slip' : 'slips') : (n === 1 ? 'space' : 'spaces');
+  const spaceName = (l, i) => (l && l.names && list(l.names)[i - 1]) || ((l && l.water ? 'Slip ' : 'Space ') + i);
   const STATE = { parked: 'Parked', with_you: 'With you', out: 'Out', home: 'Going home', delivered: 'Delivered' };
   // a car on its way to you shows as that, whatever it was before
   const stateOf = (c) => (c.coming != null ? 'coming' : c.state);
@@ -522,7 +541,7 @@
   function carLine(c) {
     if (c.coming != null) return c.coming > 0 ? `Arriving in ${c.coming} s` : 'Arriving any moment';
     if (c.state === 'delivered') return c.away != null ? `Delivered · ${imperial(c.away)} from you` : 'Delivered near you';
-    if (c.state === 'parked') return `${c.lot_name} · Space ${c.slot}`;
+    if (c.state === 'parked') return `${c.lot_name} · ${c.space || ('Space ' + c.slot)}`;
     if (c.state === 'with_you') return 'Out with you';
     if (c.state === 'home') return `On its way back to ${c.lot_name}`;
     return c.away != null ? `Left ${imperial(c.away)} from you` : 'Out · last seen with you';
@@ -533,6 +552,12 @@
   let readSent = false;
   const seenUnread = new Set(); // messages that were unread when you opened the conversation: they stay marked new
   function take(s) {
+    // the script packs its big lists as JSON text, in pieces (VISE caps one message's values and texts)
+    if (s && s.packed) for (const k of ['lots', 'cars', 'messages', 'spending']) {
+      const v = s[k];
+      if (typeof v === 'string') s[k] = JSON.parse(v);
+      else if (v && typeof v === 'object') s[k] = JSON.parse(list(v).join(''));
+    }
     if (s && s.open) { s.lots = list(s.lots); s.cars = list(s.cars); s.notes = list(s.notes); s.messages = list(s.messages); }
     last = s;
     draw();
@@ -606,13 +631,13 @@
       const el = box.firstChild;
       setText(el.querySelector('.big'), o.title);
       if (kind === 'ok') {
-        setText(el.querySelector('.d'), `${o.category} · kept at ${o.lot}`);
+        setText(el.querySelector('.d'), `${o.boat ? `Boat, ${o.boat.feet} ft` : o.category} · kept at ${o.lot}`);
         setText(el.querySelector('.fee'), dollars(o.fee) + (o.estimate ? ' est.' : ''));
       } else if (kind === 'registered') {
         setText(el.querySelector('.k'), 'On file'); setText(el.querySelector('.d'), 'This vehicle is registered with Sunshine.');
       } else {
         setText(el.querySelector('.k'), 'Not registered');
-        setText(el.querySelector('.d'), [o.category, o.fee != null ? `${o.off_books ? 'Off the books' : 'Registration'} ${dollars(o.fee)}${o.estimate ? ' (est.)' : ''}` : '', o.why].filter(Boolean).join(' · '));
+        setText(el.querySelector('.d'), [o.boat ? `Boat, ${o.boat.feet} ft` : o.category, o.fee != null ? `${o.off_books ? 'Off the books' : 'Registration'} ${dollars(o.fee)}${o.estimate ? ' (est.)' : ''}` : '', o.why].filter(Boolean).join(' · '));
       }
     }
 
@@ -638,7 +663,7 @@
     keyedList($('my-lots'), mine, (l) => row('pin', () => go('lot/' + l.id)), (el, l) => {
       el.querySelector('.ic').className = 'ic pink';
       setText(el.querySelector('.t'), l.name);
-      setText(el.querySelector('.d'), `${l.used} of ${l.slots} spaces used` + (l.distance != null ? ` · ${imperial(l.distance)}` : ''));
+      setText(el.querySelector('.d'), `${l.used} of ${l.slots} ${unit(l, l.slots)} used` + (l.distance != null ? ` · ${imperial(l.distance)}` : ''));
     });
     show($('lots-empty'), mine.length === 0);
     const forSale = s.lots.filter((l) => !l.owned).length;
@@ -669,7 +694,7 @@
       setText(el.querySelector('.price'), dollars(l.price)); show(el.querySelector('.price'), !l.owned);
       show(el.querySelector('.owned'), l.owned);
       setText(el.querySelector('.blurb'), l.blurb || ''); show(el.querySelector('.blurb'), !!l.blurb);
-      setText(el.querySelector('.sp'), `${l.slots} Parking Space${l.slots === 1 ? '' : 's'}`);
+      setText(el.querySelector('.sp'), l.water ? `${l.slots} Boat Slip${l.slots === 1 ? '' : 's'}${l.max_ft ? ` · up to ${l.max_ft} ft` : ''}` : `${l.slots} Parking Space${l.slots === 1 ? '' : 's'}`);
       setText(el.querySelector('.wh'), [l.area, l.distance != null ? `${imperial(l.distance)} away` : ''].filter(Boolean).join(' · '));
     });
 
@@ -681,7 +706,7 @@
         if (!art.firstChild) { art.innerHTML = '<div class="s"></div><div class="ground"></div><span class="palm" style="left:14px" data-svg="palm"></span>'; hydrate(art); }
         setText($('lot-name'), l.name);
         setText($('lot-blurb'), l.blurb || ''); show($('lot-blurb'), !!l.blurb);
-        setText($('lot-spaces'), `${l.used} of ${l.slots} spaces used`);
+        setText($('lot-spaces'), `${l.used} of ${l.slots} ${unit(l, l.slots)} used`);
         setText($('lot-where'), [l.area, l.distance != null ? `${imperial(l.distance)} away` : ''].filter(Boolean).join(' · ') || '—');
         const bar = $('lot-bar');
         const marks = Array.from({ length: l.slots }, (_, i) => s.cars.some((c) => c.lot === l.id && c.slot === i + 1) ? 'on' : '').join();
@@ -690,9 +715,9 @@
           const c = s.cars.find((x) => x.lot === l.id && x.slot === i + 1);
           return { id: (i + 1) + ':' + (c ? c.id : ''), n: i + 1, c };
         });
-        keyedList($('lot-cars'), spaces, (sp) => sp.c ? row(isBike(sp.c) ? 'bike' : 'car', () => go('car/' + sp.c.id)) : row('dot', null), (el, sp) => {
+        keyedList($('lot-cars'), spaces, (sp) => sp.c ? row(vIcon(sp.c), () => go('car/' + sp.c.id)) : row('dot', null), (el, sp) => {
           setText(el.querySelector('.t'), sp.c ? sp.c.title : 'Empty');
-          setText(el.querySelector('.d'), `Space ${sp.n}` + (!sp.c ? ' · free' : sp.c.state === 'parked' ? '' : ' · ' + carLine(sp.c)));
+          setText(el.querySelector('.d'), spaceName(l, sp.n) + (!sp.c ? ' · free' : sp.c.state === 'parked' ? '' : ' · ' + carLine(sp.c)));
           if (sp.c) chipOn(el, stateOf(sp.c), stateName(sp.c));
         });
       }
@@ -705,12 +730,12 @@
         const hero = $('car-hero');
         const want = 'hero ' + (c.coming != null ? 'out' : c.state);
         if (hero.className !== want) hero.className = want;
-        const ic = isBike(c) ? 'bike' : 'car';
+        const ic = vIcon(c);
         if ($('car-hero-ic').dataset.svg !== ic) { $('car-hero-ic').dataset.svg = ic; $('car-hero-ic').innerHTML = SVG[ic]; }
         setText($('car-title'), c.title);
         setText($('car-cat'), c.category || 'Vehicle');
         setText($('car-state'), stateName(c));
-        setText($('car-lot'), `${c.lot_name} · Space ${c.slot}`);
+        setText($('car-lot'), `${c.lot_name} · ${c.space || ('Space ' + c.slot)}`);
         const out = c.state !== 'parked';
         setText($('car-dist-k'), out && c.away != null ? 'Left' : 'Lot is');
         const d = out && c.away != null ? c.away : c.distance;
@@ -720,7 +745,7 @@
         setText($('car-cond'), q.damage > 0 ? (q.damage >= 95 ? 'Wrecked' : `${100 - q.damage}%`) : 'Like new');
         setText($('car-deliver'), 'Deliver to me · ' + (q.free ? 'free run' : dollars(q.total || 0)));
         show($('car-deliver'), c.state !== 'with_you' && c.state !== 'delivered' && c.coming == null);
-        if (c.coming != null) setText($('car-hint'), 'Sunshine is bringing it to a road near you. It\'ll be marked on your map.');
+        if (c.coming != null) setText($('car-hint'), isBoat(c) ? 'Sunshine is bringing it round by water, as close as it can get to you. It\'ll be marked on your map.' : 'Sunshine is bringing it to a road near you. It\'ll be marked on your map.');
         else setText($('car-hint'), {
           delivered: 'Waiting for you nearby, marked on your map.',
           parked: 'Waiting on its space. Get in and drive it away whenever you like.',
@@ -835,13 +860,13 @@
     const o = last && last.current;
     if (!o || !o.ok) return;
     const ok = await confirmSheet({ k: 'Sunshine Registry', t: `Register the ${o.title}?`,
-      d: `It's kept at ${o.lot}.${o.off_books ? " The state won't register this one, so Marv files it his way. That costs extra." : o.estimate ? ' The fee is an estimate for this model.' : ''}`, amount: o.fee, yes: 'Pay & Register' });
-    if (ok) act('ssr.register', [], 'Registered. Leave it on a free space at the lot to park it.');
+      d: `It's kept at ${o.lot}.${o.boat ? ` The state doesn't register boats, so Marv documents it his way: $${o.boat.per_foot} a foot, ${o.boat.feet} ft.` : o.off_books ? " The state won't register this one, so Marv files it his way. That costs extra." : o.estimate ? ' The fee is an estimate for this model.' : ''}`, amount: o.fee, yes: 'Pay & Register' });
+    if (ok) act('ssr.register', [], o.boat ? 'Registered. Tie it up in a free slip to keep it there.' : 'Registered. Leave it on a free space at the lot to park it.');
   }
   async function buyLot(l) {
-    const ok = await confirmSheet({ k: 'Buy property', t: l.name, d: `${l.slots} parking spaces, owned by Sunshine Storage & Registry LLC.`,
+    const ok = await confirmSheet({ k: 'Buy property', t: l.name, d: `${l.slots} ${l.water ? 'boat slips' : 'parking spaces'}, owned by Sunshine Storage & Registry LLC.`,
       amount: l.price, yes: 'Buy' });
-    if (ok && await act('ssr.buy_lot', [l.id], `You own ${l.name}. Drive a vehicle there to register it.`)) history.back();
+    if (ok && await act('ssr.buy_lot', [l.id], (l.water ? `You own ${l.name}. Bring a boat there to register it.` : `You own ${l.name}. Drive a vehicle there to register it.`))) history.back();
   }
   $('form-llc').addEventListener('click', async () => {
     const ok = await confirmSheet({ k: 'Tolliver & Associates', t: 'Form Sunshine Storage & Registry LLC?',
@@ -881,6 +906,19 @@
   $('dev-fire').addEventListener('click', () => act('ssr.dev_fire_driver', [], "The driver's gone; Marv will offer again."));
   $('to-market').addEventListener('click', () => go('market'));
   $('to-mail').addEventListener('click', () => go('mail'));
+  $('dev-watch').addEventListener('click', () => act('ssr.dev_watch', [], 'Script watch toggled: see the log.'));
+  $('dev-owner-read').addEventListener('click', () => act('ssr.dev_owner_read', [], 'Owner record read: see the log.'));
+  $('dev-decor-read').addEventListener('click', () => act('ssr.dev_decor_read', [], 'Decorators read: see the log.'));
+  $('dev-stash-prompt').addEventListener('click', () => act('ssr.dev_stash_prompt', [], 'Stash interaction toggled: see the trunk.'));
+  $('dev-item-unlink').addEventListener('click', () => act('ssr.dev_item_unlink', [], 'Unlinked: try the trunk.'));
+  $('dev-item-link').addEventListener('click', () => act('ssr.dev_item_link', [], 'Linked: try the trunk.'));
+  $('dev-cargo').addEventListener('click', () => act('ssr.dev_cargo', [], 'Cargo cleared: try the trunk.'));
+  $('dev-decor-copy').addEventListener('click', () => act('ssr.dev_decor_copy', [], 'Decorators copied: try the trunk.'));
+  $('dev-owner-copy').addEventListener('click', () => act('ssr.dev_owner_copy', [], 'Owner record copied: try the trunk.'));
+  $('dev-setup').addEventListener('click', () => act('ssr.dev_setup', [], 'Trunk setup equipped: try the trunk.'));
+  $('dev-decor').addEventListener('click', () => act('ssr.dev_decor', [], 'Decorator set: try the trunk.'));
+  $('dev-owned').addEventListener('click', () => act('ssr.dev_owned', [], 'Marked as owned: try the trunk.'));
+  $('dev-inspect').addEventListener('click', () => act('ssr.dev_inspect', [], 'Inspected: see the log.'));
   $('dev-replay').addEventListener('click', () => act('ssr.dev_replay_msgs', [], "Marv's messages will arrive again."));
   $('to-tools').addEventListener('click', () => go('tools'));
   $('to-spend').addEventListener('click', () => go('spend'));

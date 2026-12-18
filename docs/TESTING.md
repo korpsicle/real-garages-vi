@@ -54,7 +54,12 @@ and after each step glance at the app and at `vise.log`.
    stick; Jason's head stays still. Nothing hides under the header. The phone keeps working afterwards.
 10. **Saves.** Save, register one more car, then load the save: the car you registered after it is gone from the app
     and the money is back. Marv's messages also match the save.
-11. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
+11. **Marina** (0.7.0). Buy Peacock Bay, Pier 2. In a boat in a slip, the app offers "Boat, N ft" at $500 a foot
+    (a Shasa: 39 ft, $19,500); a car there, or a boat at a car lot, is turned away; a boat over 62 ft is "too long".
+    Register, step off onto the pier: the log says it's tied up. Load the save from away and come back: it's in its
+    slip on the water, the right way round, anchored, alone. From a beach, Deliver to me: it turns up on open water,
+    anchored, with a map marker; getting in lifts the anchor.
+12. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
     messages in the phone's own Messages, no stray markers. Put the mod back: everything is as it was.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.
