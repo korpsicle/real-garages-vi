@@ -59,7 +59,11 @@ and after each step glance at the app and at `vise.log`.
     Register, step off onto the pier: the log says it's tied up. Load the save from away and come back: it's in its
     slip on the water, the right way round, anchored, alone. From a beach, Deliver to me: it turns up on open water,
     anchored, with a map marker; getting in lifts the anchor.
-12. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
+12. **Getting around** (0.8.0). On a vehicle's page, Deliver to me is first: it's there in about 4 s. From a dirt
+    track off the road network, it still comes (the log says "brought beside a track"). Set GPS on a parked car routes
+    to its space; on a boat at Peacock Bay, to the pier gate, where a notice says the slips are at the far end. A lot
+    for sale opens its own page with Buy and Set GPS. In-game notices fit on one line.
+13. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
     messages in the phone's own Messages, no stray markers. Put the mod back: everything is as it was.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

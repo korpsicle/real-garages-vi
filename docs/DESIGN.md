@@ -139,6 +139,13 @@ $2,500), from each model's length as the game gives it (`GET_MODEL_DIMENSIONS`, 
 (`kinds = { "land" }` or `{ "water" }`); marinas take boats only, and `max_len_m` caps a slip's boat. Boats are found
 with `GET_CLOSEST_VEHICLE` flags 12294 (70 and 0 never return a boat), put on the water's surface
 (`GET_WATER_HEIGHT_NO_WAVES`) and anchored in their slips (`SET_BOAT_ANCHOR`), the anchor up when you take one out.
+Delivery waits 4 s (`delivery.eta_s`), then searches rings from 35 m out for a road point with a curb
+(`IS_POINT_ON_ROAD`). Dirt and gravel tracks aren't road to the game, so when no ring has one, the rings are searched
+again with `PATH::_IS_POINT_NEAR_ROAD` for ground flat for a whole car, dry, clear for 7 m, lined up with the track.
+Set GPS (`HUD::_SET_NEW_WAYPOINT_AT_COORD`) goes to a parked vehicle's space, an out one's position or where it was
+last seen; a lot with an `entrance` (a long pier) or a marina is reached from its entrance or marker, since GPS routes
+by road and finds no way out to a slip. A lot's `entrance_note` is a notice at that entrance, once a session.
+
 Delivery by water: open water near you, at least 1.5 m deep (no ground or pier above that), nothing within the boat's
 length, searched 30-220 m out.
 Aircraft, trailers and trains are refused until hangars exist.
@@ -202,7 +209,7 @@ Starter prices: LLC $25,000, Vice Noveltease $40,000 (2 spaces).
   `GET_PLAYER_INTERACTION_TARGET_ENTITY` and the game's greet as an experiment. Risks: shootouts and missions
   scaring him off (calm-ped natives to check), prompts belong to the script thread and need rebuilding after a
   reload. Anything he does stays a script function the app can call too.
-- **M5:** boats (done in 0.7.0: Peacock Bay, Pier 2) and aircraft.
+- **M5:** boats (done in 0.7.0: Peacock Bay, Pier 2; 0.8.0: Manatee Harbor) and aircraft.
 
 ## Open questions
 - Rafi at the lots (if ever): which ped model, so no story character appears twice.

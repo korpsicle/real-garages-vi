@@ -39,7 +39,7 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.7.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.8.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -123,6 +123,10 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.8.0:** a second marina, the Admiral's Berth at Manatee Harbor (one slip, $100,000, fits any boat); Set GPS on
+  vehicles and properties, and property pages for lots for sale; delivery in about 4 seconds, and on dirt and
+  gravel tracks; a notice at the gate of a long pier; shorter in-game notices that fit; boat icons in the Vehicles
+  list; a long boat counts as tied up further from its slip; Sunshine says so when phone-kit's plugin is missing.
 - **0.7.0:** a marina, Peacock Bay, Pier 2 (two slips, $20,000), with boats priced by length ($500 a foot) and
   delivered by water; the app loads again with 13 or more vehicles; a vehicle that comes out wrong on its space
   (under another one) isn't billed as wrecked; a car the game registered itself is never taken over; smoother

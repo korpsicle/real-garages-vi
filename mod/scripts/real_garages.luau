@@ -923,7 +923,7 @@ local function tick_delivery(dt: number, inside: string?)
 				return drop_delivery(if boat then "there's no open water near you we could bring it to" else "there's no road near you we could use",
 					if boat then "No open water near you." else "No road near you to bring it to.")
 			end
-			dv.eta = dv.t + 5 -- try again in a moment: you may be moving
+			dv.eta = dv.t + 3 -- try again in a moment: you may be moving
 		end
 		return
 	end

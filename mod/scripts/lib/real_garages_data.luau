@@ -3,14 +3,14 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.7.0", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.8.0", -- keep in step with the repo's VERSION file and the app's footer
 
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,
 
 	-- Phone delivery: a registered vehicle brought to a road near you, repaired on the way.
 	delivery = {
-		eta_s = 15, -- seconds from the request until it's there
+		eta_s = 4, -- seconds from the request until Sunshine looks for a spot (was 15; Scooter Bros is about as quick)
 		base_fee = 20, per_mile = 30, -- dollars: Marv's guy, from wherever the car is to you
 		repair_pct = 0.05, -- a wrecked car's repair costs this share of its registration fee; less damage, less
 		min_m = 35, max_m = 110, -- how far from you it's left (metres), searched from near to far
