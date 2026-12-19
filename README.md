@@ -50,11 +50,14 @@ Version 0.8.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md
 
 ## Install
 
-1. Install phone-kit **in full**. With [Keystone](https://github.com/dazacode/keystone), unzip
-   `dazacode.phone-kit-<version>.zip` into the game's `mods` folder as phone-kit says. Without Keystone, copy both
+1. Install phone-kit **in full**. You don't need Keystone. From
+   [phone-kit's latest release](https://github.com/dazacode/phone-kit/releases/latest), download
+   `dazacode.phone-kit-<version>.zip` under Assets, **not** "Source code (zip)", which has no plugin. Copy both
    halves of its `dazacode.phone-kit` folder into VISE: `scripts` into VISE's `scripts` folder, and `plugins`
    (`phone-kit.asi` and the `PhoneKit` folder with `phone-kit-host.exe`) into VISE's `plugins` folder. The scripts
-   alone load but put no app on the phone; Sunshine tells you if phone-kit's plugin isn't running.
+   alone load but put no app on the phone; Sunshine tells you if phone-kit's plugin isn't running. If you already
+   use [Keystone](https://github.com/dazacode/keystone), unzip the same zip into the game's `mods` folder instead,
+   as phone-kit says.
 2. Download `real-garages-vi-<version>.zip` from the releases.
 3. Copy what's in its `scripts` folder into the game's VISE `scripts` folder (the one with `phone_kit` in it),
    keeping the folders, and replace any files it asks about.
@@ -81,11 +84,13 @@ that the game ignores; reinstall and everything is back as you left it. Without 
 ## Known limits
 
 - **No Sunshine app on the phone,** but Marv's notices show: phone-kit's plugin isn't installed (see Install,
-  step 1). Sunshine says so with a notice about a minute after a save loads.
+  step 1; check you have `phone-kit.asi` from the release zip, not "Source code (zip)"). Sunshine says so with a
+  notice about a minute after a save loads.
 
 - **The phone can freeze or crash with the app open,** especially if Jason puts the phone away suddenly (a crash,
   getting into a car). That's a phone-kit bug, not this mod's. Close and reopen the phone; if it stays stuck,
-  reload the save. Fixes have been worked out and are waiting on a phone-kit release.
+  reload the save. A fix is waiting on a phone-kit release
+  ([phone-kit#2](https://github.com/dazacode/phone-kit/pull/2)).
 - **Engine damage isn't kept on a parked car,** only body damage: setting a car's engine health makes the game set
   it on fire. Engine damage still counts toward the repair bill.
 - **Spending isn't in the bank's history.** The game's history is part of your save, so Sunshine keeps its own
