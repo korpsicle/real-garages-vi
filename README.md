@@ -15,6 +15,10 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
   Manatee Harbor on Penmarch Isle, big enough for the largest ship in the game. The state doesn't register boats,
   so Marv documents them at $500 a foot. Your boat waits at anchor in its slip, and Rafi brings it round by water
   when you call.
+- **An airfield for your aircraft:** Southpoint Airfield in Mariana County, an old government strip nobody visits,
+  with a stand for a plane up to 72 ft and a helipad for anything with rotors. Marv files aircraft by size, and
+  armed ones by what they carry: a fighter jet is $2,000,000, and he has opinions about it. Aircraft aren't
+  delivered: you fly them in and out.
 - **Registration fees match the game's own**, per model. Work vehicles the state won't register go through
   off the books, at three times the price.
 - **Your cars stay as you left them:** paint, parts and body damage, on their space, through saves and reloads.
@@ -39,7 +43,7 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.8.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.9.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -101,8 +105,10 @@ that the game ignores; reinstall and everything is back as you left it. Without 
   doubled; there are just more cars in the world than needed.
 - **Gang hangout cars** near the 10th Avenue Lot are the game's own and keep turning up; its spaces are set back
   from them.
-- **Aircraft** can't be registered yet. The marina's slips take boats up to 62 ft: the big yachts, the pontoon and
-  the barge are turned away.
+- **Size limits:** Peacock Bay's slips take boats up to 62 ft (the big yachts, the pontoon and the barge are turned
+  away), and Southpoint's stand takes planes up to 72 ft (the two airliners are).
+- **Armed aircraft are priced by model,** not by what a particular one carries: every Valkyrie costs the same,
+  missiles or miniguns. A Buzzard costs the armed price only if the one you're in has weapons.
 
 ## Feedback
 
@@ -128,6 +134,12 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.9.0:** aircraft. Southpoint Airfield (Mariana County, $350,000): a plane stand up to 72 ft and a helipad.
+  Aircraft are priced by length (helicopters $1,000 a foot, planes $750), military ones at three times that;
+  armed aircraft by what they carry (fighter jet $2,000,000, attack helicopter $1,000,000, armed helicopter
+  $500,000), with a word from Marv the first time. A vehicle counts as a helicopter, plane or boat by what the game
+  says it is, so the Cargobob and Police Maverick are aircraft. Spending keeps the last 12 payments (the totals
+  are all kept).
 - **0.8.0:** a second marina, the Admiral's Berth at Manatee Harbor (one slip, $100,000, fits any boat); Set GPS on
   vehicles and properties, and property pages for lots for sale; delivery in about 4 seconds, and on dirt and
   gravel tracks; a notice at the gate of a long pier; shorter in-game notices that fit; boat icons in the Vehicles

@@ -63,7 +63,11 @@ and after each step glance at the app and at `vise.log`.
     track off the road network, it still comes (the log says "brought beside a track"). Set GPS on a parked car routes
     to its space; on a boat at Peacock Bay, to the pier gate, where a notice says the slips are at the far end. A lot
     for sale opens its own page with Buy and Set GPS. In-game notices fit on one line.
-13. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
+13. **Aircraft** (0.9.0). Buy Southpoint Airfield. Land a plane at Stand 1: the app offers "Plane, … ft" priced by
+    length; a Nimbus fits, a jet is "too big". Register it, get out, leave and come back: it's on the stand. A
+    helicopter too big for the stand (Cargobob) is offered the Helipad; a plane never is. Armed aircraft: a LAZER
+    costs $2,000,000 and Marv writes about it. No Deliver to me on an aircraft's page.
+14. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
     messages in the phone's own Messages, no stray markers. Put the mod back: everything is as it was.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.
