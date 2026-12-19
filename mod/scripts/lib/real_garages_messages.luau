@@ -20,6 +20,7 @@ export type Ctx = {
 	slots: (lot: any) -> number, -- spaces on a lot
 	title: (model: string) -> string, -- a vehicle's display name
 	driver_price: string?, -- "$25,000"
+	armed: ((model: string) -> string?)?, -- an aircraft's weapons class (data.armed), or nil
 }
 
 type Due = { id: string, delay: number, param: string? }
@@ -100,6 +101,40 @@ local FIXED = {
 		text = "Five vehicles. The IRS calls that a fleet. I call it billable hours. Keep it up.",
 	},
 }
+
+-- The first registered aircraft of each weapons class (data.armed): Marv's reaction. The parameter is its name.
+local function first_armed(class: string)
+	return function(s: any, ctx: Ctx)
+		if not ctx.armed then return false, nil end
+		for _, c in s.cars do
+			if ctx.armed(c.model) == class then return true, ctx.title(c.model) end
+		end
+		return false, nil
+	end
+end
+
+local ARMED = {
+	{
+		id = "armed_fighter", delay = 30, when = first_armed("fighter"),
+		preview = "I'm not going to ask where you got a fighter jet.",
+		text = "I'm not going to ask where you got a fighter jet. I am going to bill you like I know. The {car} is "
+			.. "on file as an agricultural aircraft, crop dusting, very seasonal. Don't fly it over the courthouse, "
+			.. "and if anybody in a uniform calls, the company leases parking spaces. That's all we do.",
+	},
+	{
+		id = "armed_attack", delay = 30, when = first_armed("attack"),
+		preview = "A helicopter with rockets isn't a helicopter. It's a foreign policy.",
+		text = "A helicopter with rockets on it isn't a helicopter, it's a foreign policy. The {car} is filed as a "
+			.. "crop sprayer. If anybody asks what it sprays, you've never heard of me.",
+	},
+	{
+		id = "armed_gunship", delay = 30, when = first_armed("gunship"),
+		preview = "Mounted guns. On a helicopter. Registered to a parking company.",
+		text = "Mounted guns. On a helicopter. Registered to an LLC that rents parking spaces. The {car} is on "
+			.. "file as aerial security equipment, and that one cost me a favor I didn't want to spend.",
+	},
+}
+for _, m in ARMED do table.insert(FIXED, m) end
 
 -- Per lot: a new listing (a lot that came on the market after the LLC was formed) and a full lot.
 local function per_lot(lot: any)

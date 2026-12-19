@@ -34,7 +34,7 @@ export type State = { llc: boolean, lots: { [string]: boolean }, cars: { Car }, 
 	driver: boolean, day: number, runs: number, paid: { [string]: number }, cost: { [number]: number }, tx: { Tx } }
 
 Core.MAX_BYTES = 4096
-Core.TX_KEEP = 20 -- recent payments kept in the save (the totals are kept for good)
+Core.TX_KEEP = 12 -- recent payments kept in the save (the totals are kept for good); was 20 until the 17th space made the worst case too big (2026-12-19)
 
 function Core.new(): State
 	return { llc = false, lots = {}, cars = {}, next = 1, msgs = {}, driver = false, day = 0, runs = 0, paid = {},
@@ -243,13 +243,24 @@ function Core.feet(m: number): number
 	return math.floor(m * 3.28084 + 0.5)
 end
 
--- Where a vehicle of this category is kept: "water" (boats, at a marina), "air" (planes and helicopters), else
--- "land". A lot lists the kinds it takes (data lots' `kinds`; a lot without the list takes land vehicles).
-function Core.kind(info: { string }?): string
+-- Where a vehicle of this category is kept: "water" (boats, at a marina), "heli" (helipads and hangars), "plane"
+-- (hangars), else "land". A lot lists the kinds it takes (data lots' `kinds`; a lot without the list takes land
+-- vehicles).
+-- game: what the game says the model is ("heli", "plane", "boat"; VEHICLE::IS_THIS_MODEL_A_*), which wins over the
+-- category: a Cargobob or a Police Maverick is filed under Emergency & Military but is a helicopter.
+function Core.kind(info: { string }?, game: string?): string
+	if game == "boat" then return "water" end
+	if game == "heli" or game == "plane" then return game end
 	local cat = if info then info[3] else nil
 	if cat == "Boats" then return "water" end
-	if cat == "Planes" or cat == "Helicopters" then return "air" end
+	if cat == "Helicopters" then return "heli" end
+	if cat == "Planes" then return "plane" end
 	return "land"
+end
+
+-- Aircraft fly in and are never delivered.
+function Core.is_air(kind: string): boolean
+	return kind == "heli" or kind == "plane"
 end
 
 -- A vehicle's name for a short notice: without its year ("Patriot (1992)" -> "Patriot").
@@ -263,22 +274,80 @@ function Core.lot_takes(lot: any, kind: string): boolean
 	return false
 end
 
+-- One space of a lot: what it takes and the biggest it takes (metres, by length or wingspan; nil: no limit).
+-- A lot may set them per space (slot_info[i] = { kinds = {...}, max_len_m = n }), else the lot's own apply.
+function Core.slot_takes(lot: any, i: number, kind: string): boolean
+	local si = lot.slot_info and lot.slot_info[i]
+	if si and si.kinds then
+		for _, k in si.kinds do if k == kind then return true end end
+		return false
+	end
+	return Core.lot_takes(lot, kind)
+end
+
+function Core.slot_max(lot: any, i: number): number?
+	local si = lot.slot_info and lot.slot_info[i]
+	if si then return si.max_len_m end
+	return lot.max_len_m
+end
+
+-- The first free space of a lot for a vehicle of this kind and size (size nil: fits anywhere), or nil and why:
+-- "full" (no free space takes it) or "big" (a free space takes it, but none is big enough; with the biggest limit).
+function Core.pick_slot(s: State, lot: any, n: number, kind: string, size: number?): (number?, string?, number?)
+	local any_free, best_max = false, nil
+	for i = 1, n do
+		if Core.slot_takes(lot, i, kind) and not Core.slot_owner(s, lot.id, i) then
+			any_free = true
+			local m = Core.slot_max(lot, i)
+			if not size or not m or size <= m then return i, nil, nil end
+			if not best_max or m > best_max then best_max = m end
+		end
+	end
+	return nil, if any_free then "big" else "full", best_max
+end
+
 -- The registration fee for a model, from the data tables: fee, exact (the game's own fee, not an estimate), or
 -- nil and why it can't be registered. info is the model's row from real_garages_models: { name, display name,
 -- category } (nil if unknown); key is the model key ("0x..."); site: real_garages_fees (model name -> fee).
 -- Returns (fee, true) for a known price, (fee, false) for an estimate, (fee, "off_books") for a vehicle the game
 -- won't register, or (nil, why) for one Sunshine refuses.
 -- Boats: the state doesn't register them, so Sunshine prices them by length (len_m, the model's length in metres),
--- data.boats.per_foot a foot, rounded to $50; returned as (fee, "boat").
-function Core.fee(data: any, info: { string }?, key: string?, site: { [string]: number }?, len_m: number?): (number?, boolean | string)
+-- data.boats.per_foot a foot, rounded to $50; returned as (fee, "boat"). Aircraft the same way with their
+-- category's rates in data.aircraft, returned as (fee, "air").
+-- kind (optional): Core.kind's answer, when the game says what the model is: a helicopter or plane filed under
+-- another category is priced as an aircraft, a boat as a boat; in an off_books category, times off_books_x.
+-- What an aircraft is armed with: its class id in data.armed (by model name), else data.armed.unlisted when the game
+-- says it has weapons (armed_game), else nil.
+function Core.armed_class(data: any, info: { string }?, armed_game: boolean?): string?
+	local a = data.armed
+	if not a then return nil end
+	local listed = info and a.models[info[1]]
+	if listed then return listed end
+	if armed_game then return a.unlisted end
+	return nil
+end
+
+-- armed_game (optional): the game says this vehicle has weapons. An armed aircraft costs its class's flat fee,
+-- returned as (fee, "armed"), over every other price.
+function Core.fee(data: any, info: { string }?, key: string?, site: { [string]: number }?, len_m: number?, kind: string?, armed_game: boolean?): (number?, boolean | string)
 	local cat = if info then info[3] else nil
 	if cat and data.refused[cat] then return nil, data.refused[cat] end
+	local armed = Core.armed_class(data, info, armed_game)
+	if armed and data.armed.classes[armed] then return data.armed.classes[armed].fee, "armed" end
 	local exact = (info and data.fees[info[1]]) or (key and data.fees[key]) or (info and site and site[info[1]])
 	if exact then return exact, true end
-	if cat == "Boats" and data.boats then
-		if not len_m or len_m <= 0 then return data.boats.unknown, false end
-		local raw = data.boats.per_foot * Core.feet(len_m)
-		return math.max(data.boats.min_fee, math.floor(raw / 50 + 0.5) * 50), "boat"
+	local rate, tag = nil, nil
+	if (cat == "Boats" or kind == "water") and data.boats then rate, tag = data.boats, "boat" end
+	if data.aircraft then
+		if kind == "heli" then rate, tag = data.aircraft["Helicopters"], "air"
+		elseif kind == "plane" then rate, tag = data.aircraft["Planes"], "air"
+		elseif cat and data.aircraft[cat] then rate, tag = data.aircraft[cat], "air" end
+	end
+	if rate then
+		local x = if cat and data.off_books and data.off_books[cat] then (data.off_books_x or 1) else 1
+		if not len_m or len_m <= 0 then return rate.unknown * x, false end
+		local raw = rate.per_foot * Core.feet(len_m)
+		return math.max(rate.min_fee, math.floor(raw / 50 + 0.5) * 50) * x, tag
 	end
 	local base = (cat and data.category_fees[cat]) or data.fee_unknown
 	if cat and data.off_books and data.off_books[cat] then

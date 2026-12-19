@@ -78,10 +78,35 @@ return {
 	-- own length; searched from min_m out to max_m.
 	water_delivery = { min_m = 30, max_m = 220, depth_m = 1.5 },
 
-	-- Not taken yet: aircraft come with hangars.
+	-- Aircraft: Sunshine documents them its own way like boats, priced by length (nose to tail, as the game gives
+	-- it: real_garages_aircraft.luau, else measured when registered), per_foot dollars a foot, rounded to $50, never
+	-- under min_fee. Kept at helipads (lots with kinds { "heli" }) and hangars ({ "plane", "heli" }). Never delivered.
+	aircraft = {
+		["Helicopters"] = { per_foot = 1000, min_fee = 10000, unknown = 40000 },
+		["Planes"] = { per_foot = 750, min_fee = 10000, unknown = 40000 },
+	},
+
+	-- Armed aircraft: not by size. Marv charges what it's worth, by what it's armed with: a flat fee per class, over
+	-- every other price. models: which aircraft are which class (by model name). The game also says whether the
+	-- aircraft you're registering has weapons (VEHICLE::DOES_VEHICLE_HAVE_WEAPONS): an armed one missing here is
+	-- charged as `unlisted`. Marv writes the first time you register each class (real_garages_messages).
+	armed = {
+		classes = {
+			fighter = { label = "Fighter jet", fee = 2000000 }, -- cannon and missiles
+			attack = { label = "Attack helicopter", fee = 1000000 }, -- rockets or missiles
+			gunship = { label = "Armed helicopter", fee = 500000 }, -- mounted guns only
+		},
+		-- By model, not loadout: a Valkyrie comes with missiles or miniguns (a dozen-odd versions, like trim presets),
+		-- and a Valkyrie is a Valkyrie (the user, 2026-12-19). The Buzzard isn't listed: plain ones exist, so the
+		-- game's armed check decides (armed: `unlisted`). Crake and Police Maverick carry nothing (checked in game).
+		models = {
+			lazer = "fighter", -- P-996 LAZER
+			valkyrie = "attack", -- Valkyrie
+		},
+		unlisted = "gunship", -- armed (the game says so) but not in the list above
+	},
+
 	refused = {
-		["Planes"] = "Aircraft need a hangar. Sunshine doesn't have one yet.",
-		["Helicopters"] = "Aircraft need a helipad. Sunshine doesn't have one yet.",
 		["Trailers & Trains"] = "Sunshine doesn't register trailers or trains.",
 	},
 
@@ -90,7 +115,8 @@ return {
 	-- area (optional): the neighbourhood the app shows under the name, as the game's map names it.
 	-- blurb (optional): one line for the listing.
 	-- kinds: what it takes: { "land" } for a lot, { "water" } for a marina (slips: z is the water's surface; boats
-	-- are placed on the water there). max_len_m (optional): the longest boat its slips take.
+	-- are placed on the water there), { "heli" } for a helipad, { "plane", "heli" } for a hangar.
+	-- max_len_m (optional): the longest boat or aircraft its spaces take.
 	-- space_names (optional): what each space is called in the app, in slot order (else Space 1, 2, ...).
 	-- marker (optional): { x, y, z } where the lot is: its map marker, distances, and the middle of `radius`
 	-- (else the marker is the middle of its spaces and the radius counts from its first space).
@@ -197,6 +223,29 @@ return {
 			slots = {
 				-- the mark moved 6 m off the pier (which runs 4 m to its left): a 16 m wide hull clears the pier by 2 m
 				{ 828.36, 1755.30, 0.30, 3.49 }, -- Slip 1
+			},
+		},
+		{
+			id = "southpoint",
+			name = "Southpoint Airfield",
+			area = "Mariana County",
+			blurb = "An old government strip, fenced off and left to the weeds. Whatever they tested out here, "
+				.. "nobody comes sniffing around anymore, and nobody asks what's parked on the apron or the pad.",
+			price = 350000, -- a plane stand and a helipad: the only Sunshine property a plane can use
+			kinds = { "plane", "heli" },
+			radius = 100, -- an airfield: register anywhere near the stand
+			space_names = { "Stand 1", "Helipad" },
+			spaces_text = "1 Aircraft Stand (up to 72 ft) · 1 Helipad",
+			slot_info = {
+				-- the Nimbus (21.6 m) fits, and that's the limit (tried in game 2026-12-19); the jets don't
+				{ kinds = { "plane", "heli" }, max_len_m = 22 },
+				-- helicopters only; marked with a Cargobob, the biggest, so no limit
+				{ kinds = { "heli" } },
+			},
+			slots = {
+				-- marked in game 2026-12-19
+				{ -2789.46, -4263.93, 3.02, 3.73 }, -- Stand 1
+				{ -2776.73, -4209.84, 3.41, 3.14 }, -- Helipad
 			},
 		},
 	},

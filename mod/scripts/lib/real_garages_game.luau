@@ -58,11 +58,14 @@ end
 
 -- GET_CLOSEST_VEHICLE flags that find boats (70 and 0 never return one; tested on a Shasa, 2026-12-18).
 G.BOAT_FLAGS = 12294
+-- ... and aircraft: 70 + 16384 (the aircraft lab on a Shamal, 2026-12-19: only flag sets with 16384 found it; 70,
+-- 0 and 12294 alone didn't).
+G.AIR_FLAGS = 16454
 
--- A car of this model within r metres of a point (cars we created included). boat: search for boats.
-function G.car_at(x: number, y: number, z: number, r: number, model: string, boat: boolean?): string?
-	local v = N("VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, model,
-		if boat then G.BOAT_FLAGS else G.NEAREST_FLAGS)
+-- A car of this model within r metres of a point (cars we created included). flags: the search's flags (boats and
+-- aircraft need their own); nil for cars.
+function G.car_at(x: number, y: number, z: number, r: number, model: string, flags: number?): string?
+	local v = N("VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, model, flags or G.NEAREST_FLAGS)
 	return if G.exists(v) then v else nil
 end
 
@@ -81,7 +84,7 @@ end
 -- street's own; the nearer of the two is returned.
 function G.any_car_at(x: number, y: number, z: number, r: number): string?
 	local best, best_d = nil, nil
-	for _, flags in { G.NEAREST_FLAGS, 0, G.BOAT_FLAGS } do
+	for _, flags in { G.NEAREST_FLAGS, 0, G.BOAT_FLAGS, G.AIR_FLAGS } do
 		local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, flags)
 		if ok and G.exists(v) then
 			local vx, vy, vz = G.pos(v)
@@ -94,8 +97,8 @@ end
 
 -- The game's own nearest car at a point (the flags-0 search: street and game-placed cars, not ones a script made),
 -- for a car turning up on top of one of ours.
-function G.game_car_at(x: number, y: number, z: number, r: number, boat: boolean?): string?
-	local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, if boat then G.BOAT_FLAGS else 0)
+function G.game_car_at(x: number, y: number, z: number, r: number, flags: number?): string?
+	local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, flags or 0)
 	return if ok and G.exists(v) then v else nil
 end
 
@@ -181,13 +184,41 @@ function G.water_z(x: number, y: number, hint_z: number): number?
 	return nil
 end
 
--- A model's length in metres (bow to stern; the game answers for models not loaded too), or nil.
-function G.length(model: string): number?
+-- A model's size in metres: length (bow to stern, nose to tail), width (beam, wingspan, rotors?) and height; the
+-- game answers for models not loaded too. nil if it won't.
+function G.dims(model: string): (number?, number?, number?)
 	local mn, mx = buffer.create(32), buffer.create(32)
 	local ok = pcall(N, "MISC::GET_MODEL_DIMENSIONS", "u64,buf,buf->", model, mn, mx)
 	if not ok then return nil end
+	local w = buffer.readf32(mx, 0) - buffer.readf32(mn, 0)
 	local l = buffer.readf32(mx, 4) - buffer.readf32(mn, 4)
-	return if l == l and l > 0.5 and l < 100 then l else nil
+	local h = buffer.readf32(mx, 8) - buffer.readf32(mn, 8)
+	if not (l == l and l > 0.5 and l < 100) then return nil end
+	return l, (if w == w and w > 0 and w < 100 then w else nil), (if h == h and h > 0 and h < 100 then h else nil)
+end
+
+-- What the game says a model is: "heli", "plane", "boat" (jet skis count), or nil for anything else (or no answer).
+-- Categories can't be trusted for this: a Cargobob is filed under Emergency & Military.
+function G.model_type(model: string): string?
+	local function is(name: string): boolean
+		local ok, r = pcall(N, name, "u64->b", model)
+		return ok and r == true
+	end
+	if is("VEHICLE::IS_THIS_MODEL_A_HELI") then return "heli" end
+	if is("VEHICLE::IS_THIS_MODEL_A_PLANE") then return "plane" end
+	if is("VEHICLE::IS_THIS_MODEL_A_BOAT") or is("VEHICLE::_IS_THIS_MODEL_A_JETSKI") then return "boat" end
+	return nil
+end
+
+-- Whether this vehicle (an entity, not a model) carries weapons of its own.
+function G.has_weapons(h: string): boolean
+	local ok, r = pcall(N, "VEHICLE::DOES_VEHICLE_HAVE_WEAPONS", "h->b", h)
+	return ok and r == true
+end
+
+function G.length(model: string): number?
+	local l = G.dims(model)
+	return l
 end
 
 -- Open water at a point for a boat of length len: water there and around it (bow, stern, both sides), at least
@@ -586,6 +617,8 @@ G.NEEDED = {
 	"PATH::IS_POINT_ON_ROAD", "PATH::_IS_POINT_NEAR_ROAD", "HUD::_SET_NEW_WAYPOINT_AT_COORD", "MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", "STREAMING::REQUEST_COLLISION_AT_COORD",
 	"PLAYER::GET_PLAYER_WANTED_LEVEL", "MAP::BLIP_ADD_FOR_COORDS", "MAP::SET_BLIP_COORDS", "MAP::REMOVE_BLIP",
 	"VEHICLE::SET_BOAT_ANCHOR", "WATER::GET_WATER_HEIGHT_NO_WAVES", "MISC::GET_MODEL_DIMENSIONS",
+	"VEHICLE::IS_THIS_MODEL_A_HELI", "VEHICLE::IS_THIS_MODEL_A_PLANE", "VEHICLE::IS_THIS_MODEL_A_BOAT",
+	"VEHICLE::_IS_THIS_MODEL_A_JETSKI", "VEHICLE::DOES_VEHICLE_HAVE_WEAPONS",
 }
 
 function G.missing(): { string }

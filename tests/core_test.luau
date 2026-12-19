@@ -80,7 +80,7 @@ do
 		if #lot.name > #longest then longest = lot.name end
 	end
 	s.next = 9999
-	for _, id in { "intro", "llc", "first_lot", "first_car", "five_cars", "driver", "driver_hired" } do
+	for _, id in { "intro", "llc", "first_lot", "first_car", "five_cars", "driver", "driver_hired", "armed_fighter", "armed_attack", "armed_gunship" } do
 		Core.add_msg(s, id, "r", "Ocean Beach Parking, Level 2")
 	end
 	for _, lot in Data.lots do
@@ -183,7 +183,9 @@ do
 	local plane
 	for _, m in Models do if m[3] == "Planes" then plane = m; break end end
 	local pl, why = Core.fee(Data, plane)
-	check(pl == nil and type(why) == "string", "aircraft refused")
+	check(pl == Data.aircraft.Planes.unknown and why == false, "a plane with no length is an estimate")
+	local tr, twhy = Core.fee(Data, { "freight", "", "Trailers & Trains" })
+	check(tr == nil and type(twhy) == "string", "trains refused")
 	local u, ux = Core.fee(Data, nil, "0x0000000000000001")
 	check(u == Data.fee_unknown and ux == false, "unknown model is an estimate")
 	local banshee
@@ -245,13 +247,70 @@ do
 			marinas += 1
 			check(not Core.lot_takes(lot, "land"), lot.id .. " takes boats only")
 			check(lot.space_names == nil or #lot.space_names == #lot.slots, lot.id .. " names every slip")
-		else
+		elseif not (Core.lot_takes(lot, "heli") or Core.lot_takes(lot, "plane")) then
 			lots += 1
 			check(Core.lot_takes(lot, "land"), lot.id .. " takes land vehicles")
 		end
 	end
 	check(marinas >= 1 and lots >= 4, "a marina and the lots")
 	check(Core.lot_takes({}, "land") and not Core.lot_takes({}, "water"), "a lot with no kinds takes land vehicles")
+end
+
+-- aircraft: priced by length like boats, per category; kept at helipads (helicopters) and hangars (both)
+do
+	local Air = require("../mod/scripts/lib/real_garages_aircraft")
+	local f, tag = Core.fee(Data, { "maverick", "", "Helicopters" }, nil, Fees, 13.4) -- 44 ft
+	check(f == 44 * Data.aircraft.Helicopters.per_foot and tag == "air", "a 44 ft helicopter costs its rate a foot")
+	local p, ptag = Core.fee(Data, { "dodo", "", "Planes" }, nil, Fees, 1.0)
+	check(p == Data.aircraft.Planes.min_fee and ptag == "air", "a tiny plane costs the minimum")
+	check(Core.kind({ "x", "", "Helicopters" }) == "heli" and Core.kind({ "x", "", "Planes" }) == "plane", "aircraft kinds")
+	check(Core.is_air("heli") and Core.is_air("plane") and not Core.is_air("water") and not Core.is_air("land"), "is_air")
+	local n = 0
+	for _, m in Models do
+		if m[3] == "Planes" or m[3] == "Helicopters" then
+			n += 1
+			if Air[m[1]] then
+				local af = Core.fee(Data, m, nil, Fees, Air[m[1]])
+				check(af ~= nil and af % 50 == 0, m[1] .. " has a round aircraft fee")
+			end
+		end
+	end
+	check(n == 18, "18 aircraft in the model list")
+	local hangar, helipad = { kinds = { "plane", "heli" } }, { kinds = { "heli" } }
+	check(Core.lot_takes(hangar, "plane") and Core.lot_takes(hangar, "heli") and not Core.lot_takes(hangar, "land"), "a hangar takes aircraft")
+	check(Core.lot_takes(helipad, "heli") and not Core.lot_takes(helipad, "plane"), "a helipad takes helicopters only")
+	for _, lot in Data.lots do
+		if Core.lot_takes(lot, "plane") then check(Core.lot_takes(lot, "heli"), lot.id .. ": a hangar takes helicopters too") end
+		if lot.slot_info then check(#lot.slot_info == #lot.slots, lot.id .. ": slot_info for every space") end
+	end
+	-- the game's answer wins over the category: a Cargobob (Emergency & Military) is a helicopter, priced by size
+	-- times the off-the-books 3
+	local bob = { "cargobob", "Cargobob", "Emergency & Military" }
+	check(Core.kind(bob, "heli") == "heli" and Core.kind(bob, nil) == "land", "the game says what it is")
+	local bf, btag = Core.fee(Data, bob, nil, Fees, 13.4, "heli")
+	check(bf == 44 * Data.aircraft.Helicopters.per_foot * 3 and btag == "air", "a military helicopter: size price x3")
+	-- armed aircraft: a flat fee by weapons class, over the size price; an armed one missing from the list is charged
+	-- as `unlisted` when the game says it has weapons
+	local lz, ltag = Core.fee(Data, { "lazer", "P-996 LAZER", "Emergency & Military" }, nil, Fees, 15.0, "plane")
+	check(lz == 2000000 and ltag == "armed", "the LAZER costs a fighter jet's fee")
+	local un, utag = Core.fee(Data, { "nosuchheli", "", "Helicopters" }, nil, Fees, 13, "heli", true)
+	check(un == Data.armed.classes[Data.armed.unlisted].fee and utag == "armed", "an unlisted armed helicopter")
+	check(Core.fee(Data, { "nosuchheli", "", "Helicopters" }, nil, Fees, 13, "heli", false) == 43000, "unarmed: by size (43 ft)")
+	for model, class in Data.armed.models do check(Data.armed.classes[class] ~= nil, model .. " has a known class") end
+	check(Data.armed.classes[Data.armed.unlisted] ~= nil, "the unlisted class exists")
+	-- Southpoint: a plane stand (22 m) and a helicopter-only pad
+	local sp
+	for _, lot in Data.lots do if lot.id == "southpoint" then sp = lot end end
+	local st = Core.new()
+	check(Core.pick_slot(st, sp, 2, "plane", 20.6) == 1, "a Shamal gets the stand")
+	local p2, why2 = Core.pick_slot(st, sp, 2, "plane", 30)
+	check(p2 == nil and why2 == "big", "a jet is too big")
+	check(Core.pick_slot(st, sp, 2, "heli", 26) == 2, "a big helicopter skips the stand for the pad")
+	check(Core.pick_slot(st, sp, 2, "heli", 13) == 1, "a small helicopter takes the first free space")
+	table.insert(st.cars, { id = 1, model = "x", lot = "southpoint", slot = 1, state = "parked" })
+	local p3, why3 = Core.pick_slot(st, sp, 2, "plane", 20)
+	check(p3 == nil and why3 == "full", "with the stand taken, a plane finds it full")
+	check(not Core.slot_takes(sp, 2, "plane") and Core.slot_takes(sp, 2, "heli"), "the pad takes helicopters only")
 end
 
 -- looks

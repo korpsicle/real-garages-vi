@@ -18,6 +18,7 @@ local LooksLib = require("real_garages_looks")
 local Models = require("real_garages_models")
 local Fees = require("real_garages_fees")
 local BoatLengths = require("real_garages_boats")
+local AirLengths = require("real_garages_aircraft")
 local G = require("real_garages_game")
 local Messages = require("real_garages_messages")
 -- The Field Tools (placing lots' spaces, replaying messages) are on only with lib/real_garages_dev.luau installed:
@@ -93,36 +94,100 @@ local function title(model: string): string
 	return if m then m[2] else "Vehicle " .. string.sub(model, -6)
 end
 
--- Boats: kept at marinas, found with the boat search, anchored in their slips.
-local function is_boat(model: string): boolean
-	local m = info(model)
-	return m ~= nil and m[3] == "Boats"
+-- What a model is (land, water, heli, plane): the game's answer first (a Cargobob is filed under Emergency &
+-- Military but it's a helicopter), else its category. Asked once a session per model.
+local kinds: { [string]: string } = {}
+local function kind_of(model: string): string
+	if not kinds[model] then kinds[model] = Core.kind(info(model), G.model_type(model)) end
+	return kinds[model]
 end
 
--- A model's length in metres: the measured table, else asked of the game once a session.
+-- Boats: kept at marinas, found with the boat search, anchored in their slips.
+local function is_boat(model: string): boolean
+	return kind_of(model) == "water"
+end
+
+-- Aircraft: kept at helipads and hangars, never delivered.
+local function is_air(model: string): boolean
+	return Core.is_air(kind_of(model))
+end
+
+-- The flags the game's nearest-vehicle search needs for this model (boats and aircraft have their own).
+local function search(model: string): number?
+	if is_boat(model) then return G.BOAT_FLAGS end
+	if is_air(model) then return G.AIR_FLAGS end
+	return nil
+end
+
+-- A model's length in metres: the measured tables, else asked of the game once a session.
 local measured: { [string]: number | boolean } = {}
-local function boat_len(model: string): number?
+local function length_of(model: string): number?
 	local m = info(model)
 	if m and BoatLengths[m[1]] then return BoatLengths[m[1]] end
+	if m and AirLengths[m[1]] then return AirLengths[m[1]] end
 	if measured[model] == nil then measured[model] = G.length(model) or false end
 	local l = measured[model]
 	return if type(l) == "number" then l else nil
 end
 
+-- An aircraft's widest reach (wingspan, rotors) or its length if that's more, asked of the game once a session.
+local spans: { [string]: number } = {}
+local function air_span(model: string): number
+	if not spans[model] then
+		local l, w = G.dims(model)
+		spans[model] = math.max(length_of(model) or l or 12, w or 0)
+	end
+	return spans[model]
+end
+
+-- How big a vehicle is for a space's limit (metres): a boat by its length, an aircraft by its widest reach; nil
+-- for anything else (no limit applies).
+local function size_of(model: string): number?
+	if is_air(model) then return air_span(model) end
+	if is_boat(model) then return length_of(model) end
+	return nil
+end
+
+-- Aircraft the game said carry weapons, this session (by model): asked of the aircraft you're in when it's offered
+-- for registration, since the game answers for a vehicle, not a model.
+local armed_seen: { [string]: boolean } = {}
+local function note_armed(v: string)
+	local model = G.model(v)
+	if is_air(model) and armed_seen[model] == nil then
+		armed_seen[model] = G.has_weapons(v)
+		if armed_seen[model] then
+			local class = Core.armed_class(Data, info(model), true)
+			say(string.format("%s carries weapons (%s)", title(model),
+				if Data.armed.models[(info(model) or {})[1] or ""] then "class " .. tostring(class) else "not in the armed list: charged as " .. tostring(class)))
+		end
+	end
+end
+
+local function armed_class(model: string): string?
+	return Core.armed_class(Data, info(model), armed_seen[model])
+end
+
 local function fee_of(model: string): (number?, boolean | string)
-	return Core.fee(Data, info(model), model, Fees, if is_boat(model) then boat_len(model) else nil)
+	return Core.fee(Data, info(model), model, Fees, if is_boat(model) or is_air(model) then length_of(model) else nil,
+		kind_of(model), armed_seen[model])
 end
 
 -- How far round a space nothing else may be before a vehicle is put there: a boat's hull reaches well past the
--- middle of its slip (a 700 GT came out under a moored boat, 2026-12-18), so half its length and a bit.
+-- middle of its slip (a 700 GT came out under a moored boat, 2026-12-18), so half its length and a bit; an
+-- aircraft, half its wingspan or rotors and a bit.
 local function clearance(model: string): number
+	if is_air(model) then return math.max(2.5, air_span(model) / 2 + 1) end
 	if not is_boat(model) then return 2.5 end
-	return math.max(2.5, (boat_len(model) or 10) / 2 + 3)
+	return math.max(2.5, (length_of(model) or 10) / 2 + 3)
 end
 
 -- What a lot calls its spaces: its own names, else Space 1, 2, ...
 local function space_name(lot: any, i: number): string
-	return if lot and lot.space_names and lot.space_names[i] then lot.space_names[i] else "Space " .. i
+	if lot and lot.space_names and lot.space_names[i] then return lot.space_names[i] end
+	if lot and Core.lot_takes(lot, "water") then return "Slip " .. i end
+	if lot and Core.lot_takes(lot, "plane") then return "Stand " .. i end
+	if lot and Core.lot_takes(lot, "heli") then return "Pad " .. i end
+	return "Space " .. i
 end
 
 local function run(id: number): Run
@@ -197,6 +262,7 @@ local function money(n: number): string
 end
 
 local msg_ctx: Messages.Ctx = { lots = Data.lots, slots = function(lot) return #slots(lot) end, title = title,
+	armed = function(model) return armed_class(model) end,
 	driver_price = money(Data.driver.price) }
 
 -- Keeps a car's health in the ledger (in memory; written with the next commit). Near-perfect counts as undamaged.
@@ -387,7 +453,7 @@ local function tick_spawn(dt: number)
 	else
 		local boat = is_boat(job.model)
 		-- a boat bobs and drifts as it lands on the water: looked for a little wider
-		local v = G.car_at(job.x, job.y, job.z, if boat then FIND_M * 2 else FIND_M, job.model, boat)
+		local v = G.car_at(job.x, job.y, job.z, if search(job.model) then FIND_M * 2 else FIND_M, job.model, search(job.model))
 		if v and not claimed(v) and not G.game_registered(v) then
 			local deliver = job.deliver
 			G.claim(v)
@@ -586,7 +652,7 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 		r.guard_t = (r.guard_t or 0) - dt
 		if r.guard_t <= 0 then
 			r.guard_t = 2
-			local o = G.game_car_at(s[1], s[2], s[3], clearance(c.model) + 1.0, is_boat(c.model))
+			local o = G.game_car_at(s[1], s[2], s[3], clearance(c.model) + 1.0, search(c.model))
 			if o and o ~= r.copy and o ~= inside and o ~= G.last_vehicle() and not claimed(o) then
 				local pop = G.pop_type(o)
 				if (pop == 6 or pop == 8) and G.driver_free(o) then
@@ -618,7 +684,7 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 	r.copy, r.theirs = nil, false
 	if d < SPAWN_M and not r.stopped and not job then
 		local boat = is_boat(c.model)
-		local there = G.car_at(s[1], s[2], s[3], if boat then FIND_M * 2 else FIND_M, c.model, boat)
+		local there = G.car_at(s[1], s[2], s[3], if search(c.model) then FIND_M * 2 else FIND_M, c.model, search(c.model))
 		if G.game_registered(there) then there = nil end -- the game's own registered car of that model: not ours
 		if there and there ~= inside and not claimed(there, c.id) and G.wrecked(there) then
 			-- a wreck of it on the slot: removed once; if the game keeps it, the slot waits until the game clears it
@@ -664,7 +730,7 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 	if not G.exists(r.car) then
 		r.car = nil
 		if was then
-			local v = G.car_at(was[1], was[2], was[3], if boat then 25.0 else 10.0, c.model, boat)
+			local v = G.car_at(was[1], was[2], was[3], if boat then 25.0 else 10.0, c.model, search(c.model))
 			if v and not claimed(v, c.id) and not G.game_registered(v) then
 				r.car = v
 				if inside and inside ~= v then r.other = true end
@@ -749,11 +815,17 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 		local cx, cy, cz = G.pos(r.car :: string)
 		-- a boat's middle sits further from where it's tied up, and the water moves it about; a long one more so
 		-- (a 61 m Flatdeck tied up well sat 10.8 m along its slip, 2026-12-18): a quarter of its length, 9 m at least
-		local best, best_d = nil, if boat then math.max(PARK_M * 1.5, (boat_len(c.model) or 0) / 4) else PARK_M
+		-- an aircraft is landed or taxied in by hand, never quite on the mark: a third of its length, 9 m at least
+		local best_d0 = if boat then math.max(PARK_M * 1.5, (length_of(c.model) or 0) / 4)
+			elseif is_air(c.model) then math.max(PARK_M * 1.5, (length_of(c.model) or 0) / 3) else PARK_M
+		local best, best_d = nil, best_d0
+		local kind, size = kind_of(c.model), size_of(c.model)
 		for i, s in slots(lot) do
 			local owner = Core.slot_owner(state :: Core.State, c.lot, i)
 			local d = G.dist(cx, cy, cz, s[1], s[2], s[3])
-			if d < best_d and (owner == nil or owner.id == c.id) then best, best_d = i, d end
+			-- only a space that takes it (a plane never goes on the helipad) and is big enough
+			local fits = Core.slot_takes(lot, i, kind) and not (size and Core.slot_max(lot, i) and size > (Core.slot_max(lot, i) :: number))
+			if d < best_d and fits and (owner == nil or owner.id == c.id) then best, best_d = i, d end
 		end
 		if best then
 			local h = r.car :: string
@@ -765,7 +837,8 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 			update_look(c, h)
 			note_health(c, h)
 			commit(state :: Core.State)
-			say(string.format("%s %s at %s, %s (engine %d%%, body %d%%)", title(c.model), if boat then "tied up" else "parked",
+			say(string.format("%s %s at %s, %s (engine %d%%, body %d%%)", title(c.model),
+				if boat then "tied up" elseif is_air(c.model) then "put away" else "parked",
 				lot.name, space_name(lot, best), c.eng or 100, c.body or 100))
 		end
 		return
@@ -905,7 +978,7 @@ local function tick_delivery(dt: number, inside: string?)
 	local boat = is_boat(c.model)
 	local x, y, z, h
 	if boat then
-		x, y, z, h = G.water_spot(px, py, pz, G.heading(inside or me), dv.rings[dv.ring], boat_len(c.model) or 12,
+		x, y, z, h = G.water_spot(px, py, pz, G.heading(inside or me), dv.rings[dv.ring], length_of(c.model) or 12,
 			Data.water_delivery.depth_m)
 	elseif dv.track then
 		x, y, z, h = G.track_spot(px, py, pz, G.heading(inside or me), dv.rings[dv.ring])
@@ -1172,29 +1245,50 @@ local function current_offer(s: Core.State): any
 			return o
 		end
 	end
+	note_armed(v)
 	local fee, exact = fee_of(model)
 	o.fee = fee
 	if not fee then o.why = exact; return o end
 	o.off_books = exact == "off_books"
 	o.estimate = exact == false
 	o.model = if info(model) then (info(model) :: any)[1] else model
-	local kind = Core.kind(info(model))
-	local len = if kind == "water" then boat_len(model) else nil
-	if exact == "boat" then o.boat = { feet = Core.feet(len :: number), per_foot = Data.boats.per_foot } end
+	if exact == "armed" then
+		local class = armed_class(model) :: string
+		o.armed = { label = Data.armed.classes[class].label, listed = Data.armed.models[o.model] ~= nil }
+	end
+	local kind = kind_of(model)
+	local len = if kind == "water" or Core.is_air(kind) then length_of(model) else nil
+	-- in an off-the-books category (a Cargobob, a Police Maverick), the size price times off_books_x
+	local x = if Data.off_books[o.category] then Data.off_books_x else 1
+	if x > 1 and (exact == "boat" or exact == "air") then o.off_books = true end
+	if exact == "boat" then o.boat = { feet = Core.feet(len :: number), per_foot = Data.boats.per_foot * x } end
+	if exact == "armed" then
+		-- priced by its weapons, not its size: the size line still shows what it is
+		o.air = { feet = Core.feet(len or 0), what = if kind == "heli" then "Helicopter" else "Plane" }
+		o.off_books = false
+	end
+	if exact == "air" then
+		o.air = { feet = Core.feet(len :: number),
+			per_foot = Data.aircraft[if kind == "heli" then "Helicopters" else "Planes"].per_foot * x,
+			what = if kind == "heli" then "Helicopter" else "Plane" }
+	end
 	local lot, d = lot_here(kind)
 	if not (lot and s.lots[lot.id] and (d :: number) <= lot.radius) then
 		o.why = if kind == "water" then "Bring it to one of your Sunshine slips to register it."
+			elseif kind == "heli" then "Land it at one of your Sunshine helipads or hangars to register it."
+			elseif kind == "plane" then "Bring it to one of your Sunshine hangars to register it."
 			else "Drive it to one of your Sunshine lots to register it."
 		return o
 	end
 	o.lot = lot.name
-	if len and lot.max_len_m and len > lot.max_len_m then
-		o.why = string.format("At %d ft it's too long for %s. Its slips take up to %d ft.", Core.feet(len), lot.name,
-			Core.feet(lot.max_len_m))
+	-- the first free space that takes it and is big enough (an aircraft by its widest reach: length or wingspan)
+	local slot, why, biggest = Core.pick_slot(s, lot, #slots(lot), kind, size_of(model))
+	if not slot then
+		o.why = if why == "big" and biggest then string.format("At %d ft it's too big for %s. It takes up to %d ft.",
+			Core.feet(size_of(model) :: number), lot.name, Core.feet(biggest)) else lot.name .. " is full."
 		return o
 	end
-	if not Core.free_slot(s, lot.id, #slots(lot)) then o.why = lot.name .. " is full."; return o end
-	o.ok = true
+	o.ok, o.slot = true, slot
 	return o
 end
 
@@ -1229,6 +1323,9 @@ local function status(): any
 			id = lot.id, name = lot.name, area = lot.area, blurb = lot.blurb, price = lot.price,
 			owned = s.lots[lot.id] == true, slots = #slots(lot),
 			water = Core.lot_takes(lot, "water"), max_ft = if lot.max_len_m then Core.feet(lot.max_len_m) else nil,
+			spaces_text = lot.spaces_text, -- the listing's own line for a lot with mixed spaces (an airfield's stand and pad)
+			-- "hangar" (takes planes) or "helipad" (helicopters only), nil for a lot or a marina
+			air = if Core.lot_takes(lot, "plane") then "hangar" elseif Core.lot_takes(lot, "heli") then "helipad" else nil,
 			names = lot.space_names,
 			used = Core.used_slots(s, lot.id),
 			distance = if first then math.floor(G.dist(px, py, pz, first[1], first[2], first[3])) else nil,
@@ -1273,7 +1370,7 @@ local function status(): any
 			id = c.id, title = title(c.model), category = if info(c.model) then (info(c.model) :: any)[3] else "",
 			where = where, parked = c.state == "parked", state = st, away = away, coming = coming,
 			lot = c.lot, lot_name = if lot then lot.name else c.lot, slot = c.slot, space = space_name(lot, c.slot),
-			boat = is_boat(c.model),
+			boat = is_boat(c.model), air = is_air(c.model), kind = kind_of(c.model),
 			distance = if sl then math.floor(G.dist(px, py, pz, sl[1], sl[2], sl[3])) else nil,
 			quote = quote(s, c), spent = s.cost[c.id] or 0,
 		})
@@ -1403,9 +1500,9 @@ local function handle(c: any): (boolean, any)
 		if o.registered then return false, "This vehicle is already registered." end
 		if not o.ok then return false, o.why end
 		local v = G.current_vehicle() :: string
-		local lot = lot_here(Core.kind(info(G.model(v))))
+		local lot = lot_here(kind_of(G.model(v)))
 		local t = Core.copy(s)
-		local car: Core.Car = { id = t.next, model = G.model(v), lot = lot.id, slot = Core.free_slot(t, lot.id, #slots(lot)) :: number, state = "out" }
+		local car: Core.Car = { id = t.next, model = G.model(v), lot = lot.id, slot = o.slot :: number, state = "out" }
 		t.next += 1
 		table.insert(t.cars, car)
 		update_look(car, v)
@@ -1422,6 +1519,7 @@ local function handle(c: any): (boolean, any)
 		local id = tonumber(c.args and c.args[1])
 		local car = id and Core.car(s, id :: number)
 		if not car then return false, "No such vehicle." end
+		if is_air(car.model) then return false, "Marv's guys don't fly. Aircraft stay where you put them." end
 		if delivery then
 			local other = Core.car(s, delivery.id)
 			return false, "Your " .. (if other then title(other.model) else "vehicle") .. " is already on its way."
@@ -1562,6 +1660,64 @@ local function handle(c: any): (boolean, any)
 		vise.storage.set("dev_marks", marks)
 		vise.log("[real-garages] spot marked " .. #marks .. ": " .. line)
 		say(string.format("spot %d marked", #marks))
+	elseif fn == "ssr.dev_air" then
+		-- Lab (read-only), for aircraft: 1) every aircraft's size as the game gives it (for real_garages_aircraft.luau);
+		-- 2) which GET_CLOSEST_VEHICLE flags find the aircraft you're in or last used (stand beside it: the search
+		-- may skip the one you're sitting in), for G.AIR_FLAGS.
+		local names = {}
+		for key, m in Models do
+			if Core.is_air(kind_of(key)) then table.insert(names, { key, m }) end -- by the game's answer: Cargobob too
+		end
+		table.sort(names, function(a, b) return a[2][1] < b[2][1] end)
+		-- five to a line: VISE keeps 16 log lines a tick and drops the rest
+		local row = {}
+		for i, e in names do
+			local l, w = G.dims(e[1])
+			table.insert(row, string.format("%s = %s, -- %s, width %s", e[2][1], if l then string.format("%.1f", l) else "nil",
+				e[2][2], if w then string.format("%.1f", w) else "nil"))
+			if #row == 5 or i == #names then
+				vise.log("[real-garages] aircraft sizes: " .. table.concat(row, " | "))
+				row = {}
+			end
+		end
+		local v = G.current_vehicle() or G.last_vehicle()
+		if not v or not is_air(G.model(v)) then
+			say(string.format("%d aircraft sizes logged; no aircraft to try the search on (get in one, then step out)", #names))
+			return true, status()
+		end
+		-- the aircraft itself, listed or not: what the game says it is, its size, and what Sunshine would charge
+		do
+			local model = G.model(v)
+			local l, w = G.dims(model)
+			local fee, how = fee_of(model)
+			vise.log(string.format("[real-garages] this aircraft: %s (%s), %s, game says %s, armed %s, length %s, wingspan %s, fee %s (%s)",
+				title(model), model, if info(model) then (info(model) :: any)[3] else "not in the model list",
+				tostring(G.model_type(model)), if G.has_weapons(v) then "yes" else "no", if l then string.format("%.1f", l) else "nil", if w then string.format("%.1f", w) else "nil",
+				tostring(fee), tostring(how)))
+		end
+		local x, y, z = G.pos(v)
+		local tries = { 0, G.NEAREST_FLAGS, G.BOAT_FLAGS }
+		for b = 0, 22 do
+			local bit = bit32.lshift(1, b)
+			table.insert(tries, bit)
+			table.insert(tries, bit32.bor(G.NEAREST_FLAGS, bit))
+			table.insert(tries, bit32.bor(G.BOAT_FLAGS, bit))
+		end
+		local hits, seen = {}, {}
+		for _, flags in tries do
+			if not seen[flags] then
+				seen[flags] = true
+				for _, model in { 0, G.model(v) } do
+					local ok, h = pcall(G.N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 15.0, model, flags)
+					if ok and h == v then table.insert(hits, string.format("%d%s", flags, if model == 0 then "" else "(m)")) end
+				end
+			end
+		end
+		local line = string.format("aircraft search on the %s (%s, %s): found with flags %s", title(G.model(v)),
+			G.model(v), if G.current_vehicle() == v then "you're in it" else "you're out of it",
+			if #hits > 0 then table.concat(hits, " ") else "none")
+		vise.log("[real-garages] " .. line)
+		say(string.format("%d aircraft sizes logged; search: %d flag sets found it", #names, #hits))
 	elseif fn == "ssr.dev_inspect" then
 		-- Lab (read-only): what the game says about a car, to find why the game's registered cars open the trunk
 		-- stash and others don't. The car you're in, else the nearest within 8 m.

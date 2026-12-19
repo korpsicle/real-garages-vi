@@ -367,6 +367,7 @@
         <button class="btn ghost small" id="dev-add">Place slot here</button>
         <button class="btn ghost small" id="dev-reset">Reset slots</button>
       </div>
+      <button class="btn ghost small" id="dev-air">Aircraft sizes &amp; search (lab)</button>
       <button class="btn ghost small" id="dev-inspect">Inspect car (lab)</button>
       <button class="btn ghost small" id="dev-owned">Mark as owned (lab)</button>
       <button class="btn ghost small" id="dev-setup">Equip trunk setup (lab)</button>
@@ -421,6 +422,8 @@
     logo: '<svg viewBox="0 0 32 32" class="i" style="width:100%;height:100%"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD36A"/><stop offset=".55" stop-color="#F47B20"/><stop offset="1" stop-color="#E0457B"/></linearGradient></defs><circle cx="16" cy="16" r="15" fill="url(#g)"/><path d="M1 18h30v2H1zM2 22.5h28v2H2zM4.5 27h23v2h-23z" fill="#1E1B3A"/></svg>',
     car: '<svg viewBox="0 0 24 24" class="i"><path d="M6.6 5.2A2.5 2.5 0 0 1 8.9 3.7h6.2a2.5 2.5 0 0 1 2.3 1.5L19 9h.6a1.4 1.4 0 0 1 0 2.8H21v6.2a1 1 0 0 1-1 1h-1.6a1 1 0 0 1-1-1V17H6.6v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6.2h1.4a1.4 1.4 0 0 1 0-2.8H5zM8.6 6l-1.3 3.4h9.4L15.4 6zM6.8 12.3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm10.4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
     boat: '<svg viewBox="0 0 24 24" class="i"><path d="M11 2.5h1.6l6.2 9.3H12.6v1.4H11zM9.6 6.4v5.4H5.3zM2.5 14.6h19l-2.6 4.2a2 2 0 0 1-1.7.9H6.8a2 2 0 0 1-1.7-.9zM3 21.2c1.5 0 2.2-.8 4.5-.8s3 .8 4.5.8 2.2-.8 4.5-.8 3 .8 4.5.8v1.3c-1.5 0-2.2-.8-4.5-.8s-3 .8-4.5.8-2.2-.8-4.5-.8-3 .8-4.5.8z"/></svg>',
+    plane: '<svg viewBox="0 0 24 24" class="i"><path d="M12 2c.9 0 1.5 1 1.5 2.2v5.2l8 4.6v2.1l-8-2.4v4.4l2.2 1.7v1.7L12 20.6l-3.7.9v-1.7l2.2-1.7v-4.4l-8 2.4V14l8-4.6V4.2C10.5 3 11.1 2 12 2z"/></svg>',
+    heli: '<svg viewBox="0 0 24 24" class="i"><path d="M3 3.5h18v1.6h-8.2V7H14c3.3 0 6 2.4 6 5.4 0 2.2-1.5 3.6-3.6 3.6H17v1.8h3v1.7H7.5v-1.7h2.9V16H9.5c-.8 0-1.5-.3-2-.9L5.6 13H2V9.5h1.6L5 11.2h1.7C7.5 8.7 9.7 7 12.2 7h-1V5.1H3zm12 5.6V12h3.4a4.5 4.5 0 0 0-3.4-2.9zM12.1 16v1.8h3.2V16z"/></svg>',
     bike: '<svg viewBox="0 0 24 24" class="i"><path d="M9 3h6v2h-2.1v2.3l1.9 1.2V7h3v2.6l-3.6 1.4.8 1.3V20a2 2 0 0 1-4 0v-3h-.2v3a2 2 0 0 1-4 0v-7.7l.8-1.3L3.9 9.6V7h3v1.5l1.9-1.2V5H9zM10 13.5h4V11h-4z"/></svg>',
     pin: '<svg viewBox="0 0 24 24" class="i"><path d="M12 2a7 7 0 0 1 7 7c0 5.2-7 13-7 13S5 14.2 5 9a7 7 0 0 1 7-7zm0 4.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z"/></svg>',
     store: '<svg viewBox="0 0 24 24" class="i"><path d="M4 4h16l1.5 5a3 3 0 0 1-5 2.2 3 3 0 0 1-4.5 0 3 3 0 0 1-4.5 0A3 3 0 0 1 2.5 9zM4 13.2a4.8 4.8 0 0 0 2.5.3V20h4v-4h3v4h4v-6.5a4.8 4.8 0 0 0 2.5-.3V22H4z"/></svg>',
@@ -438,10 +441,19 @@
   const hydrate = (root) => { for (const el of root.querySelectorAll('[data-svg]')) if (!el.firstChild) el.appendChild(svgEl(el.dataset.svg)); };
   const isBike = (c) => /Motorcycle/.test(c.category || '');
   const isBoat = (c) => c.boat === true || c.category === 'Boats';
-  const vIcon = (c) => isBoat(c) ? 'boat' : isBike(c) ? 'bike' : 'car';
-  // a lot's spaces, or a marina's slips: the word, and one space's own name
-  const unit = (l, n) => l && l.water ? (n === 1 ? 'slip' : 'slips') : (n === 1 ? 'space' : 'spaces');
-  const spaceName = (l, i) => (l && l.names && list(l.names)[i - 1]) || ((l && l.water ? 'Slip ' : 'Space ') + i);
+  const isAir = (c) => c.air === true || c.category === 'Planes' || c.category === 'Helicopters';
+  const isHeli = (c) => c.kind ? c.kind === 'heli' : c.category === 'Helicopters';
+  const vIcon = (c) => isBoat(c) ? 'boat' : isHeli(c) ? 'heli' : isAir(c) ? 'plane' : isBike(c) ? 'bike' : 'car';
+  // a lot's spaces, a marina's slips, a hangar's bays or a helipad's pads: the word, and one space's own name
+  const UNITS = { water: ['slip', 'slips', 'Slip ', 'Boat Slip'], hangar: ['stand', 'stands', 'Stand ', 'Aircraft Stand'],
+    helipad: ['pad', 'pads', 'Pad ', 'Helipad'], land: ['space', 'spaces', 'Space ', 'Parking Space'] };
+  const unitOf = (l) => UNITS[l && l.water ? 'water' : (l && l.air) || 'land'];
+  const unit = (l, n) => unitOf(l)[n === 1 ? 0 : 1];
+  const spaceName = (l, i) => (l && l.names && list(l.names)[i - 1]) || (unitOf(l)[2] + i);
+  // "2 Boat Slips · up to 62 ft", "3 Parking Spaces"
+  const spacesLine = (l) => l.spaces_text || `${l.slots} ${unitOf(l)[3]}${l.slots === 1 ? '' : 's'}${l.max_ft ? ` · up to ${l.max_ft} ft` : ''}`;
+  // "Boat, 39 ft", "Helicopter, 44 ft", else the category
+  const sizeLine = (o) => o.armed ? `${o.armed.label}, ${o.air.feet} ft` : o.boat ? `Boat, ${o.boat.feet} ft` : o.air ? `${o.air.what}, ${o.air.feet} ft` : o.category;
   const STATE = { parked: 'Parked', with_you: 'With you', out: 'Out', home: 'Going home', delivered: 'Delivered' };
   // a car on its way to you shows as that, whatever it was before
   const stateOf = (c) => (c.coming != null ? 'coming' : c.state);
@@ -641,13 +653,13 @@
       const el = box.firstChild;
       setText(el.querySelector('.big'), o.title);
       if (kind === 'ok') {
-        setText(el.querySelector('.d'), `${o.boat ? `Boat, ${o.boat.feet} ft` : o.category} · kept at ${o.lot}`);
+        setText(el.querySelector('.d'), `${sizeLine(o)} · kept at ${o.lot}`);
         setText(el.querySelector('.fee'), dollars(o.fee) + (o.estimate ? ' est.' : ''));
       } else if (kind === 'registered') {
         setText(el.querySelector('.k'), 'On file'); setText(el.querySelector('.d'), 'This vehicle is registered with Sunshine.');
       } else {
         setText(el.querySelector('.k'), 'Not registered');
-        setText(el.querySelector('.d'), [o.boat ? `Boat, ${o.boat.feet} ft` : o.category, o.fee != null ? `${o.off_books ? 'Off the books' : 'Registration'} ${dollars(o.fee)}${o.estimate ? ' (est.)' : ''}` : '', o.why].filter(Boolean).join(' · '));
+        setText(el.querySelector('.d'), [sizeLine(o), o.fee != null ? `${o.off_books ? 'Off the books' : 'Registration'} ${dollars(o.fee)}${o.estimate ? ' (est.)' : ''}` : '', o.why].filter(Boolean).join(' · '));
       }
     }
 
@@ -703,7 +715,7 @@
       setText(el.querySelector('.price'), dollars(l.price)); show(el.querySelector('.price'), !l.owned);
       show(el.querySelector('.owned'), l.owned);
       setText(el.querySelector('.blurb'), l.blurb || ''); show(el.querySelector('.blurb'), !!l.blurb);
-      setText(el.querySelector('.sp'), l.water ? `${l.slots} Boat Slip${l.slots === 1 ? '' : 's'}${l.max_ft ? ` · up to ${l.max_ft} ft` : ''}` : `${l.slots} Parking Space${l.slots === 1 ? '' : 's'}`);
+      setText(el.querySelector('.sp'), spacesLine(l));
       setText(el.querySelector('.wh'), [l.area, l.distance != null ? `${imperial(l.distance)} away` : ''].filter(Boolean).join(' · '));
     });
 
@@ -720,7 +732,7 @@
         show($('lot-cars-k'), l.owned); show($('lot-cars'), l.owned); show($('lot-bar'), l.owned);
         setText($('lot-blurb'), l.blurb || ''); show($('lot-blurb'), !!l.blurb);
         setText($('lot-spaces'), l.owned ? `${l.used} of ${l.slots} ${unit(l, l.slots)} used`
-          : (l.water ? `${l.slots} Boat Slip${l.slots === 1 ? '' : 's'}${l.max_ft ? ` · up to ${l.max_ft} ft` : ''}` : `${l.slots} Parking Space${l.slots === 1 ? '' : 's'}`));
+          : spacesLine(l));
         setText($('lot-where'), [l.area, l.distance != null ? `${imperial(l.distance)} away` : ''].filter(Boolean).join(' · ') || '—');
         const bar = $('lot-bar');
         const marks = Array.from({ length: l.slots }, (_, i) => s.cars.some((c) => c.lot === l.id && c.slot === i + 1) ? 'on' : '').join();
@@ -749,7 +761,7 @@
         setText($('car-title'), c.title);
         setText($('car-cat'), c.category || 'Vehicle');
         setText($('car-state'), stateName(c));
-        setText($('car-lot'), `${c.lot_name} · ${c.space || ('Space ' + c.slot)}`);
+        setText($('car-lot'), `${c.lot_name} · ${c.space || spaceName(s.lots.find((x) => x.id === c.lot), c.slot)}`);
         const out = c.state !== 'parked';
         setText($('car-dist-k'), out && c.away != null ? 'Left' : 'Lot is');
         const d = out && c.away != null ? c.away : c.distance;
@@ -758,14 +770,17 @@
         setText($('car-spent'), dollars(c.spent || 0));
         setText($('car-cond'), q.damage > 0 ? (q.damage >= 95 ? 'Wrecked' : `${100 - q.damage}%`) : 'Like new');
         setText($('car-deliver'), 'Deliver to me · ' + (q.free ? 'free run' : dollars(q.total || 0)));
-        show($('car-deliver'), c.state !== 'with_you' && c.state !== 'delivered' && c.coming == null);
+        // aircraft fly in: Sunshine never delivers them
+        show($('car-deliver'), !isAir(c) && c.state !== 'with_you' && c.state !== 'delivered' && c.coming == null);
         setText($('car-gps'), c.state === 'parked' ? `Set GPS to ${c.space || 'its space'}` : 'Set GPS to it');
         show($('car-gps'), c.state !== 'with_you' && c.coming == null);
         if (c.coming != null) setText($('car-hint'), isBoat(c) ? 'Sunshine is bringing it round by water, as close as it can get to you. It\'ll be marked on your map.' : 'Sunshine is bringing it to a road near you. It\'ll be marked on your map.');
         else setText($('car-hint'), {
           delivered: 'Waiting for you nearby, marked on your map.',
-          parked: 'Waiting on its space. Get in and drive it away whenever you like.',
-          with_you: 'Bring it back to a free space at your lot to park it, or leave it anywhere: Sunshine collects it once you\'ve moved on.',
+          parked: isAir(c) ? 'Waiting where you left it. Sunshine doesn\'t deliver aircraft: you fly it out.'
+            : 'Waiting on its space. Get in and drive it away whenever you like.',
+          with_you: isAir(c) ? 'Set it down on a free spot at its helipad or hangar to put it away, or leave it anywhere: Sunshine collects it once you\'ve moved on.'
+            : 'Bring it back to a free space at your lot to park it, or leave it anywhere: Sunshine collects it once you\'ve moved on.',
           out: 'Sunshine collects it once you\'re in another vehicle and a quarter mile away from it.',
           home: 'Sunshine is bringing it back to its space.',
         }[c.state] || '');
@@ -876,14 +891,18 @@
     const o = last && last.current;
     if (!o || !o.ok) return;
     const ok = await confirmSheet({ k: 'Sunshine Registry', t: `Register the ${o.title}?`,
-      d: `It's kept at ${o.lot}.${o.boat ? ` The state doesn't register boats, so Marv documents it his way: $${o.boat.per_foot} a foot, ${o.boat.feet} ft.` : o.off_books ? " The state won't register this one, so Marv files it his way. That costs extra." : o.estimate ? ' The fee is an estimate for this model.' : ''}`, amount: o.fee, yes: 'Pay & Register' });
-    if (ok) act('ssr.register', [], o.boat ? 'Registered. Tie it up in a free slip to keep it there.' : 'Registered. Leave it on a free space at the lot to park it.', 'Registered.');
+      d: `It's kept at ${o.lot}.${o.boat ? ` The state doesn't register boats, so Marv documents it his way: $${o.boat.per_foot} a foot, ${o.boat.feet} ft.` : o.armed ? ` That's a ${o.armed.label.toLowerCase()}. Marv doesn't charge by the foot for something that shoots back: this is what it costs to keep it off every list in the country. Sunshine doesn't deliver aircraft.` : o.air ? ` Marv files aircraft his way, by size: $${o.air.per_foot.toLocaleString('en-US')} a foot, ${o.air.feet} ft.${o.off_books ? ' Military hardware goes on the books at triple.' : ''} Sunshine doesn't deliver aircraft.` : o.off_books ? " The state won't register this one, so Marv files it his way. That costs extra." : o.estimate ? ' The fee is an estimate for this model.' : ''}`, amount: o.fee, yes: 'Pay & Register' });
+    if (ok) act('ssr.register', [], o.boat ? 'Registered. Tie it up in a free slip to keep it there.'
+      : o.air ? 'Registered. Set it down on a free spot there to keep it there.'
+      : 'Registered. Leave it on a free space at the lot to park it.', 'Registered.');
   }
   async function buyLot(l) {
-    const ok = await confirmSheet({ k: 'Buy property', t: l.name, d: `${l.slots} ${l.water ? 'boat slips' : 'parking spaces'}, owned by Sunshine Storage & Registry LLC.`,
+    const ok = await confirmSheet({ k: 'Buy property', t: l.name, d: `${spacesLine(l)}, owned by Sunshine Storage & Registry LLC.`,
       amount: l.price, yes: 'Buy' });
     // bought from its own page, which then shows it as yours
-    if (ok) act('ssr.buy_lot', [l.id], (l.water ? `You own ${l.name}. Bring a boat there to register it.` : `You own ${l.name}. Drive a vehicle there to register it.`), 'Property bought.');
+    const bring = l.water ? 'Bring a boat there' : l.air === 'hangar' ? 'Bring a plane or helicopter there'
+      : l.air === 'helipad' ? 'Land a helicopter there' : 'Drive a vehicle there';
+    if (ok) act('ssr.buy_lot', [l.id], `You own ${l.name}. ${bring} to register it.`, 'Property bought.');
   }
   $('form-llc').addEventListener('click', async () => {
     const ok = await confirmSheet({ k: 'Tolliver & Associates', t: 'Form Sunshine Storage & Registry LLC?',
@@ -948,6 +967,7 @@
   $('dev-setup').addEventListener('click', () => act('ssr.dev_setup', [], 'Trunk setup equipped: try the trunk.'));
   $('dev-decor').addEventListener('click', () => act('ssr.dev_decor', [], 'Decorator set: try the trunk.'));
   $('dev-owned').addEventListener('click', () => act('ssr.dev_owned', [], 'Marked as owned: try the trunk.'));
+  $('dev-air').addEventListener('click', () => act('ssr.dev_air', [], 'Aircraft lab done: see the log.'));
   $('dev-inspect').addEventListener('click', () => act('ssr.dev_inspect', [], 'Inspected: see the log.'));
   $('dev-replay').addEventListener('click', () => act('ssr.dev_replay_msgs', [], "Marv's messages will arrive again."));
   $('to-tools').addEventListener('click', () => go('tools'));
