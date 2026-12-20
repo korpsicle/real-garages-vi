@@ -26,7 +26,7 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
   mechanic, for five free runs a day.
 - **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
 - **Rafi's Garage:** Rafi works out of Euroform Automotive's back door and can part almost
-  anything, including the cars the game's own mod shops turn away. Stop at the door, press D-pad right (G on a
+  anything, including the cars the game's own mod shops turn away (marked on the map from the start). Stop at the door, press D-pad right (G on a
   keyboard), and he takes the car up to the roof of the car park nearby to work on it in good light. Orbit and zoom
   the camera, preview any part on any car, and buy parts for a car that's registered (with Sunshine or the game).
   Parts are priced by slot and the car's class, never over $10,000 each. Rafi keeps a book per car, and **Back to
@@ -50,7 +50,7 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.10.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.10.1. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -150,6 +150,8 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.10.1:** Rafi's Garage is marked on the pause map from the start, and Marv tells you about it once you own a
+  lot.
 - **0.10.0:** Rafi's Garage, a mod shop for any car, at Euroform Automotive's back door: orbit camera, previews
   on any car, purchases for registered ones, prices by slot and class (at most $10,000 a part), a per-car book with
   refunds on Back to Factory Look, repairs, preset looks, kit undo for Race Prep, and parts the shop lists leave

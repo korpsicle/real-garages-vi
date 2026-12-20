@@ -381,7 +381,7 @@ do
 	n.lots.a = true
 	table.insert(n.cars, { id = 1, model = "0x1", lot = "a", slot = 1, state = "parked" })
 	local due = Messages.due(n, ctx)
-	check(ids(due) == "first_lot,first_car,driver,full_a", "first lot, first car, full lot (" .. ids(due) .. ")")
+	check(ids(due) == "first_lot,first_car,driver,rafi_garage,full_a", "first lot, first car, full lot (" .. ids(due) .. ")")
 	check(due[1].param == "a" and due[2].param == "Zorrusso", "parameters: the lot id, the car's name")
 	local m = Messages.render({ id = "first_lot", read = "u", param = "a" }, ctx)
 	check(m ~= nil and m.link == "lot/a" and string.find(m.text, "Lot A", 1, true) ~= nil, "first lot names and links the lot")

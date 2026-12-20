@@ -1117,6 +1117,7 @@ local function make_lot_styles(): { [string]: number }
 	local looks = {
 		owned = { parent = Data.blips.parent or SAFEHOUSE, sprite = sprite, sprite_color = if sprite then nil else 0xF47B20, frame_color = 0x1E1B3A },
 		for_sale = { parent = Data.blips.parent or SAFEHOUSE, sprite = sprite, sprite_color = if sprite then nil else 0xFFFFFF, frame_color = 0xE0457B },
+		garage = { parent = Data.blips.parent or SAFEHOUSE, sprite = sprite, sprite_color = if sprite then nil else 0x2EC4B6, frame_color = 0x0F5C57 },
 	}
 	for kind, opts in looks do
 		local okk, style, why = pcall(GameUI.map.style, "ssr_lot_" .. kind, opts)
@@ -1134,7 +1135,7 @@ local function lot_blip_add(kind: string, name: string, x: number, y: number, z:
 	local style = (lot_styles :: { [string]: number })[kind]
 	if style then
 		local ok, id = pcall(GameUI.blip, { coords = { x = x, y = y, z = z }, style = style,
-			text = if kind == "owned" then name else name .. " (for sale)" })
+			text = if kind == "for_sale" then name .. " (for sale)" else name })
 		if ok and type(id) == "number" then return id, true end
 	end
 	local plain = (Data.blips :: any)[kind]
@@ -1195,6 +1196,22 @@ local function generators_back_on()
 	gens_off, gens_t = {}, 0
 end
 
+-- Where Rafi's back door is: the data file's, unless Field Tools moved it (kept in the mod's storage).
+local function garage_bay(): { number }
+	local b = vise.storage.get("garage_bay")
+	if type(b) == "table" and #b >= 4 then return b end
+	return Data.garage.bay
+end
+
+-- Rafi's Garage on the map, at the back door, from the start (no lot needed: anyone can use the shop).
+local function tick_garage_blip()
+	if lot_blips["__garage"] then return end
+	local b = garage_bay()
+	local id, ui = lot_blip_add("garage", Data.garage.name, b[1], b[2], b[3])
+	lot_blips["__garage"] = { id = id or 0, kind = "garage", ui = ui } -- 0: refused, not tried again this session
+	say(if id then "map marker on " .. Data.garage.name else "the game refused a map marker for " .. Data.garage.name)
+end
+
 local function tick_lot_blips(dt: number)
 	lot_blip_t -= dt
 	if lot_blip_t > 0 or not state then return end
@@ -1219,6 +1236,7 @@ local function tick_lot_blips(dt: number)
 				if ui then "our style" else "the game's style") else "the game refused a map marker for " .. lot.name)
 		end
 	end
+	tick_garage_blip()
 end
 
 local function feet(m: number): string
@@ -2197,12 +2215,6 @@ end
 -- Rafi's Garage ---------------------------------------------------------------------------------------------
 -- The shop is its own script (real_garages_garage.luau), so its camera and menu never share this script's step budget.
 -- It asks here where the bay is and whose car it's looking at, and tells us when to leave a car's look alone.
-
-local function garage_bay(): { number }
-	local b = vise.storage.get("garage_bay")
-	if type(b) == "table" and #b >= 4 then return b end
-	return Data.garage.bay
-end
 
 local function garage_radius(): number
 	local b = vise.storage.get("garage_bay")

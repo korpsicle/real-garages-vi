@@ -95,6 +95,17 @@ local FIXED = {
 			.. "anything. Exactly how I like my employees.",
 	},
 	{
+		id = "rafi_garage", delay = 90, -- Rafi's Garage, once you own land (its map marker shows from then too)
+		when = function(s, ctx) return first_owned(s, ctx) ~= nil end,
+		preview = "Rafi has a side business. I know nothing about it.",
+		text = "Rafi has a side business I'm professionally obligated to know nothing about. Nights and weekends he "
+			.. "borrows a bay at Euroform Automotive and parts anything with wheels, including the cars the shops "
+			.. "won't touch. Pull up at the back door and he'll take it upstairs where the light's good. He'll show "
+			.. "you anything for free, but he only bolts it on if the car's on the books. And if he makes a mess of "
+			.. "it, he'll put it back the way it left the factory and give you your money back. I didn't tell you "
+			.. "that part. It's bad for business.",
+	},
+	{
 		id = "fleet5", delay = 60,
 		when = function(s, _ctx) return #s.cars >= 5 end,
 		preview = "Five vehicles. The IRS calls that a fleet.",
