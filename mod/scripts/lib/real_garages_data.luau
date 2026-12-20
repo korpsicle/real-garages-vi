@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.9.0", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.10.0", -- keep in step with the repo's VERSION file and the app's footer
 
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,
@@ -30,6 +30,42 @@ return {
 
 	-- The personal driver & mechanic Marv offers once you own a lot: free runs (delivery and repairs) each in-game day.
 	driver = { name = "Rafi", price = 25000, free_per_day = 5 },
+
+	-- Rafi's Garage (2026-12-19): Rafi works out of Euroform Automotive's back door and can part anything. Stop at the
+	-- door in any car to look at parts on it; only a registered car (Sunshine's or the game's) keeps them. Free for now.
+	-- The car is taken inside the shop (lit, dry) while you work, and put back at the door after. Field Tools > Put
+	-- Rafi's bay here moves the door for testing (kept in the mod's storage) without editing this file.
+	-- Inside the game's own shop didn't work (its script takes the car into its bay and opens the game's mod screen), so
+	-- the car goes to the roof of the car park nearby; one longer than inside_max metres (a truck, a bus), a boat or an
+	-- aircraft is worked on where it stands at the door instead.
+	--   bay: the door { x, y, z, heading }; radius: metres from it that count; inside: where the car is worked on
+	garage = { name = "Rafi's Garage", bay = { -1157.54, -89.45, 1.10, 3.17 }, radius = 6,
+		inside = { -1080.22, -337.98, 28.68, 5.02 }, inside_max = 8.0,
+		-- Rafi's own price list (2026-12-19; the game's part prices aren't readable). A part costs its slot's base
+		-- (the first `slots` entry whose word is in the slot's name, else `default`), times the car's class, plus
+		-- `step` for each place further down the slot's list (fancier parts sit lower), and never more than `cap`.
+		-- Going back to stock is free. Back to Factory Look is free and gives back everything spent on that car.
+		prices = {
+			cap = 10000, default = 750, step = 0.08, step_max = 1.6, repair = 300,
+			slots = {
+				{ "race prep", 6000 }, { "engine", 2500 }, { "turbo", 3000 }, { "transmission", 2000 },
+				{ "suspension", 1500 }, { "brake caliper", 400 }, { "brake", 1500 }, { "exhaust", 1000 },
+				{ "material", 400 }, { "colo", 350 }, { "tint", 250 }, { "underglow", 400 }, { "bulb", 300 },
+				{ "livery", 1500 }, { "wrap", 1500 }, { "paint", 800 }, { "plate", 150 },
+				{ "rim", 2000 }, { "wheel", 2000 }, { "tire", 800 }, { "tyre", 800 },
+				{ "bumper", 1800 }, { "splitter", 1500 }, { "skirt", 1500 }, { "diffuser", 1500 },
+				{ "spoiler", 2000 }, { "wing", 2000 }, { "hood", 1800 }, { "canard", 900 }, { "scoop", 1200 },
+				{ "roof", 1000 }, { "cage", 2500 }, { "mirror", 500 }, { "trim", 500 }, { "seat", 800 },
+				{ "upholster", 800 }, { "shifter", 300 }, { "steering", 600 }, { "light", 600 },
+			},
+			-- the game's vehicle categories (real_garages_models), else 1
+			class = {
+				["Super"] = 2.0, ["Sports"] = 1.6, ["Sports Classics"] = 1.5, ["Muscle"] = 1.2,
+				["Coupes & Sedans"] = 1.0, ["SUVs & Pickups"] = 1.1, ["Vans & Buses"] = 0.9,
+				["Industrial & Utility"] = 1.0, ["Motorcycles & Bicycles"] = 0.6, ["Emergency & Military"] = 1.4,
+				["Boats"] = 1.3, ["Planes"] = 2.0, ["Helicopters"] = 2.0,
+			},
+		} },
 
 	-- Registration fees match the game's own (what its scanner quotes), 1:1. Mods don't change it: a stock and a
 	-- fully modded Zorrusso both scan at $87,400 (2026-12-17). The game has no price we can read yet, so a fee comes

@@ -25,6 +25,13 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
 - **Delivery to a road near you** (or open water, for a boat), repaired on the way: $20 plus $30 a mile, plus repairs. Or hire Rafi, driver and
   mechanic, for five free runs a day.
 - **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
+- **Rafi's Garage:** Rafi works out of Euroform Automotive's back door and can part almost
+  anything, including the cars the game's own mod shops turn away. Stop at the door, press D-pad right (G on a
+  keyboard), and he takes the car up to the roof of the car park nearby to work on it in good light. Orbit and zoom
+  the camera, preview any part on any car, and buy parts for a car that's registered (with Sunshine or the game).
+  Parts are priced by slot and the car's class, never over $10,000 each. Rafi keeps a book per car, and **Back to
+  Factory Look** gives back everything spent on it, for when a paint or a preset look has made a mess. Also:
+  repairs, preset looks, and the parts the game's shop lists leave out (a Mule's truck beds).
 
 <table>
   <tr>
@@ -43,7 +50,7 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.9.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.10.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -107,6 +114,15 @@ that the game ignores; reinstall and everything is back as you left it. Without 
   from them.
 - **Size limits:** Peacock Bay's slips take boats up to 62 ft (the big yachts, the pontoon and the barge are turned
   away), and Southpoint's stand takes planes up to 72 ft (the two airliners are).
+- **Rafi's Garage, some slots can't go back to stock:** paints, colourways, tints, wheels and kits like Race Prep
+  have no Stock row, because taking those parts off never shows on the car. Pick one you like, or use Back to
+  Factory Look (which refunds what you spent on that car).
+- **Rafi's book** lives in the mod's own data, not the save, so it's shared by every playthrough. A car only the
+  game registered is booked by model (two of the same model share a book).
+- **Some of Rafi's extra parts won't fit:** parts from a model's other factory versions show in slots the shop
+  list leaves empty; the game refuses some of them, and those are marked WON'T FIT once previewed (until the
+  scripts reload). Some of those slots have rough names, straight from the game's files.
+- **Rafi's menu font** is Windows' Bahnschrift when the install script found it; otherwise the overlay's default.
 - **Armed aircraft are priced by model,** not by what a particular one carries: every Valkyrie costs the same,
   missiles or miniguns. A Buzzard costs the armed price only if the one you're in has weapons.
 
@@ -118,7 +134,7 @@ Lots that make it in are credited in the release notes.
 
 ## Credits
 
-- Vehicle models and mod slots: [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT; see
+- Vehicle models, mod slots, part names, kit presets and factory-look parts: [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT; see
   [third_party/LICENSE-Kerosene.txt](third_party/LICENSE-Kerosene.txt)).
 - Registration fees: [gta6bible.com/vehicles](https://gta6bible.com/vehicles/), checked against the game's scanner.
 - Built on [VISE](https://github.com/letilav0/VISE) and [phone-kit](https://github.com/dazacode/phone-kit).
@@ -134,6 +150,10 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.10.0:** Rafi's Garage, a mod shop for any car, at Euroform Automotive's back door: orbit camera, previews
+  on any car, purchases for registered ones, prices by slot and class (at most $10,000 a part), a per-car book with
+  refunds on Back to Factory Look, repairs, preset looks, kit undo for Race Prep, and parts the shop lists leave
+  out. Trackers come off any car Rafi works on.
 - **0.9.0:** aircraft. Southpoint Airfield (Mariana County, $350,000): a plane stand up to 72 ft and a helipad.
   Aircraft are priced by length (helicopters $1,000 a foot, planes $750), military ones at three times that;
   armed aircraft by what they carry (fighter jet $2,000,000, attack helicopter $1,000,000, armed helicopter

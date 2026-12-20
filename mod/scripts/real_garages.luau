@@ -52,6 +52,28 @@ type Run = { copy: string?, theirs: boolean, verify: { h: string, t: number }?, 
 	held: boolean?, blip: number? }
 local R: { [number]: Run } = {}
 local world_dt = 0 -- frame time the world hasn't been given yet (see on_tick)
+-- Rafi's Garage (real_garages_garage.luau, its own script): the car in the bay, whose look isn't read meanwhile
+local garage_hold: string? = nil
+-- Field Tools' preset test (ssr.dev_preset): the car, which preset was last tried, and the parts before it
+local preset_try: any = { i = 0 }
+
+local function preset_report(dt: number)
+	if not preset_try.t then return end
+	preset_try.t -= dt
+	if preset_try.t > 0 then return end
+	preset_try.t = nil
+	local v = preset_try.car
+	if not (v and G.exists(v)) then return end
+	local now, added, gone = {}, {}, {}
+	for _, x in G.parts_on(v) or {} do
+		now[x] = true
+		if not preset_try.before[x] then table.insert(added, string.format("%08X", x)) end
+	end
+	for x in preset_try.before do if not now[x] then table.insert(gone, string.format("%08X", x)) end end
+	vise.log(string.format("[real-garages] preset %d: %d parts now; added %s; gone %s", preset_try.i,
+		#G.parts_on(v) :: any, if #added > 0 then table.concat(added, " ") else "none",
+		if #gone > 0 then table.concat(gone, " ") else "none"))
+end
 local lab_setup_tries = 0
 local lab_owner: buffer? = nil
 -- Lab: decorators the game's own scripts use on a registered car (summon and stash traces, 2026-12-18)
@@ -415,8 +437,21 @@ local function tick_paint(dt: number)
 end
 
 -- Reads the car's look; stores it if it's new. Returns true if the car's look id changed.
+-- Parts previewed in Rafi's Garage and not bought, by car handle: left out of every look read from that car. Some
+-- parts don't come off when the shop takes them off (a Rim Colorway on a car that had none: the game still lists it,
+-- 2026-12-19), and the car's look must not keep what the player only looked at. For this session: the next copy of the
+-- car is made from the look, so it doesn't have them.
+local unwanted: { [string]: { [number]: boolean } } = {}
+
 local function update_look(c: Core.Car, h: string): boolean
-	local id = looks.put(G.read_look(h), keep_set())
+	local items = G.read_look(h)
+	local skip = unwanted[h]
+	if skip then
+		local kept = {}
+		for _, x in items do if not skip[x] then table.insert(kept, x) end end
+		items = kept
+	end
+	local id = looks.put(items, keep_set())
 	if id == c.look then return false end
 	c.look = id
 	return true
@@ -766,7 +801,7 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 		if inside == r.car then
 			r.other = false
 			r.look_t += dt
-			if r.look_t >= LOOK_EVERY_S then
+			if r.look_t >= LOOK_EVERY_S and garage_hold ~= inside then -- in Rafi's bay: parts on show aren't bought yet
 				r.look_t = 0
 				if update_look(c, inside) then commit(state :: Core.State) end
 			end
@@ -1976,6 +2011,37 @@ local function handle(c: any): (boolean, any)
 			vise.log("[real-garages] lab script watch on, " .. n .. " running")
 			say("script watch on: " .. n .. " running (lab)")
 		end
+	elseif fn == "ssr.dev_bay" then
+		-- Rafi's bay where you are (in a car: where the car is), facing your way; 4 m counts as in it
+		local me = G.me()
+		local v = G.current_vehicle()
+		local at = v or me
+		local x, y, z = G.pos(at)
+		vise.storage.set("garage_bay", { x, y, z, G.heading(at), 4 })
+		vise.log(string.format("[real-garages] Rafi's bay put at { %.2f, %.2f, %.2f, %.2f }", x, y, z, G.heading(at)))
+		say("Rafi's bay moved here")
+	elseif fn == "ssr.dev_preset" then
+		-- which preset is a model's factory look? Each press applies the next preset of the car's own kit; the parts
+		-- that came and went are logged a moment later (the game fits parts a little after it's asked)
+		local v = G.current_vehicle()
+		if not v then say("Get in a car first"); return end
+		local okp, P = pcall(require, "real_garages_presets")
+		local mi = info(G.model(v))
+		local list = okp and mi and P[string.lower(mi[1])]
+		if not list then say("No presets known for this model"); return end
+		preset_try.i = (if preset_try.car == v then preset_try.i else 0) % (#list - 1) + 1
+		preset_try.car = v
+		local preset = list[preset_try.i + 1]
+		local before = {}
+		for _, x in G.parts_on(v) or {} do before[x] = true end
+		local ok, err = pcall(G.N, "VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH", "h,u32->", v, preset)
+		vise.log(string.format("[real-garages] preset %d/%d (%08X) on %s: %s", preset_try.i, #list - 1, preset,
+			title(G.model(v)), if ok then "applied" else tostring(err)))
+		preset_try.before, preset_try.t = before, 1.5
+		say(string.format("Preset %d of %d applied (see the log)", preset_try.i, #list - 1))
+	elseif fn == "ssr.dev_bay_reset" then
+		vise.storage.set("garage_bay", nil)
+		say("Rafi's bay back to the data file's")
 	elseif fn == "ssr.dev_add_slot" or fn == "ssr.dev_reset_slots" then
 		local lot = lot_here()
 		if not lot then return false, "No lot." end
@@ -2128,9 +2194,68 @@ local function tick_phone_kit(dt: number)
 	sunshine("No app: phone-kit's plugin is missing.")
 end
 
+-- Rafi's Garage ---------------------------------------------------------------------------------------------
+-- The shop is its own script (real_garages_garage.luau), so its camera and menu never share this script's step budget.
+-- It asks here where the bay is and whose car it's looking at, and tells us when to leave a car's look alone.
+
+local function garage_bay(): { number }
+	local b = vise.storage.get("garage_bay")
+	if type(b) == "table" and #b >= 4 then return b end
+	return Data.garage.bay
+end
+
+local function garage_radius(): number
+	local b = vise.storage.get("garage_bay")
+	return if type(b) == "table" and #b >= 5 then b[5] else Data.garage.radius
+end
+
+pcall(vise.exports.provide, "real_garages.garage", function(h: string?)
+	local b = garage_bay()
+	local out: any = { name = Data.garage.name, x = b[1], y = b[2], z = b[3], heading = b[4], radius = garage_radius(),
+		dev = DEV, open = gen ~= nil, inside = Data.garage.inside, inside_max = Data.garage.inside_max }
+	if h and G.exists(h) then
+		out.title = title(G.model(h))
+		local mi = info(G.model(h))
+		out.model_name = if mi then string.lower(mi[1]) else nil
+		out.class = if mi then mi[3] else nil
+		for id, r in R do
+			if r.car == h or r.copy == h then out.sunshine = id end
+		end
+		out.game = G.game_registered(h)
+	end
+	return out
+end)
+
+-- h: the car going into the bay (its look is left alone until it leaves); nil: it left, so read what it kept now.
+-- skipped: when the car leaves, the parts it was shown but didn't buy (to leave out of its look); kept: the ones bought.
+pcall(vise.exports.provide, "real_garages.garage_hold", function(h: string?, skipped: { number }?, kept: { number }?)
+	local was = garage_hold
+	garage_hold = h
+	if h == nil and was then
+		local set = unwanted[was] or {}
+		for _, x in skipped or {} do set[x] = true end
+		for _, x in kept or {} do set[x] = nil end
+		unwanted[was] = if next(set) then set else nil
+	end
+	if h == nil and was and state then
+		for _, c in (state :: Core.State).cars do
+			local r = R[c.id]
+			if r and r.car == was and G.exists(was) then
+				if update_look(c, was) then
+					commit(state :: Core.State)
+					say(title(c.model) .. ": Rafi's work kept")
+				end
+				r.look_t = LOOK_EVERY_S - 1.5 -- and again shortly: the game fits parts a little after it's asked
+			end
+		end
+	end
+	return true
+end)
+
 vise.on_tick(function(dt: number)
 	if not vise.native.available() then return end
 	pcall(GameUI.update)
+	pcall(preset_report, dt)
 	pcall(tick_stick, dt)
 	pcall(tick_watch, dt)
 	sync()
@@ -2166,6 +2291,8 @@ vise.log("[real-garages] v" .. VERSION .. " loaded" .. (if #missing > 0 then "; 
 
 -- On reload or unload: delete the cars we made, hand back the game's, so nothing is left as a "mission" car.
 vise.on_unload(function()
+	pcall(vise.exports.revoke, "real_garages.garage")
+	pcall(vise.exports.revoke, "real_garages.garage_hold")
 	pcall(forget_world)
 	pcall(generators_back_on)
 	lot_styles = nil

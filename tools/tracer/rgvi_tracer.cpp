@@ -33,6 +33,7 @@ vise_native_tracer_api_v1 g_tracer{};
 bool g_have_tracer = false;
 std::atomic<int> g_run{0};
 std::atomic<bool> g_tracing{false};
+void reset_native_log(int run); // native watch, below
 
 void say(const char* text)
 {
@@ -64,6 +65,7 @@ void start()
     // action in order (the summary still counts every call)
     g_tracer.set_flags(g_tracer.ctx, 0 /*named too*/, 1 /*game*/, 0 /*not mods*/, 1000);
     g_tracer.set_enabled(g_tracer.ctx, 1);
+    reset_native_log(g_run.load() + 1);
     g_tracing = true;
     vise_native_trace_stats_v1 st{};
     g_tracer.stats(g_tracer.ctx, &st);
@@ -383,14 +385,33 @@ struct NativeWatch {
     uint32_t cells;
     void* tramp = nullptr;
 };
+// 0.7.0: the mod shop door test (which check turns an unregisterable car away). The trunk set (0.6.0) was
+// _SET_ENTITY_OWNER, the area trigger, the three inventory transaction natives and _REGISTER_VEHICLE_AI_FLAG.
 NativeWatch g_natives[] = {
-    {"ENTITY::_SET_ENTITY_OWNER", 0x03C14A40, 3},
-    {"MISC::_REGISTER_SCRIPT_AREA_EVENT_TRIGGER_FOR_ENTITY", 0x03C1A2C0, 8},
-    {"INVENTORY::_INVENTORY_SET_TRANSACTION_INFO", 0x03E8B290, 3},
-    {"INVENTORY::_INVENTORY_MOVE_INVENTORY_ITEM", 0x03E8AFA0, 2},
-    {"INVENTORY::_INVENTORY_COMMIT_ITEM_CHANGE", 0x03E89820, 2},
-    {"VEHICLE::_REGISTER_VEHICLE_AI_FLAG", 0x04A8CAF0, 3},
+    {"VEHICLE::_GET_SHOP_TYPES_FOR_VEHICLE_ITEM", 0x04A85D10, 2},
+    {"VEHICLE::_GET_SHOP_TYPES_FOR_MOD_ITEM", 0x04A85CC0, 2},
+    {"VEHICLE::_DOES_VEHICLE_MODEL_HAVE_ANY_TAG", 0x04A810D0, 3},
+    {"VEHICLE::_DOES_VEHICLE_MODEL_HAVE_ALL_TAGS", 0x04A81070, 3},
+    {"VEHICLE::_GET_ALL_VEHICLE_MODEL_TAGS", 0x04A81B90, 2},
+    {"VEHICLE::_GET_CURRENT_VEHICLE_ITEM", 0x04A829C0, 2},
+    {"VEHICLE::_GET_VEHICLE_MARKET_CATEGORY_FROM_MODEL", 0x04A86AC0, 2},
+    // the door trace: the Blista's door opened after _GET_ENTITY_ITEM_HAS_FLAGS(car, 0x4000000); at the Patriot's the
+    // shop asked _GET_ITEM_CATEGORY of its Camo Desert part (737343C2) and filled out that category's item info
+    {"ITEMDATABASE::_GET_ITEM_CATEGORY", 0x04A83C50, 2},
+    {"ITEMDATABASE::ITEMDATABASE_FILLOUT_ITEM_INFO", 0x03E8CF10, 2},
+    {"ENTITY::_GET_ENTITY_ITEM_HAS_FLAGS", 0x03C0A1E0, 3},
+    // only the Patriot's door asked this (unlock 0x35FBEA7B: valid, not unlocked); see kForceUnlock
+    {"UNLOCK::UNLOCK_IS_UNLOCKED", 0x044CB870, 2},
 };
+constexpr int kUnlockWatch = 10;               // index of UNLOCK_IS_UNLOCKED above
+constexpr uint32_t kForceUnlock = 0x35FBEA7Bu; // answered "unlocked" while traces\force-unlock.on exists (memory only)
+std::atomic<bool> g_force_unlock{false};
+// traces\fake-item.txt "FROM TO" (hex): _GET_CURRENT_VEHICLE_ITEM answers TO wherever the game's answer is FROM
+// (e.g. "D62C3613 1456E9C9": the Patriot (1992) answers as the Blista did). Memory only; delete the file to stop.
+constexpr int kItemWatch = 5;                  // index of _GET_CURRENT_VEHICLE_ITEM above
+std::atomic<uint64_t> g_fake_item{0};          // (from << 32) | to, 0 = off
+std::atomic<uint32_t> g_faked{0};
+std::atomic<uint32_t> g_forced{0};
 FILE* g_native_file = nullptr;
 uint32_t g_native_hits = 0;
 
@@ -445,13 +466,39 @@ void native_log(int idx, uint64_t* ctx, bool after)
 
 template <int I> void native_detour(uint64_t* ctx)
 {
-    native_log(I, ctx, false);
+    // only between start and stop (0.7.0): model tag checks run all the time and would fill the log first
+    const bool on = g_tracing.load();
+    if (on) native_log(I, ctx, false);
     reinterpret_cast<void (*)(uint64_t*)>(g_natives[I].tramp)(ctx);
-    native_log(I, ctx, true);
+    if constexpr (I == kUnlockWatch) {
+        if (g_force_unlock.load()) {
+            uint64_t args = 0, a0 = 0, res_ptr = 0;
+            peek(reinterpret_cast<uintptr_t>(ctx), args);
+            if (args) peek(static_cast<uintptr_t>(args), a0);
+            peek(reinterpret_cast<uintptr_t>(ctx) + 8, res_ptr);
+            if (static_cast<uint32_t>(a0) == kForceUnlock && readable(res_ptr)) {
+                *reinterpret_cast<uint64_t*>(res_ptr) = 1;
+                ++g_forced;
+            }
+        }
+    }
+    if constexpr (I == kItemWatch) {
+        if (const uint64_t fk = g_fake_item.load()) {
+            uint64_t res_ptr = 0, res = 0;
+            peek(reinterpret_cast<uintptr_t>(ctx) + 8, res_ptr);
+            if (readable(res_ptr) && peek(static_cast<uintptr_t>(res_ptr), res) &&
+                static_cast<uint32_t>(res) == static_cast<uint32_t>(fk >> 32)) {
+                *reinterpret_cast<int64_t*>(res_ptr) = static_cast<int32_t>(static_cast<uint32_t>(fk));
+                ++g_faked;
+            }
+        }
+    }
+    if (on) native_log(I, ctx, true);
 }
 using NativeDetour = void (*)(uint64_t*);
-const NativeDetour g_native_detours[] = {&native_detour<0>, &native_detour<1>, &native_detour<2>,
-                                         &native_detour<3>, &native_detour<4>, &native_detour<5>};
+const NativeDetour g_native_detours[] = {&native_detour<0>, &native_detour<1>, &native_detour<2>, &native_detour<3>,
+                                         &native_detour<4>, &native_detour<5>, &native_detour<6>, &native_detour<7>,
+                                         &native_detour<8>, &native_detour<9>, &native_detour<10>};
 static_assert(sizeof g_native_detours / sizeof g_native_detours[0] == sizeof g_natives / sizeof g_natives[0]);
 
 void write_abs_jmp(uint8_t* at, uint64_t to)
@@ -512,6 +559,13 @@ bool install_native_hook(int idx)
     return true;
 }
 
+void reset_native_log(int run)
+{
+    std::lock_guard<std::mutex> lock(g_create_mu);
+    g_native_hits = 0;
+    if (g_native_file) std::fprintf(g_native_file, "---- trace %d\n", run);
+}
+
 void install_native_watch()
 {
     const std::string path = traces_dir() + "\\natives.log";
@@ -534,6 +588,42 @@ void VISE_CALL on_tick(void* /*user*/, double /*dt*/)
         static const std::string dir = traces_dir();
         if (DeleteFileA((dir + "\\trace.start").c_str())) start();
         if (DeleteFileA((dir + "\\trace.stop").c_str())) stop();
+        const bool force = GetFileAttributesA((dir + "\\force-unlock.on").c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (force != g_force_unlock.exchange(force)) {
+            char line[160];
+            std::snprintf(line, sizeof line, "rgvi-tracer: force unlock 0x%08X %s (%u answers changed so far)", kForceUnlock,
+                          force ? "ON" : "off", g_forced.load());
+            say(line);
+        }
+        {
+            uint64_t fk = 0;
+            if (FILE* f = std::fopen((dir + "\\fake-item.txt").c_str(), "r")) {
+                unsigned from = 0, to = 0;
+                if (std::fscanf(f, "%x %x", &from, &to) == 2 && from) fk = (static_cast<uint64_t>(from) << 32) | to;
+                std::fclose(f);
+            }
+            if (fk != g_fake_item.exchange(fk)) {
+                char line[160];
+                if (fk) std::snprintf(line, sizeof line, "rgvi-tracer: fake vehicle item ON: %08X answers as %08X",
+                                      static_cast<unsigned>(fk >> 32), static_cast<unsigned>(fk));
+                else std::snprintf(line, sizeof line, "rgvi-tracer: fake vehicle item off (%u answers changed)", g_faked.load());
+                say(line);
+            }
+            static uint32_t last_faked = 0;
+            if (const uint32_t n = g_faked.load(); n != last_faked) {
+                char line[96];
+                std::snprintf(line, sizeof line, "rgvi-tracer: vehicle item answered fake (%u so far)", n);
+                say(line);
+                last_faked = n;
+            }
+        }
+        static uint32_t last_forced = 0;
+        if (const uint32_t f = g_forced.load(); f != last_forced) {
+            last_forced = f;
+            char line[96];
+            std::snprintf(line, sizeof line, "rgvi-tracer: unlock 0x%08X answered unlocked (%u)", kForceUnlock, f);
+            say(line);
+        }
     }
     if (g_watch_toggle.exchange(false)) {
         if (g_watch) {
@@ -550,7 +640,7 @@ void VISE_CALL on_tick(void* /*user*/, double /*dt*/)
             if (!g_image) { g_watch_toggle = true; return; } // not matched yet: try again next tick
             if (!g_create_tried) install_create_watch();
             if (g_create_file && !g_item_link_tramp) install_item_link_watch(); // after the pin in install_create_watch
-            if (g_create_file && !g_native_file) install_native_watch();
+            if (!g_native_file) install_native_watch(); // 0.7.0: no longer needs the create watch (off under VISE 0.8.0)
             {
                 constexpr uintptr_t kSetupCreateRva = 0x04A80260; // VEHICLE::_CREATE_VEHICLE_FROM_SETUP_ASYNC handler
                 uint8_t b[48]{};
@@ -598,7 +688,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 {
     vise::Host api(host);
     if (const auto checked = api.check(); checked != VISE_OK) return checked;
-    if (const auto filled = vise::fill_info(info, "rgvi-tracer", "0.6.0", "Real Garages VI dev tracer"); filled != VISE_OK)
+    if (const auto filled = vise::fill_info(info, "rgvi-tracer", "0.7.0", "Real Garages VI dev tracer"); filled != VISE_OK)
         return filled;
     g_host = host;
     using Bridge = int(VISE_CALL*)(void*, uint32_t);

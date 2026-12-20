@@ -1,4 +1,4 @@
-# rgvi-tracer (dev only)
+# rgvi-tracer (dev only, 0.7.0)
 
 A VISE plugin that drives VISE's native call tracer from two hotkeys, to see which calls the game's own scripts make
 during one action. Not part of a release.
@@ -18,3 +18,9 @@ cl /nologo /std:c++20 /EHsc /O2 /LD /I <VISE>\sdk\include /I <VISE>\core\include
 ```
 
 Put `rgvi-tracer.asi` in the game's VISE `plugins` folder and restart the game; delete it to remove it.
+
+0.7.0 (2026-12-19, the mod shop door, docs/research/mod-shop-door.md): native watch on shop / tag / vehicle item /
+item category / unlock natives, logged only between start and stop (`traces\natives.log`), no longer tied to the
+create watch. Answer switches, memory only, read twice a second from `traces\`:
+- `fake-item.txt` with `FROM TO` (hex): `_GET_CURRENT_VEHICLE_ITEM` answers TO where the game's answer is FROM.
+- `force-unlock.on`: `UNLOCK_IS_UNLOCKED(0x35FBEA7B)` answers unlocked.

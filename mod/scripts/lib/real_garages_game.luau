@@ -532,17 +532,14 @@ end
 
 -- The game's list natives write a pointer to a script array in the first cell of the out buffer:
 -- {vtable, u32 count at +0x08, u32 capacity at +0x0C, .., u32 hashes from +0x28}.
-local function array_call(native: string, v: string): { number }?
-	local out = buffer.create(64)
-	local ok = pcall(N, native, "h,buf->", v, out)
-	if not ok then return nil end
+local function read_array(out: buffer, max: number?): { number }?
 	local at = buffer.readu32(out, 0) + buffer.readu32(out, 4) * 4294967296
 	if at == 0 then return {} end
 	local head = vise.memory.read(at, 0x28)
 	if not head then return nil end
 	local count = buffer.readu32(head, 0x08)
 	if count == 0 then return {} end
-	if count > 1000 or count > buffer.readu32(head, 0x0C) then return nil end
+	if count > (max or 1000) or count > buffer.readu32(head, 0x0C) then return nil end
 	local data = vise.memory.read(at + 0x28, count * 4)
 	if not data then return nil end
 	local list = {}
@@ -551,6 +548,13 @@ local function array_call(native: string, v: string): { number }?
 		if x ~= 0 then table.insert(list, x) end
 	end
 	return list
+end
+
+local function array_call(native: string, v: string): { number }?
+	local out = buffer.create(64)
+	local ok = pcall(N, native, "h,buf->", v, out)
+	if not ok then return nil end
+	return read_array(out)
 end
 
 -- The slots to read on a car: its own list (shop-only and model-only slots included) and every known slot.
@@ -562,12 +566,46 @@ function G.slots_of(v: string): { number }
 	return list
 end
 
--- The look: every part fitted in a slot, as a list of part hashes (a part knows its own slot).
+-- Every part on a car, as the game lists them (_GET_MOD_ITEMS_ON_VEHICLE), or nil when it can't say. Reading slot by
+-- slot misses parts: the slot reader hands back the slot's own hash when it can't answer (Kerosene's research), which
+-- part_in can't tell from an empty slot (2026-12-19: every Rim Colorway, Tires... read as empty, even just bought).
+function G.parts_on(h: string): { number }?
+	return array_call("VEHICLE::_GET_MOD_ITEMS_ON_VEHICLE", h)
+end
+
+-- The slot a part goes in (0xAC7E989CA0303B7A, as Kerosene uses it), remembered; 0 when the game doesn't say.
+local item_slots: { [number]: number } = {}
+function G.slot_of_part(item: number): number
+	local hit = item_slots[item]
+	if hit then return hit end
+	local ok, slot = pcall(N, "0xAC7E989CA0303B7A", "u32->u32", item)
+	local v = if ok and type(slot) == "number" then u32(slot) else 0
+	item_slots[item] = v
+	return v
+end
+
+-- slot -> the part in it, from the game's list of parts on the car (nil when it can't say).
+function G.fitted(h: string): { [number]: number }?
+	local items = G.parts_on(h)
+	if not items then return nil end
+	local map = {}
+	for _, x in items do
+		local slot = G.slot_of_part(x)
+		if slot ~= 0 then map[slot] = x end
+	end
+	return map
+end
+
+-- The look: every part on the car, as a list of part hashes (a part knows its own slot): the game's list of parts on
+-- it, and whatever the slot reader finds besides.
 function G.read_look(h: string): { number }
-	local items = {}
+	local items, seen = {}, {}
+	for _, x in G.parts_on(h) or {} do
+		if x ~= 0 and not seen[x] then seen[x] = true; table.insert(items, x) end
+	end
 	for _, slot in G.slots_of(h) do
 		local item = G.part_in(h, slot)
-		if item ~= 0 then table.insert(items, item) end
+		if item ~= 0 and not seen[item] then seen[item] = true; table.insert(items, item) end
 	end
 	table.sort(items) -- the same look always packs the same way
 	return items
@@ -575,6 +613,20 @@ end
 
 -- Puts a look on a car: takes off every part it shouldn't have, fits the missing ones. Returns how many of the
 -- look's parts are on, and how many parts are on that the look doesn't have.
+-- Fits a part with _ADD_MOD_ITEM_TO_VEHICLE. The native reads a third cell, a flag the game's scripts pass as false
+-- (Kerosene calls it with four cells: vehicle, item, false); without it the flag is whatever the cell held, and a part
+-- previewed in Rafi's Garage stuck on through removes (2026-12-19). If VISE refuses the three-argument form, the old one.
+local add_with_flag = true
+function G.add_part(h: string, item: number)
+	if add_with_flag then
+		local ok, err = pcall(N, "VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE", "h,u32,b->", h, item, false)
+		if ok then return end
+		add_with_flag = false
+		vise.log("[real-garages] fit with its flag refused (" .. tostring(err) .. "): fitting without it")
+	end
+	pcall(N, "VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE", "h,u32->", h, item)
+end
+
 function G.apply_look(h: string, items: { number }): (number, number)
 	local want = {}
 	for _, x in items do want[x] = true end
@@ -588,7 +640,7 @@ function G.apply_look(h: string, items: { number }): (number, number)
 		end
 	end
 	for _, x in items do
-		if not have[x] then pcall(N, "VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE", "h,u32->", h, x) end
+		if not have[x] then G.add_part(h, x) end
 	end
 	local took, extra, on = 0, 0, {}
 	for _, slot in slots do
@@ -597,6 +649,51 @@ function G.apply_look(h: string, items: { number }): (number, number)
 	end
 	for _, x in items do if on[x] then took += 1 end end
 	return took, extra
+end
+
+-- Trackers: the five tracker parts and the slot (Kerosene's trackers.cpp, MIT: the game's scripts take them off with
+-- _REMOVE_MOD_ITEM_FROM_VEHICLE; basic, integrated, advanced, military and one more).
+G.TRACKERS = { 0x8BC8BE8D, 0x3A402C7E, 0xBCD8A25F, 0x6CFDDD3E, 0x2147F71C }
+G.TRACKER_SLOT = 0x8C570222
+local tracker_set: { [number]: boolean } = {}
+for _, x in G.TRACKERS do tracker_set[x] = true end
+function G.is_tracker(item: number): boolean return tracker_set[item] == true end
+function G.remove_trackers(h: string)
+	for _, x in G.TRACKERS do pcall(N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", h, x) end
+	pcall(N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", h, G.TRACKER_SLOT)
+end
+
+-- Rafi's Garage ---------------------------------------------------------------------------------------------
+
+G.SLOTS = SLOTS
+
+-- The parts the game offers for a slot on this car (its kit's list: what the game's own mod shop shows), or nil when
+-- the game can't say. _GET_MOD_ITEMS_FOR_SLOT(vehicle, slot, filter array, out array). The filter is not optional: it is a
+-- list of bit numbers (0-47) making a mask, and a part group is listed only if its flags share a bit with it (read from
+-- the game, 2026-12-19). A null filter faults (hundreds in a row crashed the game); an empty one lists nothing. So the
+-- filter holds every bit: count at +0x08, capacity +0x0C, item spacing +0x10, items from +0x28.
+local ALL_PARTS_FILTER = buffer.create(0x28 + 48 * 4)
+buffer.writeu32(ALL_PARTS_FILTER, 0x08, 48)
+buffer.writeu32(ALL_PARTS_FILTER, 0x0C, 48)
+buffer.writeu32(ALL_PARTS_FILTER, 0x10, 4)
+for i = 0, 47 do buffer.writeu32(ALL_PARTS_FILTER, 0x28 + i * 4, i) end
+
+function G.slot_parts(h: string, slot: number): ({ number }?, string?)
+	local out = buffer.create(64)
+	local ok, err = pcall(N, "VEHICLE::_GET_MOD_ITEMS_FOR_SLOT", "h,u32,buf,buf->", h, slot, ALL_PARTS_FILTER, out)
+	if not ok then return nil, tostring(err) end
+	local list = read_array(out)
+	if list == nil then return nil, "the game's answer couldn't be read" end
+	return list
+end
+
+-- Puts a part in a slot the way the mod shop does: what's there off first, then the new one on (0: stock, i.e.
+-- the slot emptied). Returns the part now in the slot (a new car can take a moment: check again later).
+function G.fit_part(h: string, slot: number, item: number): number
+	local cur = G.part_in(h, slot)
+	if cur ~= 0 and cur ~= item then pcall(N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", h, cur) end
+	if item ~= 0 and cur ~= item then G.add_part(h, item) end
+	return G.part_in(h, slot)
 end
 
 -- Every game call this file and the mod use: listed at load if VISE can't find one.
@@ -618,7 +715,7 @@ G.NEEDED = {
 	"PLAYER::GET_PLAYER_WANTED_LEVEL", "MAP::BLIP_ADD_FOR_COORDS", "MAP::SET_BLIP_COORDS", "MAP::REMOVE_BLIP",
 	"VEHICLE::SET_BOAT_ANCHOR", "WATER::GET_WATER_HEIGHT_NO_WAVES", "MISC::GET_MODEL_DIMENSIONS",
 	"VEHICLE::IS_THIS_MODEL_A_HELI", "VEHICLE::IS_THIS_MODEL_A_PLANE", "VEHICLE::IS_THIS_MODEL_A_BOAT",
-	"VEHICLE::_IS_THIS_MODEL_A_JETSKI", "VEHICLE::DOES_VEHICLE_HAVE_WEAPONS",
+	"VEHICLE::_IS_THIS_MODEL_A_JETSKI", "VEHICLE::DOES_VEHICLE_HAVE_WEAPONS", "VEHICLE::_GET_MOD_ITEMS_FOR_SLOT", "VEHICLE::_GET_MOD_ITEMS_ON_VEHICLE",
 }
 
 function G.missing(): { string }
