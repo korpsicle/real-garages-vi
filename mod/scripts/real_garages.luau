@@ -135,6 +135,10 @@ local function is_air(model: string): boolean
 end
 
 -- The flags the game's nearest-vehicle search needs for this model (boats and aircraft have their own).
+G.on_search_fault = function(flags: number, err: string)
+	say(string.format("the game's vehicle search faulted (flags %d: %s); not used again this session", flags, err))
+end
+
 local function search(model: string): number?
 	if is_boat(model) then return G.BOAT_FLAGS end
 	if is_air(model) then return G.AIR_FLAGS end
@@ -536,7 +540,7 @@ slot_clear = function(c: Core.Car, r: Run, s: { number }, inside: string?, d: nu
 		end
 		return false
 	end
-	local v = G.any_car_at(s[1], s[2], s[3], clearance(c.model))
+	local v = G.any_car_at(s[1], s[2], s[3], clearance(c.model), search(c.model))
 	if not v or claimed(v) then
 		r.blocked = nil
 		return true

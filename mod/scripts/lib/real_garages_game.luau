@@ -62,11 +62,27 @@ G.BOAT_FLAGS = 12294
 -- 0 and 12294 alone didn't).
 G.AIR_FLAGS = 16454
 
+-- Every GET_CLOSEST_VEHICLE goes through here. The game's search can fault inside itself on a vehicle that's half
+-- made or half gone (a null component, on the boat and aircraft flag paths: two faults, then the game crashed at the
+-- Manatee marina, 2026-12-20). A flag set that faults once isn't used again this session.
+local bad_flags: { [number]: boolean } = {}
+G.on_search_fault = nil :: ((flags: number, err: string) -> ())?
+
+local function closest(x: number, y: number, z: number, r: number, model: any, flags: number): string?
+	if bad_flags[flags] then return nil end
+	local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, model, flags)
+	if not ok then
+		bad_flags[flags] = true
+		if G.on_search_fault then pcall(G.on_search_fault :: any, flags, tostring(v)) end
+		return nil
+	end
+	return if G.exists(v) then v else nil
+end
+
 -- A car of this model within r metres of a point (cars we created included). flags: the search's flags (boats and
 -- aircraft need their own); nil for cars.
 function G.car_at(x: number, y: number, z: number, r: number, model: string, flags: number?): string?
-	local v = N("VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, model, flags or G.NEAREST_FLAGS)
-	return if G.exists(v) then v else nil
+	return closest(x, y, z, r, model, flags or G.NEAREST_FLAGS)
 end
 
 -- A car registered the game's way: the game sets decorator 0x05C88851 on it when it brings one out (trace,
@@ -81,12 +97,15 @@ function G.game_registered(h: string?): boolean
 end
 
 -- Any vehicle near a point, whoever's it is (model 0). The flags-70 search finds cars a script made, flags 0 the
--- street's own; the nearer of the two is returned.
-function G.any_car_at(x: number, y: number, z: number, r: number): string?
+-- street's own; the nearer is returned. extra: a boat or aircraft search's flags too, only where one is expected (a
+-- slip, open water, a stand): those paths are where the game's search has faulted.
+function G.any_car_at(x: number, y: number, z: number, r: number, extra: number?): string?
 	local best, best_d = nil, nil
-	for _, flags in { G.NEAREST_FLAGS, 0, G.BOAT_FLAGS, G.AIR_FLAGS } do
-		local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, flags)
-		if ok and G.exists(v) then
+	local sets = { G.NEAREST_FLAGS, 0 }
+	if extra then table.insert(sets, extra) end
+	for _, flags in sets do
+		local v = closest(x, y, z, r, 0, flags)
+		if v then
 			local vx, vy, vz = G.pos(v)
 			local d = G.dist(x, y, z, vx, vy, vz)
 			if best_d == nil or d < best_d then best, best_d = v, d end
@@ -98,8 +117,7 @@ end
 -- The game's own nearest car at a point (the flags-0 search: street and game-placed cars, not ones a script made),
 -- for a car turning up on top of one of ours.
 function G.game_car_at(x: number, y: number, z: number, r: number, flags: number?): string?
-	local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, 0, flags or 0)
-	return if ok and G.exists(v) then v else nil
+	return closest(x, y, z, r, 0, flags or 0)
 end
 
 -- The game's population type: 6 is a street car (ambient); a car you've driven reads 8. -1 if it can't be read.
@@ -247,7 +265,7 @@ function G.water_spot(px: number, py: number, pz: number, facing: number, r: num
 		local x, y = px - math.sin(h) * r, py + math.cos(h) * r
 		local boat_h = h -- pointing away from you
 		local w = open_water(x, y, pz, boat_h, len, depth)
-		if w and not G.any_car_at(x, y, w :: number, len) then
+		if w and not G.any_car_at(x, y, w :: number, len, G.BOAT_FLAGS) then
 			if boat_h > math.pi then boat_h -= 2 * math.pi end
 			if boat_h < -math.pi then boat_h += 2 * math.pi end
 			return x, y, w, boat_h

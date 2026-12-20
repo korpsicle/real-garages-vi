@@ -256,15 +256,20 @@ end
 
 local function undo_kit(s: any)
 	if not s.base then return end
+	-- only what changed: the kit's parts off, and back only the parts it knocked off. Refitting every part the car
+	-- came in with (156 on a Patriot) on each Race Prep preview crashed the game after a minute of browsing (twice,
+	-- 2026-12-19/20: no fault logged, the game just went).
 	local took, put = 0, 0
+	local now: { [number]: boolean } = {}
 	for _, x in G.parts_on(s.car) or {} do
+		now[x] = true
 		if not s.base[x] then
 			pcall(G.N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", s.car, x)
 			took += 1
 		end
 	end
 	for x in s.base do
-		if not G.is_tracker(x) then G.add_part(s.car, x); put += 1 end
+		if not now[x] and not G.is_tracker(x) then G.add_part(s.car, x); put += 1 end
 	end
 	G.remove_trackers(s.car) -- never a tracker back on
 	s.kit_dirty = false

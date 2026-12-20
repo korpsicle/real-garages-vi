@@ -2,36 +2,49 @@
 
 Expanded garages for GTA VI, run in game by **Sunshine Storage & Registry**.
 
-![Six registered supercars on their spaces at Ocean Beach Parking, Level 2](docs/images/hero-ocean-beach.jpg)
+![Real Garages VI: lots, marinas, an airfield and Rafi's Garage](docs/images/hero-features.jpg)
 
-Form a company with a lawyer, buy lots from a phone app, register your vehicles there, and they stay parked on
-their spaces for real: walk up and drive one away, or have it brought to you, fixed up, by Rafi.
+Form a company with a lawyer, buy property from a phone app, register your cars, boats and aircraft there, and they
+stay parked for real: walk up and drive one away, or have it brought to you, fixed up, by Rafi.
 
 - **Marv Tolliver**, attorney at law, sets up your LLC and keeps you posted. His messages arrive in the Sunshine
   app with a game notice, never in the phone's own Messages.
-- **Four lots** to buy, from a one-space yard behind a Pay 'n' Spray in Key Lento to a six-space parking garage in
-  Ocean Beach, marked on the pause map.
-- **Marinas for your boats:** two cheap slips at the far end of Peacock Bay's Pier 2, and the Admiral's Berth at
-  Manatee Harbor on Penmarch Isle, big enough for the largest ship in the game. The state doesn't register boats,
-  so Marv documents them at $500 a foot. Your boat waits at anchor in its slip, and Rafi brings it round by water
-  when you call.
-- **An airfield for your aircraft:** Southpoint Airfield in Mariana County, an old government strip nobody visits,
-  with a stand for a plane up to 72 ft and a helipad for anything with rotors. Marv files aircraft by size, and
-  armed ones by what they carry: a fighter jet is $2,000,000, and he has opinions about it. Aircraft aren't
-  delivered: you fly them in and out.
 - **Registration fees match the game's own**, per model. Work vehicles the state won't register go through
   off the books, at three times the price.
-- **Your cars stay as you left them:** paint, parts and body damage, on their space, through saves and reloads.
-- **Delivery to a road near you** (or open water, for a boat), repaired on the way: $20 plus $30 a mile, plus repairs. Or hire Rafi, driver and
-  mechanic, for five free runs a day.
+- **Your vehicles stay as you left them:** paint, parts and body damage, on their space, through saves and reloads.
+- **Delivery to a road near you** (or open water, for a boat), repaired on the way: $20 plus $30 a mile, plus
+  repairs. Or hire Rafi, driver and mechanic, for five free runs a day.
 - **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
-- **Rafi's Garage:** Rafi works out of Euroform Automotive's back door and can part almost
-  anything, including the cars the game's own mod shops turn away (marked on the map from the start). Stop at the door, press D-pad right (G on a
-  keyboard), and he takes the car up to the roof of the car park nearby to work on it in good light. Orbit and zoom
-  the camera, preview any part on any car, and buy parts for a car that's registered (with Sunshine or the game).
-  Parts are priced by slot and the car's class, never over $10,000 each. Rafi keeps a book per car, and **Back to
-  Factory Look** gives back everything spent on it, for when a paint or a preset look has made a mess. Also:
-  repairs, preset looks, and the parts the game's shop lists leave out (a Mule's truck beds).
+
+![Lots](docs/images/header-lots.jpg)
+
+**Four lots** to buy, from a one-space yard behind a Pay 'n' Spray in Key Lento to a six-space parking garage in
+Ocean Beach, marked on the pause map. Register a car at one of your lots and it gets a space
+of its own; it's there whenever you come back.
+
+![Marinas](docs/images/header-marinas.jpg)
+
+**Marinas for your boats:** two cheap slips at the far end of Peacock Bay's Pier 2, and the Admiral's Berth at
+Manatee Harbor on Penmarch Isle, big enough for the largest ship in the game. The state doesn't register boats,
+so Marv documents them at $500 a foot. Your boat waits at anchor in its slip, and Rafi brings it round by water
+when you call.
+
+![Airfield](docs/images/header-airfield.jpg)
+
+**An airfield for your aircraft:** Southpoint Airfield in Mariana County, an old government strip nobody visits,
+with a stand for a plane up to 72 ft and a helipad for anything with rotors. Marv files aircraft by size, and
+armed ones by what they carry: a fighter jet is $2,000,000, and he has opinions about it. Aircraft aren't
+delivered: you fly them in and out.
+
+![Rafi's Garage](docs/images/header-rafis-garage.jpg)
+
+**Rafi's Garage:** Rafi works out of Euroform Automotive's back door and can part almost anything, including the
+cars the game's own mod shops turn away. It's marked on the map from the start. Stop at the door, press D-pad
+right (G on a keyboard), and he takes the car up to the roof of the car park nearby to work on it in good light.
+Orbit and zoom the camera, preview any part on any car, and buy parts for a car that's registered (with Sunshine
+or the game). Parts are priced by slot and the car's class, never over $10,000 each. Rafi keeps a book per car,
+and **Back to Factory Look** gives back everything spent on it, for when a paint or a preset look has made a mess.
+Also: repairs, preset looks, and the parts the game's shop lists leave out (a Mule's truck beds).
 
 <table>
   <tr>
@@ -50,7 +63,7 @@ their spaces for real: walk up and drive one away, or have it brought to you, fi
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.10.1. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.10.2. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -80,10 +93,11 @@ From a copy of this repo instead: `powershell -File tools/install.ps1 -Scripts <
 
 Delete these from the `scripts` folder:
 
-- `real_garages.luau`
+- `real_garages.luau` and `real_garages_garage.luau`
 - `lib\real_garages_*.luau`
 - `phone_kit\apps\sunshine\`
-- `.data\real_garages.json` (your cars' paint and parts), only if you won't reinstall
+- `.data\real_garages.json` (your cars' paint and parts) and `.data\real_garages_garage.json` (Rafi's book),
+  only if you won't reinstall
 
 The mod never writes to the game's own data. Your story saves keep a small record of your company, lots and cars
 that the game ignores; reinstall and everything is back as you left it. Without the mod:
@@ -150,6 +164,11 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.10.2:** fixes a crash near marinas (and possibly elsewhere): Sunshine ran the game's boat and aircraft vehicle
+  searches at every space it checked, and the game's search can crash on a vehicle that's half made or half gone.
+  They now run only at slips, open water and the airfield, and a search that fails is not used again that session.
+  Also a crash while browsing kits like Race Prep at Rafi's Garage (each preview refitted every part on the car).
+  The uninstall list now includes Rafi's Garage.
 - **0.10.1:** Rafi's Garage is marked on the pause map from the start, and Marv tells you about it once you own a
   lot.
 - **0.10.0:** Rafi's Garage, a mod shop for any car, at Euroform Automotive's back door: orbit camera, previews
