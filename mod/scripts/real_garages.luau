@@ -312,15 +312,27 @@ local function claimed(h: string, except: number?): boolean
 	return false
 end
 
+-- Tells the look store which looks this save's cars use, under the save's book, so playing another save never drops them.
+local function pin_looks(s: Core.State)
+	if not s.book then return end
+	local ids = {}
+	for _, c in s.cars do if c.look then table.insert(ids, c.look) end end
+	pcall(looks.pin, s.book, ids)
+end
+
 -- Writes the ledger into the save blob. The change counts only if this works.
 local function commit(s: Core.State): (boolean, string?)
 	if gen == nil then return false, closed end
+	if not s.book and #s.cars > 0 then
+		s.book = string.format("%04x%04x", math.random(0, 0xFFFF), math.random(0, 0xFFFF))
+	end
 	Core.make_room(s)
 	local text = Core.encode(s)
 	if #text > Core.MAX_BYTES then return false, "Sunshine's records are full." end
 	local ok, why = vise.gameui.save_set(BLOB, gen, text)
 	if not ok then return false, "Couldn't write Sunshine's records (" .. tostring(why) .. ")." end
 	state = s
+	pin_looks(s)
 	return true, nil
 end
 
@@ -397,6 +409,10 @@ local function sync()
 		say(closed)
 		return
 	end
+	-- a ledger from before 0.10.3 has no book: one made from the ledger itself, so loading the same save again (before
+	-- it's saved with the book in it) names the same book
+	if not s.book and #s.cars > 0 then s.book = LooksLib.id(payload or "") end
+	pin_looks(s)
 	state = s
 	pending, next_msg_t = {}, clock + MSG_GAP_S
 	-- a ledger from before messages (the LLC formed with no msg records): what's already happened is filed as read,

@@ -352,6 +352,29 @@ do
 	local total = 0
 	for k, v in mem do if string.sub(k, 1, 5) == "look:" then total += #v.p + 32 end end
 	check(total <= 48 * 1024, "store stays in budget (" .. total .. ")")
+
+	-- another save's looks (pinned under its book) outlive every look no save uses
+	local other = L.put({ 7, 7, 7 }, {})
+	L.pin("aaaa0001", { other })
+	for i = 1, 80 do
+		big[1] = 1000 + i
+		L.put(big, { [id] = true })
+	end
+	check(L.get(other) ~= nil, "a look another save uses survives a full store")
+	check(L.get(id) ~= nil, "the loaded save's look survives too")
+	for b = 1, 12 do L.pin(string.format("bbbb%04d", b), {}) end
+	check(L.pinned()[other] == nil, "only the most recent books are remembered")
+	local refs = 0
+	for _ in mem.look_refs do refs += 1 end
+	check(refs == 8, "look_refs keeps 8 books (" .. refs .. ")")
+
+	-- the book in the ledger
+	local s = Core.new()
+	s.book = "1a2b3c4d"
+	local t = Core.decode(Core.encode(s)) :: Core.State
+	check(t.book == "1a2b3c4d", "book round trip")
+	check(Core.copy(t).book == "1a2b3c4d", "book copied")
+	check((Core.decode("RGVI 1\nnext 2") :: Core.State).book == nil, "an old ledger has no book")
 end
 
 -- Marv's messages: records, when they're due, what forming the LLC settles

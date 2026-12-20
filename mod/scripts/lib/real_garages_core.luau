@@ -9,6 +9,8 @@
 -- Format, one record a line, fields separated by spaces:
 --   RGVI 1
 --   llc
+--   book <id>                   this playthrough's id (8 hex digits): the mod's look store remembers, per book, the
+--                               looks its cars use, so playing another save never drops them (0.10.3)
 --   lot <lot id>
 --   next <next vehicle id>
 --   car <id> <model 0x...> <lot id> <slot> <p|o> <look id or -> [<engine>/<body> health, 0-100, or ->]
@@ -31,7 +33,7 @@ export type Car = { id: number, model: string, lot: string, slot: number, state:
 export type Msg = { id: string, read: string, param: string? }
 export type Tx = { day: number, kind: string, amount: number, what: string }
 export type State = { llc: boolean, lots: { [string]: boolean }, cars: { Car }, next: number, msgs: { Msg },
-	driver: boolean, day: number, runs: number, paid: { [string]: number }, cost: { [number]: number }, tx: { Tx } }
+	driver: boolean, day: number, runs: number, book: string?, paid: { [string]: number }, cost: { [number]: number }, tx: { Tx } }
 
 Core.MAX_BYTES = 4096
 Core.TX_KEEP = 12 -- recent payments kept in the save (the totals are kept for good); was 20 until the 17th space made the worst case too big (2026-12-19)
@@ -57,6 +59,7 @@ end
 function Core.encode(s: State): string
 	local out = { "RGVI 1" }
 	if s.llc then table.insert(out, "llc") end
+	if s.book then table.insert(out, "book " .. s.book) end
 	local ids = {}
 	for id in s.lots do table.insert(ids, id) end
 	table.sort(ids)
@@ -100,6 +103,8 @@ function Core.decode(payload: string?): (State?, string?)
 		local kind = f[1]
 		if kind == "llc" then
 			s.llc = true
+		elseif kind == "book" and f[2] and word_ok(f[2]) then
+			s.book = f[2]
 		elseif kind == "lot" and f[2] and word_ok(f[2]) then
 			s.lots[f[2]] = true
 		elseif kind == "next" then
@@ -147,7 +152,7 @@ end
 
 function Core.copy(s: State): State
 	local t = Core.new()
-	t.llc, t.next, t.driver, t.day, t.runs = s.llc, s.next, s.driver, s.day, s.runs
+	t.llc, t.next, t.driver, t.day, t.runs, t.book = s.llc, s.next, s.driver, s.day, s.runs, s.book
 	for id, v in s.lots do t.lots[id] = v end
 	for _, c in s.cars do
 		table.insert(t.cars, { id = c.id, model = c.model, lot = c.lot, slot = c.slot, state = c.state, look = c.look,

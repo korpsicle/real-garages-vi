@@ -63,7 +63,7 @@ Also: repairs, preset looks, and the parts the game's shop lists leave out (a Mu
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.10.2. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.10.3. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -164,6 +164,11 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.10.3:** fixes cars coming out in random colors (and with the game's random parts, a tracker included) after
+  you play another save. Every save shares one store of your cars' paint and parts, and when that store filled up,
+  Sunshine dropped the oldest looks that the save you had loaded didn't use, even if another save's cars still needed
+  them. Now each save remembers its own looks, and those are dropped last. Saves from before 0.10.3 are covered from
+  the first time you load them. A look that was already dropped can't be brought back by the mod.
 - **0.10.2:** fixes a crash near marinas (and possibly elsewhere): Sunshine ran the game's boat and aircraft vehicle
   searches at every space it checked, and the game's search can crash on a vehicle that's half made or half gone.
   They now run only at slips, open water and the airfield, and a search that fails is not used again that session.

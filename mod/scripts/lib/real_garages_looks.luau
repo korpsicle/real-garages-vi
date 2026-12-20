@@ -4,7 +4,10 @@
 -- part: a fully modded Euroform car, 196 parts, is about 1 KB), and its id is a hash of that text. Looks are kept in
 -- the mod's own storage (vise.storage, 64 KiB), never overwritten, only added: the ledger in each save names the look
 -- its car had when that save was made, so loading an older save still brings back the car as it was then. When the
--- store is nearly full, the oldest looks no save in this session refers to are dropped.
+-- store is nearly full, the oldest looks are dropped: first those no save refers to, and only then (oldest first) those
+-- another save still uses. Each save's ledger carries a book id; pin() remembers, per book, the looks its ledger used
+-- (look_refs), so a look stays put while you play a different save (0.10.3: before, only the save loaded in this session
+-- was protected, and testing on a second save could drop the first save's looks: its cars came out in random colors).
 --
 -- No game calls here (tests/core_test.luau runs it outside the game with a stand-in storage).
 
@@ -15,6 +18,13 @@ local DEC = {}
 for i = 1, 64 do DEC[string.byte(B64, i)] = i - 1 end
 
 local BUDGET = 48 * 1024 -- of vise.storage's 64 KiB, leaving room for everything else the script stores
+local PIN_BOOKS = 8 -- saves (books) remembered in look_refs, the most recently seen kept
+local PIN_IDS = 48 -- looks remembered per book, the most recently seen kept
+
+local function refs_of(store: any): { [string]: any }
+	local r = store.get("look_refs")
+	return if type(r) == "table" then r else {}
+end
 
 function Looks.pack(items: { number }): string
 	local n = #items
@@ -92,7 +102,45 @@ function Looks.new(store: any)
 		return id
 	end
 
+	-- Remembers that the save with this book uses these looks (call it when a save loads and after its ledger is written).
+	function self.pin(book: string?, ids: { string })
+		if type(book) ~= "string" or book == "" then return end
+		local refs = refs_of(store)
+		local seq = (tonumber(store.get("look_pin_seq")) or 0) + 1
+		store.set("look_pin_seq", seq)
+		local e = refs[book]
+		if type(e) ~= "table" or type(e.ids) ~= "table" then e = { ids = {} } end
+		e.s = seq
+		for _, id in ids do e.ids[id] = seq end
+		local held = {}
+		for id, q in e.ids do table.insert(held, { id = id, q = tonumber(q) or 0 }) end
+		if #held > PIN_IDS then
+			table.sort(held, function(a, b) return a.q > b.q end)
+			for i = PIN_IDS + 1, #held do e.ids[held[i].id] = nil end
+		end
+		refs[book] = e
+		local books = {}
+		for k, v in refs do table.insert(books, { k = k, s = if type(v) == "table" then tonumber(v.s) or 0 else 0 }) end
+		if #books > PIN_BOOKS then
+			table.sort(books, function(a, b) return a.s > b.s end)
+			for i = PIN_BOOKS + 1, #books do refs[books[i].k] = nil end
+		end
+		store.set("look_refs", refs)
+	end
+
+	-- Looks some save remembered by pin(): id -> when it was last seen.
+	function self.pinned(): { [string]: number }
+		local out = {}
+		for _, e in refs_of(store) do
+			if type(e) == "table" and type(e.ids) == "table" then
+				for id, q in e.ids do out[id] = math.max(out[id] or 0, tonumber(q) or 0) end
+			end
+		end
+		return out
+	end
+
 	function self.prune(keep: { [string]: boolean }, newest: string?)
+		local pins = self.pinned()
 		local list, total = {}, 0
 		for _, k in store.keys() do
 			if string.sub(k, 1, 5) == "look:" then
@@ -101,12 +149,18 @@ function Looks.new(store: any)
 				total += size
 				local id = string.sub(k, 6)
 				if not keep[id] and id ~= newest then
-					table.insert(list, { k = k, s = if type(e) == "table" then tonumber(e.s) or 0 else 0, size = size })
+					local pin = pins[id]
+					table.insert(list, { k = k, size = size, tier = if pin then 1 else 0,
+						s = pin or (if type(e) == "table" then tonumber(e.s) or 0 else 0) })
 				end
 			end
 		end
 		if total <= BUDGET then return end
-		table.sort(list, function(a, b) return a.s < b.s end)
+		-- looks no save uses go first; then, oldest first, those another save still uses
+		table.sort(list, function(a, b)
+			if a.tier ~= b.tier then return a.tier < b.tier end
+			return a.s < b.s
+		end)
 		for _, e in list do
 			if total <= BUDGET then break end
 			store.remove(e.k)
