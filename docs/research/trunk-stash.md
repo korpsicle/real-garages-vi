@@ -207,3 +207,74 @@ registration (writes the save's inventory) and at most one car per character. Ot
 So the stash screen follows the engine's choice of trunk interaction, which follows the current personal vehicle.
 B1 would need the engine code that picks the trunk interaction (loot vs stash) found and steered: open-ended
 reverse engineering. B2 (our own screen over the stash, as menyoo-dx12 reaches it) is bounded.
+
+## Labs 14-19: the engine dive (2026-12-21, Ghidra project + REA, game 1.0.2.1)
+
+Tools: `D:\gta\tools\ghidra-scripts\Probe.java` (+ `probe.sh`: decompile / xrefs / callers / scalar / byte search against
+the saved headless project, ~13 s a run), dev plugin `tools/trunklab` (rgvi-trunklab.asi 0.1.0: hooks with caller
+counts), and read-only Python memory readers (vehicle pool list + entity/component dump, value scans of all game memory).
+Sunshine Field Tools labs added: Trunk objects, Move trunk objects here, Copy trunk objects here, Prop sets.
+
+- **Lab 14, the vehicle-management "current" check.** `PLAYER::_HAS_PLAYER_STORED_CURRENT_VEHICLE` compares a stored
+  id at player comp +0x1088 -> +0x130 (written by the stored-vehicle request, likely the police "seen vehicle", not
+  the stash). Fn 0x1428668D0 is "is this car the manager's current vehicle" (manager game+0xA4B9C50; record type
+  0x9060820D, record +0x19B == mgr +0x104, record +0x194 == mgr +0x105), record lookup fn 0x140E942D0. trunklab
+  hooked both: **neither runs at all** while walking up to the game car's Loadout trunk. Ruled out.
+- **Lab 15, the trunk objects (the user's find).** A game-registered car's trunk holds a crate (model
+  0x9661ABB0D1E935DC) and a small tarp (0xD894EBBE88FE6908), attached at about (0.22/-0.10, 1.40, 0.17) on a Comet
+  (1988), no inventory of their own; Sunshine cars have neither. Neither hash is in the exe (data or script placed).
+  **Moving the game car's crate and tarp onto a Sunshine car: the crate moves, Loadout stays on the game car.** The
+  crate is dressing. `VISE::_CREATE_OBJECT` refuses (0) for our script every time (no object task token), so
+  spawning copies doesn't work from Sunshine today.
+- **Lab 16, memory diff of two Comets** (game-registered vs Sunshine, same model, entity + all 51 ECS components):
+  apart from noise, only ours has vehicle components 0x18 (0x18 bytes: class game+0x65449C0, entity, -1.0) and 0x28
+  (prop-set component, 0x4B0 bytes). Ours has 8 prop-set slots, **all empty** (`PROPSET::_GET_VEHICLE_PROP_SET`):
+  nothing to delete; trunk unchanged. Component 0x28 is a container, not "loot".
+- **Lab 17, the item link.** `_SET_ITEM_FOR_ENTITY` (fn 0x143E96110) writes the cross-domain component global id 0x21
+  (vehicle local 0x24, stride 0x13A0) at +0x1030 (inventory) and +0x1038 (16-byte item). Game Comet: inventory
+  0xC0000002 (Jason), item {0x8000000000000000, 0xBF535DE44DCF9271}; ours: none. The lab 12 item
+  (0xD2F4FAE90858A93B) no longer exists: the item id changes with registrations.
+- **Lab 18, value scans** (whole game memory, ~3-7 min each) for each car's pointer, ECS handle and 16-byte script
+  handle: nothing on the game side refers to the game car but not to ours (the only game-only hits were thread
+  stacks and our own Luau heap). The item's records (inventory lists, item object at 0x26F514E40) don't hold the
+  car's pointer/handle within 0x300 bytes.
+- The stash UI app 0x2C790E9C code (fn 0x1411763C0 etc.) is input/page plumbing, not the choice.
+
+Still standing: lab 11's reading fits everything if the trunk asks "does the character's current vehicle item point
+at this car?" (item -> car), set by the registration's inventory transaction, but where the engine keeps that
+reference wasn't found by scanning. Next concrete step: a hardware read watch (the tracer has the write-watch code,
+0.10.x) on the game car's link component +0x1030..+0x1048 while walking up to its trunk, to catch the code that reads
+it at the Loadout prompt and see what it compares.
+
+## Labs 20-24: native Loadout on a Sunshine car WORKS (2026-12-20, trunklab 0.3.0-0.6.0)
+
+- **The trunk menu** (fn 0x140D21400) walks a fixed list of interaction ids; each passes a data-driven condition
+  (fn 0x140D229F0 -> tree in table mgr(game+0xAB7F650)+0x298, AND/OR/NOT over leaf tests). Ids: 0x3491773F open
+  trunk, 0xD84800EA loot storage (the "~BLIP_CASH_BAG~ (n/m)" prompt), **0xE7298C29 "(LB) Loadout"**,
+  0xE516B758 the trunk's own inventory (Sunshine cars), 0x28CD1AB0, 0x021BBFDF.
+- Forcing 0xE7298C29's condition true (trunklab loadout.force) gives the prompt and the clothing side works, but the
+  weapon swap never starts (no grab animation, no change).
+- **The item link** (`_SET_ITEM_FOR_ENTITY(inv, car, item)`): the native reads the 16-byte item as four u32 words
+  `{hi(q0), lo(q0), hi(q1), lo(q1)}` (fn 0x1410FF7B0), i.e. for item {0x8000000000000000, 0xBF535DE44DCF9271} the
+  buffer is `00000080 00000000 E45D53BF 7192CF4D`. Lab 11's bytes had the halves the other way, so the link was
+  refused (component +0x1030 stayed 0xFFFFFFFF). 0xC0000002 = Lucia's inventory, 0xC0000003 = Jason's. Linked
+  properly: the Sunshine trunk gets the loot storage (0xD84800EA) and the tarp, not Loadout or the crate.
+- **The Loadout condition** fails on one leaf: fn 0x142045760 (vtable game+0x64FA9D0) tests bit 0x20000 of word +0x14
+  of the car's CVehicleLockComponent (global component 0x3F, fn 0x144EB3780); its OR partner (fn 0x14503F490) is a
+  stub returning 0. Game Comet: words +0x10..+0x1C = 00040000 00830800 00002008 00000000; Sunshine: 00000000
+  00800000 00000000 00000000.
+- Setting only 0x20000 (memory write, lab): Loadout prompt appears on its own, swap still dead, no crate.
+- **Copying the game car's bits (+0x10 |= 0x40000, +0x14 |= 0x10800 | 0x20000, +0x18 |= 0x2008) onto the linked
+  Sunshine Comet: the crate spawns, Loadout shows, gun and clothing swaps work with the grab animation.** Native.
+- Not found yet: which of those bits does what, and what game code/native sets them (no direct `or [reg+0x14],
+  0x20000` in the exe; a read/write watch is flooded by readers).
+- **Narrowed (lab 25, same session, memory writes on the Sunshine Comet):** the item link is NOT needed (unlinked:
+  own trunk storage back, Loadout still works). Needed CVehicleLockComponent bits, nothing else:
+  `+0x14 |= 0x20000` (Loadout prompt; the condition leaf), `+0x18 |= 0x2000` (weapon swap + grab animation, works
+  even without the crate), `+0x18 |= 0x8` (the crate spawns). Not needed: +0x10 0x40000, +0x14 0x10000 / 0x800.
+  The car had 0x00800000 in +0x14 already. With all three: crate, prompt, animation, gun and clothing swaps.
+- **Shipped as rgvi-loadout 1.0.0 (plugin/rgvi_loadout.cpp, 2026-12-20).** The script sends the plugin its live
+  vehicles every 2 s (event rgvi.loadout, cars and bikes); the plugin sets the bits through the game's own entity
+  lookup (fn 0x1407BA630) and lock-component lookup (fn 0x144EB3780), both checked byte for byte at load. Tested in
+  game: a Sunshine Thrax (crate, gun and clothing swaps) and a Sunshine motorcycle (Loadout, gun swaps only).
+  Left: clothing swaps on bikes (the game's own registered bikes don't offer them either).

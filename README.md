@@ -22,6 +22,10 @@ stay parked for real: walk up and drive one away, or have it brought to you, fix
 Ocean Beach, marked on the pause map. Register a car at one of your lots and it gets a space
 of its own; it's there whenever you come back.
 
+**Your loadout in every trunk:** each Sunshine car's trunk has the game's own gear crate and Loadout, as a car
+registered the game's way does: swap guns and clothes there, with the lean-in-and-grab. Motorcycles get gun swaps
+at the back (no crate). Each car keeps its own trunk storage.
+
 ![Marinas](docs/images/header-marinas.jpg)
 
 **Marinas for your boats:** two cheap slips at the far end of Peacock Bay's Pier 2, and the Admiral's Berth at
@@ -63,7 +67,7 @@ Also: repairs, preset looks, and the parts the game's shop lists leave out (a Mu
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.11.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.12.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -84,8 +88,9 @@ Version 0.11.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.m
    as phone-kit says.
 2. Download `real-garages-vi-<version>.zip` from the releases.
 3. Copy what's in its `scripts` folder into the game's VISE `scripts` folder (the one with `phone_kit` in it),
-   keeping the folders, and replace any files it asks about. Copy `plugins\rgvi-jammer.asi` into VISE's `plugins`
-   folder: it is Rafi's tracker jammer, and the rest of the mod works without it.
+   keeping the folders, and replace any files it asks about. Copy the two files in its `plugins` folder into VISE's
+   `plugins` folder: `rgvi-loadout.asi` puts the game's Loadout in your Sunshine cars' trunks, and `rgvi-jammer.asi`
+   is Rafi's tracker jammer. The rest of the mod works without them.
 4. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
 
 From a copy of this repo instead: `powershell -File tools/install.ps1 -Scripts <game>\scripts`.
@@ -97,7 +102,7 @@ Delete these from the `scripts` folder:
 - `real_garages.luau` and `real_garages_garage.luau`
 - `lib\real_garages_*.luau`
 - `phone_kit\apps\sunshine\`
-- `rgvi-jammer.asi` from the `plugins` folder
+- `rgvi-jammer.asi` and `rgvi-loadout.asi` from the `plugins` folder
 - `.data\real_garages.json` (your cars' paint and parts) and `.data\real_garages_garage.json` (Rafi's book),
   only if you won't reinstall
 
@@ -166,6 +171,11 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.12.0:** the game's own trunk Loadout in Sunshine cars. Every Sunshine car's trunk gets the gear crate and
+  "Loadout": swap guns and clothes there, with the lean-in-and-grab animation, as at a car registered the game's
+  way. Motorcycles get gun swaps at the back, no crate. Each car keeps its own trunk storage, and nothing goes into
+  your save: it's a small plugin, `rgvi-loadout.asi`, that sets on Sunshine cars the same marks the game sets on
+  its own registered car (the game has no script call for them). Boats and aircraft have no trunk.
 - **0.11.0:** stolen cars and trackers. Marv won't register a car that still has a tracker; the Sunshine app shows
   it in bold, with the tracker's icon (red for an advanced tracker, yellow for a standard one). Rafi takes it out
   for $1,500 (Remove Tracker, at the top of his menu when the car has one). Near Rafi's Garage, a tracker is jammed

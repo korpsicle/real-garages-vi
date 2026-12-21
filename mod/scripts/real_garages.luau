@@ -87,6 +87,10 @@ local LAB_DECORS: { { hash: number, kind: string } } = {
 }
 local lab_decors: { [number]: any }? = nil
 local lab_stash_prompt: number? = nil -- lab: id of the game's stash interaction registered on one of our cars
+-- lab (2026-12-21): the objects attached in a game car's trunk ({ model, off = {x,y,z}, yaw }), and copies of them
+-- waiting to be found and attached to one of our cars
+local lab_trunk_kit: { any } = {}
+local lab_trunk_wait: any = nil -- { car, items = { { model, off, yaw, at = {x,y,z}, h? } }, t }
 local function s32(x: number): number return if x >= 0x80000000 then x - 0x100000000 else x end
 local function hex32(ok: boolean, x: any): string
 	if not ok then return "err" end
@@ -2022,6 +2026,122 @@ local function handle(c: any): (boolean, any)
 		vise.log(string.format("[real-garages] lab cargo: _CLEAR_CARGO_FROM_VEHICLE(%s, true) -> %s %s; trunk inventory %s -> %s",
 			title(G.model(car)), tostring(ok), tostring(err), before, after))
 		say(string.format("cargo cleared on the %s: trunk %s -> %s (lab)", title(G.model(car)), before, after))
+	elseif fn == "ssr.dev_trunk_objects" then
+		-- Lab (read only, 2026-12-21): the user saw a crate and a small tarp in a game-registered car's trunk: the crate
+		-- gives "(LB) Loadout", the tarp covers the stored loot; Sunshine cars have neither. List the objects within
+		-- 5 m of the car you're in (or your last car): attached to it or not, model, linked interaction, the object's
+		-- own inventory id and who owns that id.
+		local car = G.current_vehicle() or G.last_vehicle()
+		if not car then return false, "Get in the car first (or stand by your last car)." end
+		local cx, cy, cz = G.N("ENTITY::GET_ENTITY_COORDS", "h,b->v3", car, true)
+		local okc, set = pcall(G.N, "ITEMSETS::CREATE_ITEMSET", "b->u64", true)
+		if not okc or type(set) ~= "string" then return false, "Couldn't make an item set." end
+		pcall(G.N, "ITEMSETS::_CLEAR_ITEMSET", "u64->", set)
+		pcall(G.N, "ENTITY::_GET_ENTITIES_NEAR_POINT", "v3,f32,u64,i32->i32", cx, cy, cz, 5.0, set, 3)
+		local oks, n = pcall(G.N, "ITEMSETS::GET_ITEMSET_SIZE", "u64->i32", set)
+		n = if oks and type(n) == "number" then math.min(n, 96) else 0
+		local attached, others = {}, {}
+		local kit = {}
+		for i = 0, n - 1 do
+			local oki, item = pcall(G.N, "ITEMSETS::GET_INDEXED_ITEM_IN_ITEMSET", "i32,u64->u64", i, set)
+			local oke, h = false, nil
+			if oki and type(item) == "string" and not string.match(item, "^0[xX]0*$") then
+				oke, h = pcall(G.N, "MISC::_GET_ENTITY_FROM_ITEM", "u64->h", item)
+			end
+			if oke and G.exists(h) then
+				local okm, model = pcall(G.N, "ENTITY::GET_ENTITY_MODEL", "h->u64", h)
+				local ox, oy, oz = G.N("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
+				local oka, to = pcall(G.N, "ENTITY::GET_ENTITY_ATTACHED_TO", "h->h", h)
+				local on_car = oka and to == car
+				local okl, link = pcall(G.N, "ENTITY::_GET_LINKED_INTERACTION_HASH_OF_ENTITY", "h->u32", h)
+				local okv, inv = pcall(G.N, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_OBJECT", "h->i32", h)
+				local owner = "?"
+				if okv and type(inv) == "number" and inv ~= -1 and inv ~= 0xFFFFFFFF then
+					local ok2, ent = pcall(G.N, "INVENTORY::_WORLD_GET_ENTITY_FROM_INVENTORY_ID", "i32->h", inv)
+					owner = if not ok2 then "err" elseif ent == h then "itself" elseif ent == car then "the car" elseif G.exists(ent) then "other" else "none"
+				end
+				local line = string.format("%s model %s at %.2f m (dz %.2f)%s, link %s, inventory %s (%s)",
+					tostring(h), if okm then tostring(model) else "err",
+					G.dist(cx, cy, cz, ox, oy, oz), oz - cz,
+					if on_car then ", ATTACHED to the car" elseif oka and G.exists(to) then ", attached to " .. tostring(to) else "",
+					hex32(okl, link), hex32(okv, inv), owner)
+				table.insert(if on_car then attached else others, line)
+				if on_car and okm then
+					local fx, fy, fz = G.N("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", "h,v3->v3", car, ox, oy, oz)
+					table.insert(kit, { model = model, off = { fx, fy, fz }, yaw = G.heading(h) - G.heading(car), h = h, from = car })
+				end
+			end
+		end
+		pcall(G.N, "ITEMSETS::DESTROY_ITEMSET", "u64->", set)
+		local okt, tinv = pcall(G.N, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_VEHICLE", "h->i32", car)
+		vise.log(string.format("[real-garages] lab trunk objects: %s %s, trunk inventory %s; %d objects within 5 m, %d attached to it",
+			title(G.model(car)), tostring(car), hex32(okt, tinv), n, #attached))
+		local shown = 0
+		for _, l in attached do if shown < 12 then vise.log("[real-garages]   " .. l); shown += 1 end end
+		for _, l in others do if shown < 14 then vise.log("[real-garages]   (loose) " .. l); shown += 1 end end
+		if #kit > 0 then
+			lab_trunk_kit = kit
+			for _, k in kit do
+				vise.log(string.format("[real-garages]   kept for Copy trunk objects: %s offset %.3f %.3f %.3f yaw %.1f", tostring(k.model), k.off[1], k.off[2], k.off[3], k.yaw))
+			end
+		end
+		say(string.format("%s: %d attached object(s), %d nearby (lab, in vise.log)", title(G.model(car)), #attached, #others))
+	elseif fn == "ssr.dev_propsets" then
+		-- Lab (changes the car, not the save), 2026-12-21: a memory diff of two Comets (game-registered vs ours) found
+		-- the game's car has no vehicle prop-set component (ECS vehicle component 0x28, read by the PROPSET natives),
+		-- ours has one. List the car's prop sets (slots 0-7), delete them, and log the trunk inventory before/after.
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		local before = hex32(pcall(G.N, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_VEHICLE", "h->i32", car))
+		local okn, num = pcall(G.N, "PROPSET::_GET_NUM_VEHICLE_PROP_SETS", "h->i32", car)
+		local found, deleted = {}, 0
+		if okn and type(num) == "number" and num > 0 then
+			for i = 0, math.min(num, 8) - 1 do
+				local okp, ps = pcall(G.N, "PROPSET::_GET_VEHICLE_PROP_SET", "h,i32->h", car, i)
+				if okp and type(ps) == "string" and string.match(ps, "[^%z]") then
+					table.insert(found, tostring(i))
+					local okd, err = pcall(G.N, "PROPSET::_DELETE_PROP_SET", "h,b->", ps, true)
+					if okd then deleted += 1 else table.insert(found, "(delete failed: " .. tostring(err) .. ")") end
+				end
+			end
+		end
+		local after = hex32(pcall(G.N, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_VEHICLE", "h->i32", car))
+		vise.log(string.format("[real-garages] lab prop sets on %s: count %s, sets in slots [%s], deleted %d; trunk inventory %s -> %s",
+			title(G.model(car)), tostring(num), table.concat(found, " "), deleted, before, after))
+		say(string.format("%s: %s prop-set slots, %d set(s) deleted (lab): try the trunk", title(G.model(car)), tostring(num), deleted))
+	elseif fn == "ssr.dev_trunk_move" then
+		-- Lab (changes both cars, not the save): attach the game car's own trunk objects (kept by "Trunk objects") to
+		-- the car you're in, at the same offsets. Does "(LB) Loadout" go with the crate?
+		if #lab_trunk_kit == 0 then return false, "Read a game car's trunk objects first." end
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		local moved = 0
+		for _, k in lab_trunk_kit do
+			if G.exists(k.h) then
+				local oka, err = pcall(G.N, "ENTITY::ATTACH_ENTITY_TO_ENTITY", "h,h,i32,v3,v3,b,b,b,b,i32->", k.h, car, -1,
+					k.off[1], k.off[2], k.off[3], 0, 0, k.yaw, false, false, false, false, 2)
+				local okc, on = pcall(G.N, "ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "h,h->b", k.h, car)
+				vise.log(string.format("[real-garages] lab trunk move: %s attach %s %s, now on this car %s", tostring(k.model), tostring(oka), tostring(err), tostring(okc and on)))
+				if okc and on then moved += 1 end
+			end
+		end
+		say(string.format("moved %d trunk object(s) onto the %s (lab): try both trunks", moved, title(G.model(car))))
+	elseif fn == "ssr.dev_trunk_copy" then
+		-- Lab (changes the car, not the save): spawn the objects kept by "Trunk objects" and attach them to the car
+		-- you're in, at the same offsets. Found and attached a moment later (VISE::_CREATE_OBJECT gives no handle).
+		if #lab_trunk_kit == 0 then return false, "Read a game car's trunk objects first." end
+		local v = G.current_vehicle()
+		if not v then return false, "Get in the car first." end
+		local car = v :: string
+		local items = {}
+		for _, k in lab_trunk_kit do
+			local wx, wy, wz = G.N("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", car, k.off[1], k.off[2], k.off[3])
+			table.insert(items, { model = k.model, off = k.off, yaw = k.yaw, at = { wx, wy, wz }, asked = false, next_ask = 0, tries = 0 })
+		end
+		lab_trunk_wait = { car = car, items = items, t = 0 }
+		say("trunk objects asked for (lab): wait a moment, then try the trunk")
 	elseif fn == "ssr.dev_item_link" then
 		-- Lab (changes the car, not the save): registering a car at a mod shop links it to a vehicle item in the
 		-- player's inventory (INVENTORY::_SET_ITEM_FOR_ENTITY(0xC0000003, car, item)) and its trunk opens the stash.
@@ -2356,8 +2476,100 @@ pcall(vise.exports.provide, "real_garages.garage_hold", function(h: string?, ski
 	return true
 end)
 
+local function tick_trunk_copy(dt: number)
+	local w = lab_trunk_wait
+	if not w then return end
+	w.t += dt
+	local left = 0
+	for _, it in w.items do
+		if not it.h and not it.asked and w.t >= it.next_ask then
+			-- VISE refuses (0) while it has no object task token for this script: ask again a second later
+			local ok, q = pcall(G.N, "VISE::_CREATE_OBJECT", "u64,v3,b->i32", it.model, it.at[1], it.at[2], it.at[3], false)
+			it.tries += 1
+			it.asked = ok and q == 1
+			it.next_ask = w.t + 1
+			if it.asked or it.tries == 1 then
+				vise.log(string.format("[real-garages] lab trunk copy: ask %d for %s -> %s %s", it.tries, tostring(it.model), tostring(ok), tostring(q)))
+			end
+		end
+		if not it.h and it.asked then
+			local ok, h = pcall(G.N, "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h", it.at[1], it.at[2], it.at[3], 0.3, it.model, 0, false)
+			if ok and G.exists(h) then
+				it.h = h
+				local oka, err = pcall(G.N, "ENTITY::ATTACH_ENTITY_TO_ENTITY", "h,h,i32,v3,v3,b,b,b,b,i32->", h, w.car, -1,
+					it.off[1], it.off[2], it.off[3], 0, 0, it.yaw, false, false, false, false, 2)
+				local okc, on = pcall(G.N, "ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "h,h->b", h, w.car)
+				vise.log(string.format("[real-garages] lab trunk copy: found %s, attach %s %s, attached %s", tostring(it.model), tostring(oka), tostring(err), tostring(okc and on)))
+			end
+		end
+		if not it.h then left += 1 end
+	end
+	if left == 0 then
+		say("trunk objects in place (lab): try the trunk")
+		lab_trunk_wait = nil
+	elseif w.t > 15 then
+		local asks = {}
+		for _, it in w.items do table.insert(asks, tostring(it.tries) .. (if it.asked then " asked" else " refused")) end
+		say(string.format("trunk copy: %d object(s) never came (lab; %s)", left, table.concat(asks, ", ")))
+		lab_trunk_wait = nil
+	end
+end
+
+-- The game's trunk Loadout on our cars: rgvi-loadout.asi sets the bits the game sets on a car you registered its way
+-- (docs/research/trunk-stash.md, labs 20-25). Every 2 s it's sent the handles of the cars that are ours right now
+-- (parked copies and cars out), split into cars and bikes (bikes: no gear crate). Boats and aircraft have no trunk;
+-- a car the game registered has its own.
+local LOADOUT_EVERY_S = 2.0
+local loadout_t = 0
+local loadout_ready = false
+local bikes: { [string]: boolean } = {}
+local function is_bike(model: string): boolean
+	if bikes[model] == nil then
+		local function is(name: string): boolean
+			local ok, r = pcall(G.N, name, "u64->b", model)
+			return ok and r == true
+		end
+		bikes[model] = is("VEHICLE::IS_THIS_MODEL_A_BIKE") or is("VEHICLE::IS_THIS_MODEL_A_BICYCLE")
+			or is("VEHICLE::IS_THIS_MODEL_A_QUADBIKE")
+	end
+	return bikes[model] :: boolean
+end
+local function hex(h: string): string
+	return (string.gsub(h, ".", function(ch) return string.format("%02x", string.byte(ch)) end))
+end
+vise.events.on("rgvi.loadout.ready", function(p: any)
+	if not loadout_ready then
+		vise.log("[real-garages] loadout: rgvi-loadout " .. tostring(type(p) == "table" and p.version or "?") .. " is in"
+			.. (if type(p) == "table" and p.on == false then ", but off (another game version?)" else ""))
+	end
+	loadout_ready = true
+end)
+pcall(vise.events.emit, "rgvi.loadout.hello", nil)
+
+local function tick_loadout(dt: number)
+	loadout_t += dt
+	if loadout_t < LOADOUT_EVERY_S then return end
+	loadout_t = 0
+	if not loadout_ready then pcall(vise.events.emit, "rgvi.loadout.hello", nil); return end
+	local cars, bikes_out, seen = {}, {}, {}
+	for _, r in R do
+		for _, v in { r.copy, r.car } do
+			if v and not seen[v] and G.exists(v) and not G.game_registered(v) then
+				seen[v] = true
+				local model = G.model(v)
+				local kind = kind_of(model)
+				if kind ~= "water" and not Core.is_air(kind) then
+					table.insert(if is_bike(model) then bikes_out else cars, hex(v))
+				end
+			end
+		end
+	end
+	if #cars + #bikes_out > 0 then vise.events.emit("rgvi.loadout", { cars = cars, bikes = bikes_out }) end
+end
+
 vise.on_tick(function(dt: number)
 	if not vise.native.available() then return end
+	pcall(tick_trunk_copy, dt)
 	pcall(GameUI.update)
 	pcall(preset_report, dt)
 	pcall(tick_stick, dt)
@@ -2386,6 +2598,8 @@ vise.on_tick(function(dt: number)
 	world_dt = 0
 	local ok, err = pcall(tick_world, wdt)
 	if not ok then say("tick failed: " .. tostring(err)) end
+	local lok, lerr = pcall(tick_loadout, wdt)
+	if not lok then say("loadout failed: " .. tostring(lerr)) end
 	local mok, merr = pcall(tick_messages)
 	if not mok then say("messages failed: " .. tostring(merr)) end
 end)
