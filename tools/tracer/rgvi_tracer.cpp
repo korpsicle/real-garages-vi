@@ -18,11 +18,15 @@
 
 #include <windows.h>
 #include <intrin.h>
+#include <tlhelp32.h>
+#include <cstring>
 
 #include <atomic>
 #include <mutex>
 #include <cstdio>
+#include <algorithm>
 #include <map>
+#include <vector>
 #include <string>
 #include <vector>
 
@@ -402,6 +406,20 @@ NativeWatch g_natives[] = {
     {"ENTITY::_GET_ENTITY_ITEM_HAS_FLAGS", 0x03C0A1E0, 3},
     // only the Patriot's door asked this (unlock 0x35FBEA7B: valid, not unlocked); see kForceUnlock
     {"UNLOCK::UNLOCK_IS_UNLOCKED", 0x044CB870, 2},
+    // 0.8.0: the tracker jammer (docs/research/tracker-jammer.md). Randy's compound script made a script area and
+    // applied a preset to it as the player drove up; a tracker's call-in read the current script area of type 4.
+    {"MISC::_CREATE_SCRIPT_AREA", 0x03C18BB0, 3},
+    {"MISC::_APPLY_PRESET_TO_SCRIPT_AREA", 0x03C18850, 2},
+    {"PLAYER::_GET_CURRENT_PLAYER_SCRIPT_AREA_OF_TYPE", 0x044FF020, 2},
+    {"MISC::_GET_SCRIPT_AREA_INFO", 0x02F1F550, 2},
+    {"MISC::_SET_SCRIPT_AREA_EVENT_TRIGGER", 0x03C1A810, 2},
+    {"MISC::_REGISTER_SCRIPT_AREA_EVENT_TRIGGER_FOR_ENTITY", 0x03C1A2C0, 8},
+    {"VOLUME::_SET_VOLUME_RESTRICTION_FLAG", 0x0446A4C0, 4},
+    {"VOLUME::REQUEST_VOLUME_LOCK_WITH_ARGS", 0x04A8D6F0, 1},
+    {"POPULATION::ADD_AMBIENT_SPAWN_RESTRICTION", 0x044FBC70, 7},
+    {"DECORATOR::DECOR_SET_INT", 0x03CDA220, 4},
+    {"LAW::_GET_CRIME_SEVERITY", 0x03E931A0, 7},
+    {"LAW::SUPPRESS_CRIME_THIS_FRAME", 0x03E926E0, 5},
 };
 constexpr int kUnlockWatch = 10;               // index of UNLOCK_IS_UNLOCKED above
 constexpr uint32_t kForceUnlock = 0x35FBEA7Bu; // answered "unlocked" while traces\force-unlock.on exists (memory only)
@@ -425,7 +443,7 @@ bool readable(uint64_t a)
 void native_log(int idx, uint64_t* ctx, bool after)
 {
     std::lock_guard<std::mutex> lock(g_create_mu);
-    if (!g_native_file || g_native_hits >= 4000) return;
+    if (!g_native_file || g_native_hits >= 20000) return;
     const NativeWatch& w = g_natives[idx];
     uint64_t args = 0;
     peek(reinterpret_cast<uintptr_t>(ctx), args);
@@ -498,7 +516,10 @@ template <int I> void native_detour(uint64_t* ctx)
 using NativeDetour = void (*)(uint64_t*);
 const NativeDetour g_native_detours[] = {&native_detour<0>, &native_detour<1>, &native_detour<2>, &native_detour<3>,
                                          &native_detour<4>, &native_detour<5>, &native_detour<6>, &native_detour<7>,
-                                         &native_detour<8>, &native_detour<9>, &native_detour<10>};
+                                         &native_detour<8>, &native_detour<9>, &native_detour<10>, &native_detour<11>,
+                                         &native_detour<12>, &native_detour<13>, &native_detour<14>, &native_detour<15>,
+                                         &native_detour<16>, &native_detour<17>, &native_detour<18>, &native_detour<19>,
+                                         &native_detour<20>, &native_detour<21>, &native_detour<22>};
 static_assert(sizeof g_native_detours / sizeof g_native_detours[0] == sizeof g_natives / sizeof g_natives[0]);
 
 void write_abs_jmp(uint8_t* at, uint64_t to)
@@ -580,6 +601,353 @@ void install_native_watch()
     if (!off.empty()) say((std::string("rgvi-tracer: native watch skipped (unexpected code):") + off).c_str());
 }
 
+// ---- 0.9.0 snapshot: traces\snap.<label> dumps every live script thread (struct, program, pointed-to memory) ----
+void dump_region(FILE* f, uintptr_t addr, size_t len)
+{
+    std::vector<uint8_t> page(0x1000);
+    for (size_t off = 0; off < len; off += 0x1000) {
+        const size_t n = (len - off < 0x1000) ? len - off : 0x1000;
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(addr + off), page.data(), n, &got) || got != n)
+            std::fill(page.begin(), page.begin() + n, 0xEE);
+        std::fwrite(page.data(), 1, n, f);
+    }
+}
+
+void snapshot(const std::string& label)
+{
+    if (!g_image) { say("rgvi-tracer: snapshot skipped, image not matched yet"); return; }
+    const std::string dir = traces_dir() + "\\snap-" + label;
+    CreateDirectoryA(dir.c_str(), nullptr);
+    FILE* idx = std::fopen((dir + "\\index.tsv").c_str(), "w");
+    if (!idx) return;
+    std::fprintf(idx, "image\t0x%llX\n", static_cast<unsigned long long>(g_image));
+    uintptr_t arr = 0;
+    uint16_t count = 0;
+    peek(g_image + kThreadArrayRva, arr);
+    peek(g_image + kThreadArrayRva + 8, count);
+    int n = 0;
+    for (uint16_t i = 0; i < count && i < 1024; ++i) {
+        uintptr_t th = 0;
+        if (!peek(arr + i * 8u, th) || !th) continue;
+        uint8_t state = 0;
+        uint32_t hash = 0, id = 0;
+        uintptr_t prog = 0;
+        if (!peek(th + 0x344, state) || !peek(th + 0x2B8, hash) || !peek(th + 0x348, id)) continue;
+        if (id == 0 || (state >= 4 && state <= 7)) continue;
+        peek(th + 0x270, prog);
+        char name[MAX_PATH];
+        std::snprintf(name, sizeof name, "%s\\t%u-%08X", dir.c_str(), id, hash);
+        CreateDirectoryA(name, nullptr);
+        std::string base = name;
+        if (FILE* f = std::fopen((base + "\\thread.bin").c_str(), "wb")) { dump_region(f, th, 0x800); std::fclose(f); }
+        uint64_t code_len = 0;
+        if (prog && peek(prog + 0xF8, code_len)) {
+            if (code_len > 0x800000) code_len = 0x800000;
+            if (FILE* f = std::fopen((base + "\\program.bin").c_str(), "wb")) { dump_region(f, prog, 0x180 + code_len); std::fclose(f); }
+        }
+        // every heap pointer in the thread struct: 0x4000 bytes from it (stacks, statics, data sources)
+        FILE* pl = std::fopen((base + "\\ptrs.tsv").c_str(), "w");
+        for (uint32_t off = 0; off < 0x800; off += 8) {
+            uint64_t v = 0;
+            if (!peek(th + off, v) || !readable(v) || (v >= g_image && v < g_image + 0x10000000)) continue;
+            char pn[MAX_PATH];
+            std::snprintf(pn, sizeof pn, "%s\\p%03X.bin", base.c_str(), off);
+            if (FILE* f = std::fopen(pn, "wb")) { dump_region(f, static_cast<uintptr_t>(v), 0x4000); std::fclose(f); }
+            if (pl) std::fprintf(pl, "%03X\t0x%llX\n", off, static_cast<unsigned long long>(v));
+        }
+        if (pl) std::fclose(pl);
+        std::fprintf(idx, "%u\t%08X\t%u\t0x%llX\t0x%llX\t%llu\n", id, hash, state, static_cast<unsigned long long>(th),
+                     static_cast<unsigned long long>(prog), static_cast<unsigned long long>(code_len));
+        ++n;
+    }
+    std::fclose(idx);
+    char line[200];
+    std::snprintf(line, sizeof line, "rgvi-tracer: snapshot '%s' written: %d threads (traces\\snap-%s)", label.c_str(), n, label.c_str());
+    say(line);
+}
+
+// ---- 0.10.0 tracker jam research (docs/research/tracker-jammer.md) ----
+// The tracker HUD (fn 0x14038a330) reads the car's theft component (ECS GlobalECS_G1E, getter 0x04FC0920 by the
+// entity's ECS id at +0x9C) and shows the "blocked" icon when byte +0x168 has bit 0x40. The car comes from the global
+// at 0x0AB760C8 (fn 0x141b32940 reads the player's vehicle there). This logs the component's tracker fields when they
+// change (traces\jam.log), can force the bit (file traces\jam.force), and can put a hardware write watch on +0x168
+// (file traces\jam.watch) that logs the writing code.
+constexpr uintptr_t kPlayerVehicleRva = 0x0AB760C8;
+constexpr uintptr_t kTheftCompGetterRva = 0x04FC0920;
+FILE* g_jam_file = nullptr;
+uintptr_t g_jam_veh = 0, g_jam_comp = 0;
+uint8_t g_jam_last[0x60]{};
+bool g_jam_have = false;
+
+uintptr_t theft_component(uintptr_t veh)
+{
+    uint32_t ecs = 0;
+    if (!veh || !peek(veh + 0x9C, ecs) || !ecs) return 0;
+    using Get = uintptr_t(*)(uint32_t);
+    return reinterpret_cast<Get>(g_image + kTheftCompGetterRva)(ecs);
+}
+
+void jam_say(const char* line)
+{
+    if (!g_jam_file) g_jam_file = std::fopen((traces_dir() + "\\jam.log").c_str(), "a");
+    if (!g_jam_file) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    std::fprintf(g_jam_file, "%02d:%02d:%02d.%03d %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, line);
+    std::fflush(g_jam_file);
+}
+
+// hardware write watch
+struct HwHit { uint64_t rip; uint64_t frames[6]; uint8_t value; };
+constexpr int kHwRing = 64;
+HwHit g_hw_ring[kHwRing];
+std::atomic<uint32_t> g_hw_head{0}, g_hw_tail{0};
+std::atomic<uintptr_t> g_hw_addr{0};
+PVOID g_hw_veh = nullptr;
+
+LONG CALLBACK hw_handler(EXCEPTION_POINTERS* ep)
+{
+    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
+    CONTEXT* c = ep->ContextRecord;
+    if (!(c->Dr6 & 1)) return EXCEPTION_CONTINUE_SEARCH;
+    c->Dr6 = 0;
+    const uint32_t h = g_hw_head.load();
+    if (h - g_hw_tail.load() < kHwRing) {
+        HwHit& hit = g_hw_ring[h % kHwRing];
+        hit.rip = c->Rip;
+        hit.value = 0;
+        if (const uintptr_t a = g_hw_addr.load()) hit.value = *reinterpret_cast<volatile uint8_t*>(a);
+        CONTEXT u = *c;
+        for (int i = 0; i < 6; ++i) {
+            hit.frames[i] = 0;
+            DWORD64 base = 0;
+            PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(u.Rip, &base, nullptr);
+            if (!fn) break;
+            PVOID hd = nullptr;
+            DWORD64 est = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, u.Rip, fn, &u, &hd, &est, nullptr);
+            if (!u.Rip) break;
+            hit.frames[i] = u.Rip;
+        }
+        g_hw_head.store(h + 1);
+    }
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+DWORD WINAPI hw_apply(LPVOID param)
+{
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(param);
+    const DWORD me = GetCurrentThreadId(), pid = GetCurrentProcessId();
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    THREADENTRY32 te{};
+    te.dwSize = sizeof te;
+    int n = 0;
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != pid || te.th32ThreadID == me) continue;
+        HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, te.th32ThreadID);
+        if (!th) continue;
+        if (SuspendThread(th) != static_cast<DWORD>(-1)) {
+            CONTEXT c{};
+            c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+            if (GetThreadContext(th, &c)) {
+                if (addr) {
+                    c.Dr0 = addr;
+                    c.Dr7 = (c.Dr7 & ~0xF0003ull) | 1ull | (1ull << 16); // L0, write, 1 byte
+                } else {
+                    c.Dr0 = 0;
+                    c.Dr7 &= ~0xF0003ull;
+                }
+                if (SetThreadContext(th, &c)) ++n;
+            }
+            ResumeThread(th);
+        }
+        CloseHandle(th);
+    }
+    CloseHandle(snap);
+    char line[128];
+    std::snprintf(line, sizeof line, "hw watch %s 0x%llX on %d threads", addr ? "set" : "cleared",
+                  static_cast<unsigned long long>(addr), n);
+    jam_say(line);
+    return 0;
+}
+
+void hw_watch(uintptr_t addr)
+{
+    if (!g_hw_veh) g_hw_veh = AddVectoredExceptionHandler(1, hw_handler);
+    g_hw_addr = addr;
+    if (HANDLE t = CreateThread(nullptr, 0, hw_apply, reinterpret_cast<LPVOID>(addr), 0, nullptr)) CloseHandle(t);
+}
+
+// ---- 0.10.2 script-area settings dump (file traces\areas.dump) ----
+// Script area = object found by name (fn 0x14019bad0); settings array at +0x28 (count +0x24), type bitset at +0x54.
+// A setting's vtable +0x20 returns its type id; the tracker jam asks for type 0x4D (fn 0x14301d550 -> 0x145289370).
+// Presets (_APPLY_PRESET_TO_SCRIPT_AREA -> fn 0x142b08de0): open hash table, base qword at 0x0AB5D200 (sic below),
+// capacity dword at 0x0AB5D1F8, entries 0x18 bytes {u32 hash, _, setting** list +8, u16 count +0x10}.
+int setting_type_raw(uintptr_t st)
+{
+    __try {
+        uintptr_t vt = *reinterpret_cast<uintptr_t*>(st);
+        using F = int(*)(uintptr_t);
+        return reinterpret_cast<F>(*reinterpret_cast<uintptr_t*>(vt + 0x20))(st);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -2; }
+}
+
+uintptr_t area_by_name_raw(uint32_t name)
+{
+    __try {
+        using F = uintptr_t(*)(uint32_t);
+        return reinterpret_cast<F>(g_image + 0x0019BAD0)(name);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+void dump_settings(FILE* f, uintptr_t list, uint32_t count)
+{
+    for (uint32_t i = 0; i < count && i < 128; ++i) {
+        uintptr_t st = 0, vt = 0;
+        if (!peek(list + i * 8u, st) || !st || !peek(st, vt)) continue;
+        std::fprintf(f, "    setting %u obj 0x%llX vt img+0x%llX type %d\n", i, static_cast<unsigned long long>(st),
+                     static_cast<unsigned long long>(vt - g_image), setting_type_raw(st));
+    }
+}
+
+void dump_areas()
+{
+    FILE* f = std::fopen((traces_dir() + "\\areas.txt").c_str(), "w");
+    if (!f) return;
+    for (uint32_t name : {0x3EF9C21Du, 0x3F0A45ACu, 0x823D6945u, 0x53D45990u}) {
+        const uintptr_t a = area_by_name_raw(name);
+        std::fprintf(f, "area %08X obj 0x%llX\n", name, static_cast<unsigned long long>(a));
+        if (!a) continue;
+        uint32_t m[4]{}, cnt = 0;
+        uintptr_t list = 0;
+        for (int i = 0; i < 4; ++i) peek(a + 0x54 + i * 4, m[i]);
+        peek(a + 0x24, cnt);
+        peek(a + 0x28, list);
+        std::fprintf(f, "  mask %08X %08X %08X %08X  (type 77 %s)  settings %u\n", m[0], m[1], m[2], m[3],
+                     (m[2] >> 13) & 1 ? "YES" : "no", cnt);
+        dump_settings(f, list, cnt);
+        std::string hex;
+        char h[4];
+        for (int i = 0; i < 0xE0; ++i) {
+            uint8_t b = 0;
+            peek(a + i, b);
+            if (i % 32 == 0) hex += "\n   ";
+            std::snprintf(h, sizeof h, " %02X", b);
+            hex += h;
+        }
+        std::fprintf(f, "  raw:%s\n", hex.c_str());
+    }
+    uint32_t cap = 0;
+    uintptr_t base = 0;
+    peek(g_image + 0x0AB5D1F8, cap);
+    peek(g_image + 0x0AB5D200, base);
+    std::fprintf(f, "presets cap %u base 0x%llX\n", cap, static_cast<unsigned long long>(base));
+    int listed = 0;
+    for (uint32_t i = 0; i < cap && i < 65536 && base; ++i) {
+        uint32_t hash = 0;
+        uintptr_t list = 0;
+        uint16_t cnt = 0;
+        if (!peek(base + i * 0x18u, hash) || !hash) continue;
+        peek(base + i * 0x18u + 8, list);
+        peek(base + i * 0x18u + 0x10, cnt);
+        std::string types;
+        bool has77 = false;
+        for (uint16_t k = 0; k < cnt && k < 64; ++k) {
+            uintptr_t st = 0;
+            if (!peek(list + k * 8u, st) || !st) continue;
+            const int t = setting_type_raw(st);
+            if (t == 77) has77 = true;
+            types += " " + std::to_string(t);
+        }
+        std::fprintf(f, "preset %08X n=%u%s:%s\n", hash, cnt, has77 ? " [77]" : "", types.c_str());
+        ++listed;
+    }
+    std::fprintf(f, "presets listed %d\n", listed);
+    std::fclose(f);
+    jam_say("areas dumped (traces\\areas.txt)");
+}
+
+void jam_tick()
+{
+    static uint32_t n = 0;
+    ++n;
+    // drain hardware watch hits
+    while (g_hw_tail.load() != g_hw_head.load()) {
+        const HwHit& h = g_hw_ring[g_hw_tail.load() % kHwRing];
+        char line[400];
+        int k = std::snprintf(line, sizeof line, "write +0x168 = %02X at img+0x%llX <-", h.value,
+                              static_cast<unsigned long long>(h.rip - g_image));
+        for (int i = 0; i < 6 && h.frames[i]; ++i)
+            k += std::snprintf(line + k, sizeof line - k, " img+0x%llX", static_cast<unsigned long long>(h.frames[i] - g_image));
+        jam_say(line);
+        g_hw_tail.fetch_add(1);
+    }
+    if (n % 15) return;
+    static const std::string dir = traces_dir();
+    if (DeleteFileA((dir + "\\areas.dump").c_str())) dump_areas();
+    uintptr_t veh = 0;
+    peek(g_image + kPlayerVehicleRva, veh);
+    const uintptr_t comp = theft_component(veh);
+    if (veh != g_jam_veh || comp != g_jam_comp) {
+        char line[160];
+        std::snprintf(line, sizeof line, "vehicle 0x%llX theft component 0x%llX", static_cast<unsigned long long>(veh),
+                      static_cast<unsigned long long>(comp));
+        jam_say(line);
+        g_jam_veh = veh;
+        g_jam_comp = comp;
+        g_jam_have = false;
+        if (g_hw_addr.load()) hw_watch(comp ? comp + 0x168 : 0);
+    }
+    if (!comp) return;
+    const bool watch = GetFileAttributesA((dir + "\\jam.watch").c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (watch != (g_hw_addr.load() != 0)) hw_watch(watch ? comp + 0x168 : 0);
+    if (GetFileAttributesA((dir + "\\jam.force").c_str()) != INVALID_FILE_ATTRIBUTES) {
+        uint8_t b = 0;
+        if (peek(comp + 0x168, b) && !(b & 0x40)) {
+            *reinterpret_cast<volatile uint8_t*>(comp + 0x168) = b | 0x40;
+            jam_say("forced bit 0x40 on");
+        }
+    }
+    {
+        // which jam condition (fn 0x14301d550): area type 0x4D at the car, or entity bitset bit 15 (0x144e24610)
+        static int last = -1;
+        uint32_t ecs = 0;
+        int c2 = -1;
+        if (peek(veh + 0x9C, ecs) && ecs) {
+            using Get = uintptr_t(*)(uint32_t);
+            const uintptr_t o = reinterpret_cast<Get>(g_image + 0x04E24640)(ecs);
+            uint32_t w = 0;
+            if (o && peek(o + 0x78C, w)) c2 = (w >> 15) & 1;
+        }
+        uint8_t b = 0;
+        peek(comp + 0x168, b);
+        const int now = ((b & 0x40) ? 1 : 0) | ((c2 + 1) << 1);
+        if (now != last) {
+            char line[128];
+            std::snprintf(line, sizeof line, "JAM bit40=%d  entity-bit15=%d", (b & 0x40) ? 1 : 0, c2);
+            jam_say(line);
+            last = now;
+        }
+    }
+    uint8_t cur[0x60]{};
+    SIZE_T got = 0;
+    if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(comp + 0x130), cur, sizeof cur, &got)) return;
+    if (!g_jam_have || std::memcmp(cur, g_jam_last, sizeof cur)) {
+        std::string line = "comp+130:";
+        char h[4];
+        for (int i = 0; i < 0x60; ++i) {
+            if (i % 16 == 0) line += " |";
+            std::snprintf(h, sizeof h, "%s%02X", (g_jam_have && cur[i] != g_jam_last[i]) ? "*" : " ", cur[i]);
+            line += h;
+        }
+        jam_say(line.c_str());
+        std::memcpy(g_jam_last, cur, sizeof cur);
+        g_jam_have = true;
+    }
+}
+
 void VISE_CALL on_tick(void* /*user*/, double /*dt*/)
 {
     // File triggers (keys clash on this setup): traces\trace.start / traces\trace.stop, checked twice a second
@@ -588,6 +956,17 @@ void VISE_CALL on_tick(void* /*user*/, double /*dt*/)
         static const std::string dir = traces_dir();
         if (DeleteFileA((dir + "\\trace.start").c_str())) start();
         if (DeleteFileA((dir + "\\trace.stop").c_str())) stop();
+        {
+            WIN32_FIND_DATAA fd;
+            HANDLE h = FindFirstFileA((dir + "\\snap.*").c_str(), &fd);
+            if (h != INVALID_HANDLE_VALUE) {
+                std::string label = fd.cFileName + 5;
+                FindClose(h);
+                DeleteFileA((dir + "\\" + fd.cFileName).c_str());
+                if (label.empty()) label = "x";
+                snapshot(label);
+            }
+        }
         const bool force = GetFileAttributesA((dir + "\\force-unlock.on").c_str()) != INVALID_FILE_ATTRIBUTES;
         if (force != g_force_unlock.exchange(force)) {
             char line[160];
@@ -663,6 +1042,7 @@ void VISE_CALL on_tick(void* /*user*/, double /*dt*/)
             g_watch = true;
         }
     }
+    if (g_image) jam_tick();
     if (!g_watch) return;
     ++g_watch_ticks;
     auto now = read_threads();
@@ -680,6 +1060,10 @@ void VISE_CALL on_key(void* /*user*/, uint32_t vk, int32_t down, uint32_t mods)
     if (!down || (mods & VISE_KEY_MOD_REPEAT) || !(mods & VISE_KEY_MOD_CTRL)) return;
     if (vk == VK_F9) start();
     else if (vk == VK_F10) stop();
+    else if (vk == VK_F11) {
+        static int k = 0;
+        snapshot("key" + std::to_string(++k));
+    }
 }
 
 } // namespace
@@ -688,7 +1072,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 {
     vise::Host api(host);
     if (const auto checked = api.check(); checked != VISE_OK) return checked;
-    if (const auto filled = vise::fill_info(info, "rgvi-tracer", "0.7.0", "Real Garages VI dev tracer"); filled != VISE_OK)
+    if (const auto filled = vise::fill_info(info, "rgvi-tracer", "0.10.2", "Real Garages VI dev tracer"); filled != VISE_OK)
         return filled;
     g_host = host;
     using Bridge = int(VISE_CALL*)(void*, uint32_t);

@@ -615,15 +615,16 @@ function G.fitted(h: string): { [number]: number }?
 end
 
 -- The look: every part on the car, as a list of part hashes (a part knows its own slot): the game's list of parts on
--- it, and whatever the slot reader finds besides.
+-- it, and whatever the slot reader finds besides. Never a tracker (0.11.0: a tracker kept in a look came back on every
+-- delivery, and a stolen car's tracker pinged the cops after it was registered).
 function G.read_look(h: string): { number }
 	local items, seen = {}, {}
 	for _, x in G.parts_on(h) or {} do
-		if x ~= 0 and not seen[x] then seen[x] = true; table.insert(items, x) end
+		if x ~= 0 and not seen[x] and not G.is_tracker(x) then seen[x] = true; table.insert(items, x) end
 	end
 	for _, slot in G.slots_of(h) do
 		local item = G.part_in(h, slot)
-		if item ~= 0 and not seen[item] then seen[item] = true; table.insert(items, item) end
+		if item ~= 0 and not seen[item] and not G.is_tracker(item) then seen[item] = true; table.insert(items, item) end
 	end
 	table.sort(items) -- the same look always packs the same way
 	return items
@@ -646,8 +647,11 @@ function G.add_part(h: string, item: number)
 end
 
 function G.apply_look(h: string, items: { number }): (number, number)
-	local want = {}
-	for _, x in items do want[x] = true end
+	local want, kept = {}, {}
+	for _, x in items do
+		if not G.is_tracker(x) then want[x] = true; table.insert(kept, x) end -- a look saved before 0.11.0 can hold one
+	end
+	items = kept
 	local slots = G.slots_of(h)
 	local have = {}
 	for _, slot in slots do
@@ -676,6 +680,16 @@ G.TRACKER_SLOT = 0x8C570222
 local tracker_set: { [number]: boolean } = {}
 for _, x in G.TRACKERS do tracker_set[x] = true end
 function G.is_tracker(item: number): boolean return tracker_set[item] == true end
+-- The trackers on a car (the game's list of parts, and the tracker slot), each once.
+function G.trackers_on(h: string): { number }
+	local out, seen = {}, {}
+	for _, x in G.parts_on(h) or {} do
+		if tracker_set[x] and not seen[x] then seen[x] = true; table.insert(out, x) end
+	end
+	local x = G.part_in(h, G.TRACKER_SLOT)
+	if x ~= 0 and not seen[x] then table.insert(out, x) end
+	return out
+end
 function G.remove_trackers(h: string)
 	for _, x in G.TRACKERS do pcall(N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", h, x) end
 	pcall(N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", h, G.TRACKER_SLOT)

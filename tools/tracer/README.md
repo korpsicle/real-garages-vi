@@ -1,4 +1,4 @@
-# rgvi-tracer (dev only, 0.7.0)
+# rgvi-tracer (dev only, 0.8.0)
 
 A VISE plugin that drives VISE's native call tracer from two hotkeys, to see which calls the game's own scripts make
 during one action. Not part of a release.
@@ -24,3 +24,7 @@ item category / unlock natives, logged only between start and stop (`traces\nati
 create watch. Answer switches, memory only, read twice a second from `traces\`:
 - `fake-item.txt` with `FROM TO` (hex): `_GET_CURRENT_VEHICLE_ITEM` answers TO where the game's answer is FROM.
 - `force-unlock.on`: `UNLOCK_IS_UNLOCKED(0x35FBEA7B)` answers unlocked.
+
+0.8.0 (2026-12-20, the tracker jammer, docs/research/tracker-jammer.md): native watch also on the script area natives
+(create, apply preset, current area of type, area info, event triggers), volume restriction and lock requests, ambient
+spawn restrictions, DECOR_SET_INT, _GET_CRIME_SEVERITY and SUPPRESS_CRIME_THIS_FRAME; log cap 20000 calls a trace.

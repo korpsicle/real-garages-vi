@@ -188,6 +188,20 @@ local function garage(h: string?): any
 	return if ok then info else nil
 end
 
+-- Registering from the bay (0.11.0): what Marv would charge and where it could go, and doing it.
+local function reg_offer(h: string): any
+	if not vise.exports.has("real_garages.reg_offer") then return nil end
+	local ok, o = pcall(vise.exports.call, "real_garages.reg_offer", h)
+	return if ok and type(o) == "table" then o else nil
+end
+
+local function reg_register(h: string, lot_id: string, cut: boolean): any
+	if not vise.exports.has("real_garages.reg_register") then return { ok = false, why = "Sunshine isn't running." } end
+	local ok, r = pcall(vise.exports.call, "real_garages.reg_register", h, lot_id, cut)
+	if ok and type(r) == "table" then return r end
+	return { ok = false, why = "Sunshine couldn't answer: " .. tostring(r) }
+end
+
 local function hold(h: string?, skipped: { number }?, kept: { number }?)
 	if vise.exports.has("real_garages.garage_hold") then
 		pcall(vise.exports.call, "real_garages.garage_hold", h, skipped, kept)
@@ -269,9 +283,12 @@ local function undo_kit(s: any)
 		end
 	end
 	for x in s.base do
-		if not now[x] and not G.is_tracker(x) then G.add_part(s.car, x); put += 1 end
+		if not now[x] then G.add_part(s.car, x); put += 1 end
 	end
-	G.remove_trackers(s.car) -- never a tracker back on
+	-- a kit's own tracker never stays on; the car's own tracker does (only Remove Tracker takes that out)
+	for _, x in G.trackers_on(s.car) do
+		if not s.base[x] then pcall(G.N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", s.car, x) end
+	end
 	s.kit_dirty = false
 	say(string.format("kit undone: %d parts off, %d put back", took, put))
 end
@@ -287,6 +304,95 @@ local view: any = nil -- what the HUD draws, built on the tick (natives can't ru
 
 local function note(text: string)
 	toast = { text = text, t = 3.0 }
+end
+
+-- Rafi's tracker jammer --------------------------------------------------------------------------------------------
+-- Like Randy's in the story: near Rafi's (the bay out front, or inside Euroform) a tracker on the car you drive can't
+-- call it in, and its icon goes flat grey. The game jams a tracker when the car is in a map zone of type 77 (Randy's
+-- compound has one; docs/research/tracker-jammer.md). No native makes such a zone, so the companion plugin
+-- rgvi-jammer.asi answers the game's zone check for Rafi's: this script sends it the zone (event rgvi.jammer) while a
+-- tracked car is in range. Without the plugin there is no jammer, and the first tracked car in range says so once.
+local JAM_M = 100 -- in range: the tracker is jammed
+local JAM_OFF_M = 125 -- out of range again (further than JAM_M, so the edge doesn't flicker)
+local jam_car: string? = nil -- the car being jammed now
+local jam_t, jam_info_t, jam_send_t = 0.0, 99.0, 99.0
+local jam_info: any = nil
+local jammer_ready = false -- rgvi-jammer.asi answered
+local jammer_hello = false
+local jammer_missing_said = false
+
+vise.events.on("rgvi.jammer.ready", function(p: any)
+	if not jammer_ready then say("jammer: rgvi-jammer " .. tostring(type(p) == "table" and p.version or "?") .. " is in") end
+	jammer_ready = true
+end)
+vise.events.on("rgvi.jammer.state", function(p: any)
+	say("jammer: the game " .. (if type(p) == "table" and p.jammed then "jams" else "no longer jams") .. " a tracker")
+end)
+
+local function near_rafi(h: string, m: number): boolean
+	local gi = jam_info
+	if not gi or not gi.x then return false end
+	local x, y, z = G.pos(h)
+	if G.dist(x, y, z, gi.x, gi.y, gi.z) <= m then return true end
+	local ins = gi.inside
+	return type(ins) == "table" and G.dist(x, y, z, ins[1], ins[2], ins[3]) <= m
+end
+
+local function send_zone(on: boolean)
+	local gi = jam_info
+	if not on or not gi or not gi.x then
+		vise.events.emit("rgvi.jammer", { on = false })
+		return
+	end
+	local z: any = { on = true, x = gi.x, y = gi.y, z = gi.z, r = JAM_OFF_M }
+	local ins = gi.inside
+	if type(ins) == "table" then z.ix, z.iy, z.iz = ins[1], ins[2], ins[3] end
+	vise.events.emit("rgvi.jammer", z)
+end
+
+local function tick_jam(dt: number)
+	if not jammer_hello then
+		jammer_hello = true
+		vise.events.emit("rgvi.jammer.hello", nil)
+	end
+	jam_info_t += dt
+	if jam_info_t >= 2 then
+		jam_info_t = 0
+		jam_info = garage(nil)
+	end
+	if not (jam_info and jam_info.open) then return end
+	jam_t += dt
+	jam_send_t += dt
+	if jam_t < 0.25 then return end
+	jam_t = 0
+	local v = G.current_vehicle()
+	if jam_car then
+		if v ~= jam_car or not G.exists(jam_car) or not near_rafi(jam_car, JAM_OFF_M) then
+			if v == jam_car then note("Out of Rafi's range: the tracker's live again.") end
+			send_zone(false)
+			jam_car = nil
+		elseif #G.trackers_on(jam_car) == 0 then
+			send_zone(false)
+			jam_car = nil -- Rafi took it out
+		elseif jam_send_t >= 1 then
+			jam_send_t = 0
+			send_zone(true) -- the plugin drops a zone not renewed for 5 s
+		end
+	elseif v and near_rafi(v, JAM_M) and #G.trackers_on(v) > 0 then
+		if not jammer_ready then
+			if not jammer_missing_said then
+				jammer_missing_said = true
+				note("Rafi's jammer needs rgvi-jammer.asi in the plugins folder.")
+				say("jammer: rgvi-jammer.asi didn't answer; no jammer")
+			end
+			return
+		end
+		jam_car = v
+		jam_send_t = 0
+		send_zone(true)
+		note("Rafi's jammer: tracker blocked.")
+		say(string.format("jammer: on for the %s", tostring(G.model(v))))
+	end
 end
 
 local function block_controls()
@@ -525,7 +631,7 @@ local function build_slots(car: string): ({ string }, { [string]: { Slot } }, nu
 	for _, hash in G.slots_of(car) do
 		local si = SLOT_INFO[hash] or unnamed_slot(car, hash)
 		if si and si.found then found += 1 end
-		if si and not HIDE_GROUPS[si.group] then
+		if si and not HIDE_GROUPS[si.group] and hash ~= G.TRACKER_SLOT then -- a tracker is Rafi's paid job, not a part
 			local parts, why = G.slot_parts(car, hash)
 			if parts == nil then
 				-- the game's list call failed: stop at once (repeated faults can take the game down)
@@ -736,15 +842,18 @@ local function open(car: string)
 		return
 	end
 	local papers = garage(car) or {}
+	local keeps = papers.sunshine ~= nil or papers.game == true
 	shop = {
 		car = car, cam = cam, title = papers.title or "Vehicle",
 		class = papers.class, book_key = book_key(papers),
-		keeps = papers.sunshine ~= nil or papers.game == true,
+		keeps = keeps,
+		clean = #G.trackers_on(car) == 0, -- no tracker of its own: any a preset brings comes off
+		reg = if keeps then nil else reg_offer(car), -- registering here: Marv's fee and your lots
 		factory = factory_preset(papers.model_name),
 		door = nil,
 		dev = papers.dev == true,
 		groups = groups, by_group = by_group,
-		level = 1, sel = { 1, 1, 1 }, top = { 1, 1, 1 }, group = nil, slot = nil,
+		level = 1, sel = { 1, 1, 1, 1 }, top = { 1, 1, 1, 1 }, group = nil, slot = nil,
 		touched = {}, bought = 0,
 		yaw = math.deg(G.heading(car)) + 40, pitch = 14, dist = math.clamp(len * 1.15, 3.5, 14),
 		min_d = math.clamp(len * 0.6, 2.2, 8), max_d = math.clamp(len * 2.2, 6, 25), cur_d = 0,
@@ -764,10 +873,7 @@ local function open(car: string)
 	set_player_control(false)
 	showroom(shop, true)
 	shop.base = snapshot(car)
-	shop.extras = {}
-	if shop.factory then table.insert(shop.extras, "factory") end
-	table.insert(shop.extras, "repair")
-	table.insert(shop.extras, "leave")
+	shop.check_t = 0
 	cam_place(shop, true)
 	pcall(G.N, "CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, true)
 	pcall(G.N, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", true, true, 600, true, false, 0)
@@ -788,7 +894,7 @@ local function close(why: string)
 			end
 		end
 		if s.kit_dirty then undo_kit(s) end
-		G.remove_trackers(s.car) -- Rafi's catch-all: nothing he worked on leaves with a tracker
+		-- a tracker stays on unless Rafi was paid to take it out (Remove Tracker); previews never touch the tracker slot
 		pcall(G.N, "VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", s.car, false)
 		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", s.car, false)
 		-- back at Euroform's back door: held while it loads on a normal leave (the fade lets it go), else let go now
@@ -826,21 +932,68 @@ local function close(why: string)
 end
 
 -- The menu --------------------------------------------------------------------------------------------------------
+-- The first page: Register with Sunshine on top for a car that isn't (with the tracker taken out as part of it), then
+-- Remove Tracker when the car has one, the part groups, then Back to Factory Look, Repair Vehicle (only when the car is
+-- hurt: a sound car can't be paid for again and again) and Leave Rafi's.
+type Root = { kind: string, group: string? }
+local function root_of(s: any): { Root }
+	local out: { Root } = {}
+	if not s.keeps and s.reg and s.reg.fee then table.insert(out, { kind = "register" }) end
+	if s.tracker then table.insert(out, { kind = "tracker" }) end
+	for _, g in s.groups do table.insert(out, { kind = "group", group = g }) end
+	if s.factory then table.insert(out, { kind = "factory" }) end
+	if s.damaged then table.insert(out, { kind = "repair" }) end
+	table.insert(out, { kind = "leave" })
+	return out
+end
+
+-- What the first page depends on, asked twice a second: is there a tracker on it, is it hurt.
+local function check_car(s: any)
+	local was = #root_of(s)
+	local trk = #G.trackers_on(s.car) > 0
+	-- a model's preset looks (and kits) can fit a tracker (2026-12-20, a Comet 88): on a car that came in without one,
+	-- or that Rafi took it out of, it comes straight off again. A car's own tracker stays until it's paid for.
+	if trk and s.clean then
+		G.remove_trackers(s.car)
+		trk = false
+		if not s.strip_said then s.strip_said = true; say("a preset fitted a tracker: taken off again") end
+	end
+	s.tracker = trk
+	local e, b = G.health(s.car)
+	s.damaged = e ~= nil and ((e :: number) < 100 or (b :: number) < 100)
+	local n = #root_of(s)
+	if n ~= was and s.level == 1 then
+		-- keep the highlight on the same row when Remove Tracker or Repair Vehicle comes or goes above it
+		s.sel[1] = math.clamp(s.sel[1], 1, n)
+		if s.top[1] > s.sel[1] then s.top[1] = s.sel[1] end
+	end
+end
+
 local function rows_of(s: any): ({ Row }, string)
 	local rows: { Row } = {}
 	if s.level == 1 then
-		for _, g in s.groups do
-			table.insert(rows, { text = g, right = tostring(#s.by_group[g]) })
-		end
-		for _, e in s.extras do
-			if e == "factory" then
+		for _, e in root_of(s) do
+			if e.kind == "group" then
+				table.insert(rows, { text = e.group, right = tostring(#s.by_group[e.group]) })
+			elseif e.kind == "register" then
+				table.insert(rows, { text = if s.tracker then "Remove Tracker & Register" else "Register with Sunshine",
+					right = money(s.reg.fee + (if s.tracker then PRICES.tracker else 0)) })
+			elseif e.kind == "tracker" then
+				table.insert(rows, { text = "Remove Tracker", right = money(PRICES.tracker) })
+			elseif e.kind == "factory" then
 				local spent = book_get(s.book_key).spent
 				table.insert(rows, { text = "Back to Factory Look",
 					right = if spent > 0 then "+" .. money(spent) else "FREE" })
-			elseif e == "repair" then table.insert(rows, { text = "Repair Vehicle", right = money(repair_price(s)) })
+			elseif e.kind == "repair" then table.insert(rows, { text = "Repair Vehicle", right = money(repair_price(s)) })
 			else table.insert(rows, { text = "Leave Rafi's" }) end
 		end
 		return rows, s.title
+	elseif s.level == 4 then
+		-- where Marv keeps it: your lots, nearest first
+		for _, l in s.reg.lots do
+			table.insert(rows, { text = l.name, right = if l.slot then string.upper(l.space) else string.upper(l.why or "full") })
+		end
+		return rows, "Register  >  Keep it at"
 	elseif s.level == 2 then
 		for _, slot in s.by_group[s.group] do
 			local cur = slot.on
@@ -920,6 +1073,11 @@ local function tick_shop(dt: number)
 	end
 	block_controls()
 	if s.leaving then return end
+	s.check_t -= dt
+	if s.check_t <= 0 then
+		s.check_t = INFO_EVERY_S
+		check_car(s)
+	end
 	pcall(G.N, "VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", s.car, true)
 	run_sweeps(s.car, s.touched, dt)
 
@@ -1018,7 +1176,8 @@ local function tick_shop(dt: number)
 			s.touched = {}
 			s.base, s.kit_dirty = after, false
 			G.remove_trackers(s.car) -- a model's base preset can carry one
-			s.sel[1] = math.min(s.sel[1], #s.groups + 1)
+			check_car(s)
+			s.sel[1] = math.min(s.sel[1], #root_of(s))
 		end
 	end
 
@@ -1027,16 +1186,82 @@ local function tick_shop(dt: number)
 	end
 
 	if pressed("A", 0x0D) then
-		local extra = if s.level == 1 then s.extras[s.sel[1] - #s.groups] else nil
-		if extra == "repair" then
-			local price = repair_price(s)
-			local paid, why = G.pay(price)
+		local entry = if s.level == 1 then root_of(s)[s.sel[1]] else nil
+		local extra = if entry and entry.kind ~= "group" then entry.kind else nil
+		if s.level == 4 then
+			local l = s.reg.lots[s.sel[4]]
+			local total = s.reg.fee + (if s.tracker then PRICES.tracker else 0)
+			if not (l and l.slot) then
+				note(string.format("Marv: %s %s.", if l then l.name else "that lot",
+					if l and l.why and l.why ~= "full" then "only " .. l.why else "is full"))
+			elseif G.bank() < total then
+				note("Not enough money in the bank: " .. money(total) .. ".")
+			else
+				local cut, paid, pwhy = false, true, nil
+				if s.tracker then
+					paid, pwhy = G.pay(PRICES.tracker)
+					if paid then
+						G.remove_trackers(s.car)
+						s.tracker, s.clean, cut = false, true, true
+						say("tracker removed for " .. money(PRICES.tracker) .. " (with registration)")
+					end
+				end
+				local r = if paid then reg_register(s.car, l.id, cut) else { ok = false, why = pwhy or "Not enough money in the bank." }
+				if r.ok then
+					local papers = garage(s.car) or {}
+					s.keeps, s.reg = true, nil
+					s.book_key = book_key(papers)
+					s.level, s.sel[1], s.top[1] = 1, 1, 1
+					note(string.format("Marv: on the books, kept at %s, %s. %s%s", tostring(r.lot), tostring(r.space),
+						money(r.fee or 0), if cut then " (tracker out: " .. money(PRICES.tracker) .. ")" else ""))
+					say(string.format("registered here at %s, %s, for %s", tostring(r.lot), tostring(r.space), money(r.fee or 0)))
+				else
+					note(if cut then "Rafi: tracker's out, but Marv says: " .. tostring(r.why) else tostring(r.why))
+					say("registration here failed: " .. tostring(r.why))
+					s.reg = reg_offer(s.car)
+					s.level = 1
+				end
+				check_car(s)
+				s.sel[1] = math.clamp(s.sel[1], 1, #root_of(s))
+			end
+		elseif extra == "register" then
+			s.reg = reg_offer(s.car) or s.reg -- spaces may have changed since the car came in
+			if not s.reg.ok then
+				note(s.reg.why or "Marv can't take this one.")
+			else
+				local first = 1
+				for i, l in s.reg.lots do if l.slot then first = i; break end end
+				s.sel[4], s.top[4] = first, math.max(1, first - ROWS_SHOWN + 1)
+				s.level = 4
+			end
+		elseif extra == "tracker" then
+			local paid, why = G.pay(PRICES.tracker)
 			if not paid then
 				note(why or "Not enough money in the bank.")
 			else
-				G.repair(s.car)
-				note("Rafi: good as new. " .. money(price))
-				say("repaired for " .. money(price))
+				G.remove_trackers(s.car)
+				s.tracker, s.clean = false, true
+				note("Rafi: tracker's out. Nobody's following this one. " .. money(PRICES.tracker))
+				say("tracker removed for " .. money(PRICES.tracker))
+				check_car(s)
+			end
+		elseif extra == "repair" then
+			check_car(s)
+			if not s.damaged then
+				note("Rafi: nothing to fix on this one.")
+			else
+				local price = repair_price(s)
+				local paid, why = G.pay(price)
+				if not paid then
+					note(why or "Not enough money in the bank.")
+				else
+					G.repair(s.car)
+					s.damaged = false
+					note("Rafi: good as new. " .. money(price))
+					say("repaired for " .. money(price))
+					s.check_t = 1.5 -- the game takes a moment to report the new health
+					check_car(s)
+				end
 			end
 		elseif extra == "leave" then
 			leave()
@@ -1070,8 +1295,8 @@ local function tick_shop(dt: number)
 					say("factory look failed: " .. tostring(err))
 				end
 			end
-		elseif s.level == 1 and s.groups[s.sel[1]] then
-			s.group = s.groups[s.sel[1]]
+		elseif s.level == 1 and entry and entry.kind == "group" then
+			s.group = entry.group
 			s.sel[2], s.top[2] = 1, 1
 			enter_level(s, 2)
 		elseif s.level == 2 then
@@ -1118,12 +1343,10 @@ local function tick_shop(dt: number)
 			if is_kit(slot) and s.kit_dirty then undo_kit(s) end
 			s.preview_t = 0
 			s.level = 2
-		elseif s.level == 2 then
+		elseif s.level == 2 or s.level == 4 then
 			s.level = 1
-		else
-			leave()
-			return
 		end
+		-- on the first page B does nothing: Leave Rafi's is the only way out (backing out too far drove you out)
 	end
 
 	-- what the HUD draws this frame
@@ -1179,6 +1402,8 @@ vise.on_tick(function(dt: number)
 	if not vise.native.available() then return end
 	tick_scan()
 	tick_fade(dt)
+	local jok, jerr = pcall(tick_jam, dt)
+	if not jok then say("jammer failed: " .. tostring(jerr)) end
 	if toast then
 		toast.t -= dt
 		if toast.t <= 0 then toast = nil end

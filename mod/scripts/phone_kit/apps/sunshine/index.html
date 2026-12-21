@@ -129,6 +129,11 @@
   .offer.info { background: var(--card); color: var(--ink); border: 1.5px dashed var(--line); }
   .offer.info .k { color: var(--orange); }
   .offer.info .d { opacity: 1; color: var(--muted); }
+  .offer .trk { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; font-weight: 800; line-height: 1.3; }
+  .offer .trk .ti { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; }
+  .offer .trk .ti svg { width: 20px; height: 20px; }
+  .offer .trk.advanced .ti { background: #D93A2B; color: #fff; }
+  .offer .trk.standard .ti { background: #FFC21A; color: #3A2400; }
 
   /* ---- listings: like the property app's cards ---- */
   .listing { display: block; background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -279,7 +284,7 @@
       <button class="row" id="to-tools"><span class="ic"><span data-svg="info"></span></span>
         <div class="tx"><div class="t" id="tools-t">About</div><div class="d" id="tools-d">Activity, version</div></div><span class="chev" data-svg="chev"></span></button>
     </div>
-    <div class="about" id="about">korpsicle/real-garages-vi v0.10.3</div>
+    <div class="about" id="about">korpsicle/real-garages-vi v0.11.0</div>
   </section>
 
   <!-- Lots for sale -->
@@ -408,7 +413,7 @@
 <div class="toast" id="toast" hidden></div>
 
 <script>
-  const VERSION = '0.10.3'; // keep in step with the repo's VERSION file
+  const VERSION = '0.11.0'; // keep in step with the repo's VERSION file
   const $ = (id) => document.getElementById(id);
   const dollars = (n) => '$' + Number(n).toLocaleString('en-US');
   const why = (e) => (e && e.message ? e.message : String(e));
@@ -437,6 +442,7 @@
     key: '<svg viewBox="0 0 24 24" class="i"><path d="M7.5 9a5.5 5.5 0 0 1 10.7-1.8A5.5 5.5 0 0 1 13 14.4V16h-2v2H9v2H5v-3.6l5.1-5.1A5.5 5.5 0 0 1 7.5 9zm8-1.8a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z"/></svg>',
     receipt: '<svg viewBox="0 0 24 24" class="i"><path d="M6 2.5h12a1 1 0 0 1 1 1v18l-2.5-1.6-2.5 1.6-2-1.6-2 1.6-2.5-1.6L5 21.5v-18a1 1 0 0 1 1-1zm2.5 5h7m-7 4h7m-7 4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     wrench: '<svg viewBox="0 0 24 24" class="i"><path d="M21.7 6.3a6 6 0 0 1-8.2 7.1l-7.3 7.3a2.1 2.1 0 0 1-3-3l7.3-7.3a6 6 0 0 1 7.1-8.2l-3.7 3.7.6 2.9 2.9.6z"/></svg>',
+    tracker: '<svg viewBox="0 0 24 24" class="i"><circle cx="12" cy="12" r="2.8"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
     chev: '<svg viewBox="0 0 24 24" class="i"><path d="M8.6 4.6 10 3.2 18.8 12 10 20.8l-1.4-1.4 7.4-7.4z"/></svg>',
     dot: '<svg viewBox="0 0 24 24" class="i"><circle cx="12" cy="12" r="5"/></svg>',
     ruler: '<svg viewBox="0 0 24 24" class="i"><path d="M2 12l5-5v3.5h10V7l5 5-5 5v-3.5H7V17z"/></svg>',
@@ -649,7 +655,8 @@
       } else if (kind) {
         const d = document.createElement('div');
         d.className = 'offer info';
-        d.innerHTML = '<div class="k"></div><div class="big"></div><div class="d"></div>';
+        d.innerHTML = '<div class="k"></div><div class="big"></div><div class="d"></div>' +
+          '<div class="trk" hidden><span class="ti" data-svg="tracker"></span><span class="tt"></span></div>';
         box.appendChild(d);
       }
       hydrate(box);
@@ -664,7 +671,18 @@
         setText(el.querySelector('.k'), 'On file'); setText(el.querySelector('.d'), 'This vehicle is registered with Sunshine.');
       } else {
         setText(el.querySelector('.k'), 'Not registered');
-        setText(el.querySelector('.d'), [sizeLine(o), o.fee != null ? `${o.off_books ? 'Off the books' : 'Registration'} ${dollars(o.fee)}${o.estimate ? ' (est.)' : ''}` : '', o.why].filter(Boolean).join(' · '));
+        setText(el.querySelector('.d'), [sizeLine(o), o.fee != null ? `${o.off_books ? 'Off the books' : 'Registration'} ${dollars(o.fee)}${o.estimate ? ' (est.)' : ''}` : '', o.tracker ? '' : o.why].filter(Boolean).join(' · '));
+      }
+      // a tracker on the car: Marv won't take it until Rafi has it out (red icon advanced, yellow standard, as the HUD)
+      const trk = el.querySelector('.trk');
+      if (trk) {
+        const t = kind === 'no' && o.tracker ? (o.tracker === 'advanced' ? 'advanced' : 'standard') : '';
+        show(trk, !!t);
+        if (t) {
+          const want = 'trk ' + t;
+          if (trk.className !== want) trk.className = want;
+          setText(trk.querySelector('.tt'), `${t === 'advanced' ? 'Advanced tracker' : 'Tracker'} on board. Take it to Rafi's Garage first.`);
+        }
       }
     }
 

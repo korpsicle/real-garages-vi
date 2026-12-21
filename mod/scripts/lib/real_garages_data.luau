@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.10.3", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.11.0", -- keep in step with the repo's VERSION file and the app's footer
 
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,
@@ -47,6 +47,7 @@ return {
 		-- Going back to stock is free. Back to Factory Look is free and gives back everything spent on that car.
 		prices = {
 			cap = 10000, default = 750, step = 0.08, step_max = 1.6, repair = 300,
+			tracker = 1500, -- Remove Tracker: out for good (near Rafi's it's only jammed)
 			slots = {
 				{ "race prep", 6000 }, { "engine", 2500 }, { "turbo", 3000 }, { "transmission", 2000 },
 				{ "suspension", 1500 }, { "brake caliper", 400 }, { "brake", 1500 }, { "exhaust", 1000 },

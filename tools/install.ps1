@@ -19,6 +19,16 @@ if (Test-Path $font) {
     Copy-Item -Path $font -Destination (Join-Path $Scripts 'fonts\rg_bahnschrift.ttf') -Force
     Write-Host 'font: Bahnschrift copied for the garage menu'
 }
+# Rafi's tracker jammer (plugin\build.cmd builds it) goes into the plugins folder beside scripts. A running game holds
+# the old copy: then it's installed at the next start of the game, after closing it.
+$jammer = Join-Path $PSScriptRoot '..\plugin\build\rgvi-jammer.asi'
+$plugins = Join-Path (Split-Path $Scripts -Parent) 'plugins'
+if (-not (Test-Path $jammer)) { Write-Host 'jammer: not built (plugin\build.cmd); Rafi''s jammer stays as installed' }
+elseif (-not (Test-Path $plugins)) { Write-Host "jammer: no plugins folder at $plugins; copy rgvi-jammer.asi there yourself" }
+else {
+    try { Copy-Item -Path $jammer -Destination $plugins -Force -ErrorAction Stop; Write-Host 'installed plugins\rgvi-jammer.asi' }
+    catch { Write-Host 'jammer: the game is running with the old rgvi-jammer.asi; close it and install again' }
+}
 $devFile = Join-Path $Scripts 'lib\real_garages_dev.luau'
 if (-not $Dev -and (Test-Path $devFile)) { Remove-Item $devFile; Write-Host 'Field Tools off (no -Dev)' }
 Get-ChildItem -Path $src -Recurse -File | ForEach-Object { Write-Host ('installed ' + $_.FullName.Substring((Resolve-Path $src).Path.Length + 1)) }

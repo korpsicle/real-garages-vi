@@ -1306,9 +1306,11 @@ local function lot_here(kind: string?): (any?, number?)
 	return best, best_d
 end
 
--- The vehicle you're in, and whether and where it can be registered.
-local function current_offer(s: Core.State): any
-	local v = G.current_vehicle()
+-- The vehicle you're in, and whether and where it can be registered. rafi: the car in Rafi's bay instead (0.11.0):
+-- registered from there to one of your lots (o.lots, nearest first), and a tracker doesn't stop it (Rafi takes it out
+-- as part of the job).
+local function current_offer(s: Core.State, rafi: string?): any
+	local v = rafi or G.current_vehicle()
 	if not v then return nil end
 	local model = G.model(v)
 	local o: any = { title = title(model), category = if info(model) then (info(model) :: any)[3] else "Unknown" }
@@ -1322,6 +1324,16 @@ local function current_offer(s: Core.State): any
 	local fee, exact = fee_of(model)
 	o.fee = fee
 	if not fee then o.why = exact; return o end
+	-- a car still carrying a tracker (a stolen one) isn't put on the books: Rafi takes trackers out (0.11.0)
+	local trk = G.trackers_on(v)
+	if #trk > 0 then
+		-- "advanced" (the red icon, item 0xBCD8A25F, the one the tracker HUD names) or "standard" (yellow); the app
+		-- shows which, either way Rafi takes it out first
+		o.tracker = if table.find(trk, 0xBCD8A25F) then "advanced" else "standard"
+		o.why = "Marv: it's still carrying a tracker. Take it to Rafi's Garage first."
+		if not rafi then return o end
+		o.why = nil
+	end
 	o.off_books = exact == "off_books"
 	o.estimate = exact == false
 	o.model = if info(model) then (info(model) :: any)[1] else model
@@ -1345,12 +1357,34 @@ local function current_offer(s: Core.State): any
 			per_foot = Data.aircraft[if kind == "heli" then "Helicopters" else "Planes"].per_foot * x,
 			what = if kind == "heli" then "Helicopter" else "Plane" }
 	end
+	if rafi then
+		-- every lot you own that takes it, nearest first, with its free space (or why there's none)
+		local px, py, pz = G.pos(v)
+		local list = {}
+		for _, lot in Data.lots do
+			if s.lots[lot.id] and Core.lot_takes(lot, kind) then
+				local slot, why, biggest = Core.pick_slot(s, lot, #slots(lot), kind, size_of(model))
+				local p = lot_point(lot)
+				table.insert(list, { id = lot.id, name = lot.name, slot = slot,
+					space = if slot then space_name(lot, slot) else nil,
+					d = if p then G.dist(px, py, pz, p[1], p[2], p[3]) else 1e9,
+					why = if slot then nil elseif why == "big" and biggest then
+						string.format("takes up to %d ft", Core.feet(biggest)) else "full" })
+			end
+		end
+		table.sort(list, function(a, b) return a.d < b.d end)
+		o.lots = list
+		for _, l in list do if l.slot then o.ok = true end end
+		if #list == 0 then o.why = "Marv: you need a Sunshine lot to keep it at first."
+		elseif not o.ok then o.why = "Marv: every lot you own is full for this one." end
+		return o
+	end
 	local lot, d = lot_here(kind)
 	if not (lot and s.lots[lot.id] and (d :: number) <= lot.radius) then
 		o.why = if kind == "water" then "Bring it to one of your Sunshine slips to register it."
 			elseif kind == "heli" then "Land it at one of your Sunshine helipads or hangars to register it."
 			elseif kind == "plane" then "Bring it to one of your Sunshine hangars to register it."
-			else "Drive it to one of your Sunshine lots to register it."
+			else "Drive it to one of your Sunshine lots, or Rafi's Garage, to register it."
 		return o
 	end
 	o.lot = lot.name
@@ -1505,6 +1539,25 @@ local function pay_for(before: Core.State, after: Core.State, amount: number): (
 	return true, nil
 end
 
+-- Puts v on the books at lot's space slot, for o.fee (o from current_offer). Shared by the app and Rafi's Garage.
+local function register_car(s: Core.State, v: string, lot: any, slot: number, o: any): (boolean, string?)
+	local t = Core.copy(s)
+	local car: Core.Car = { id = t.next, model = G.model(v), lot = lot.id, slot = slot, state = "out" }
+	t.next += 1
+	table.insert(t.cars, car)
+	update_look(car, v)
+	Core.charge(t, "reg", o.fee, title(car.model), car.id)
+	local ok, why = pay_for(s, t, o.fee)
+	if not ok then return false, why end
+	local r = run(car.id)
+	r.car, r.other, r.look_t = v, false, 0
+	G.not_stolen(v)
+	say(string.format("%s registered at %s (slot %d) for $%d%s", title(car.model), lot.name, car.slot, o.fee,
+		if o.off_books then " (off the books; model " .. tostring(o.model) .. ")"
+			elseif o.estimate then " (estimated; model " .. tostring(o.model) .. ")" else ""))
+	return true, nil
+end
+
 -- The app asks for its status every 1.5 s while it's open: that's how we know it's on screen (for the right stick).
 local app_seen_t = -100.0
 
@@ -1573,21 +1626,8 @@ local function handle(c: any): (boolean, any)
 		if o.registered then return false, "This vehicle is already registered." end
 		if not o.ok then return false, o.why end
 		local v = G.current_vehicle() :: string
-		local lot = lot_here(kind_of(G.model(v)))
-		local t = Core.copy(s)
-		local car: Core.Car = { id = t.next, model = G.model(v), lot = lot.id, slot = o.slot :: number, state = "out" }
-		t.next += 1
-		table.insert(t.cars, car)
-		update_look(car, v)
-		Core.charge(t, "reg", o.fee, title(car.model), car.id)
-		local ok, why = pay_for(s, t, o.fee)
+		local ok, why = register_car(s, v, lot_here(kind_of(G.model(v))), o.slot :: number, o)
 		if not ok then return false, why end
-		local r = run(car.id)
-		r.car, r.other, r.look_t = v, false, 0
-		G.not_stolen(v)
-		say(string.format("%s registered at %s (slot %d) for $%d%s", title(car.model), lot.name, car.slot, o.fee,
-			if o.off_books then " (off the books; model " .. tostring(o.model) .. ")"
-				elseif o.estimate then " (estimated; model " .. tostring(o.model) .. ")" else ""))
 	elseif fn == "ssr.deliver" then
 		local id = tonumber(c.args and c.args[1])
 		local car = id and Core.car(s, id :: number)
@@ -2256,6 +2296,38 @@ pcall(vise.exports.provide, "real_garages.garage", function(h: string?)
 		out.game = G.game_registered(h)
 	end
 	return out
+end)
+
+-- Registering at Rafi's (0.11.0). offer: what Marv would charge for h and the lots it could go to. register: puts h
+-- on the books at that lot (its first free space). The shop takes the tracker out before it asks.
+local function rafi_offer(h: string): any
+	if not state then return { why = "Sunshine isn't open: " .. tostring(closed) } end
+	local s = state :: Core.State
+	if not s.llc then return { why = "Marv: form your LLC in the Sunshine app first." } end
+	if not G.exists(h) then return { why = "No car here." } end
+	local o = current_offer(s, h)
+	if o and o.registered then return { registered = o.registered } end
+	return o or { why = "No car here." }
+end
+
+pcall(vise.exports.provide, "real_garages.reg_offer", function(h: string)
+	local o = rafi_offer(h)
+	return { ok = o.ok == true, fee = o.fee, why = o.why, lots = o.lots, registered = o.registered,
+		off_books = o.off_books, estimate = o.estimate }
+end)
+
+pcall(vise.exports.provide, "real_garages.reg_register", function(h: string, lot_id: string, cut: boolean?)
+	local o = rafi_offer(h)
+	if o.registered then return { ok = false, why = "Already registered." } end
+	-- cut: Rafi took it out just now (the game may still list it for a moment)
+	if not cut and #G.trackers_on(h) > 0 then return { ok = false, why = "Marv: take the tracker out first." } end
+	if not o.ok then return { ok = false, why = o.why or "Marv can't take this one." } end
+	local pick = nil
+	for _, l in o.lots or {} do if l.id == lot_id and l.slot then pick = l end end
+	if not pick then return { ok = false, why = "No free space there." } end
+	local ok, why = register_car(state :: Core.State, h, LOTS[pick.id], pick.slot, o)
+	if not ok then return { ok = false, why = why } end
+	return { ok = true, lot = pick.name, space = pick.space, fee = o.fee }
 end)
 
 -- h: the car going into the bay (its look is left alone until it leaves); nil: it left, so read what it kept now.
