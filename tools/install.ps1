@@ -1,6 +1,7 @@
 # Copies the mod into a VISE scripts folder (hot-reloads in a running game).
 #   powershell -File tools/install.ps1 -Scripts D:\path\to\game\scripts [-Dev]
-# -Dev also installs lib/real_garages_dev.luau, which turns on the app's Field Tools; without it, it's taken out.
+# -Dev also installs dev\scripts: the dev tools app and lib/real_garages_dev.luau, which says what it shows. Without -Dev
+# both are taken out.
 param([Parameter(Mandatory = $true)][string]$Scripts, [switch]$Dev)
 $ErrorActionPreference = 'Stop'
 $src = Join-Path $PSScriptRoot '..\mod\scripts'
@@ -32,6 +33,19 @@ foreach ($name in 'rgvi-jammer.asi', 'rgvi-loadout.asi') {
         catch { Write-Host "$($name): the game is running with the old copy; close it and install again" }
     }
 }
+# The settings file: yours stays as it is.
+$ini = Join-Path $plugins 'real-garages-vi.ini'
+if ((Test-Path $plugins) -and -not (Test-Path $ini)) {
+    Copy-Item -Path (Join-Path $PSScriptRoot '..\plugin\real-garages-vi.ini') -Destination $ini
+    Write-Host 'installed plugins\real-garages-vi.ini (everything off)'
+}
 $devFile = Join-Path $Scripts 'lib\real_garages_dev.luau'
-if (-not $Dev -and (Test-Path $devFile)) { Remove-Item $devFile; Write-Host 'Field Tools off (no -Dev)' }
+$devApp = Join-Path $Scripts 'phone_kit\apps\ssr-dev'
+if ($Dev) {
+    Copy-Item -Path (Join-Path $PSScriptRoot '..\dev\scripts\*') -Destination $Scripts -Recurse -Force
+    Write-Host 'dev tools app installed (-Dev)'
+} else {
+    if (Test-Path $devFile) { Remove-Item $devFile; Write-Host 'dev tools off (no -Dev)' }
+    if (Test-Path $devApp) { Remove-Item $devApp -Recurse; Write-Host 'dev tools app removed (no -Dev)' }
+}
 Get-ChildItem -Path $src -Recurse -File | ForEach-Object { Write-Host ('installed ' + $_.FullName.Substring((Resolve-Path $src).Path.Length + 1)) }

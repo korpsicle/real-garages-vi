@@ -12,6 +12,8 @@ stay parked for real: walk up and drive one away, or have it brought to you, fix
 - **Registration fees match the game's own**, per model. Work vehicles the state won't register go through
   off the books, at three times the price.
 - **Your vehicles stay as you left them:** paint, parts and body damage, on their space, through saves and reloads.
+- **Repair on the spot:** near a damaged vehicle of yours, Repair fixes it where it stands, and a wrecked one is replaced,
+  paint, parts and all.
 - **Delivery to a road near you** (or open water, for a boat), repaired on the way: $20 plus $30 a mile, plus
   repairs. Or hire Rafi, driver and mechanic, for five free runs a day.
 - **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
@@ -47,9 +49,17 @@ delivered: you fly them in and out.
 cars the game's own mod shops turn away. It's marked on the map from the start. Stop at the door, press D-pad
 right (G on a keyboard), and he takes the car up to the roof of the car park nearby to work on it in good light.
 Orbit and zoom the camera, preview any part on any car, and buy parts for a car that's registered (with Sunshine
-or the game). Parts are priced by slot and the car's class, never over $10,000 each. Rafi keeps a book per car,
+or the game). Parts are priced by slot and the car's class, never over $10,000 each (armor aside). Rafi keeps a book per car,
 and **Back to Factory Look** gives back everything spent on it, for when a paint or a preset look has made a mess.
 Also: repairs, and the parts the game's shop lists leave out (a Mule's truck beds).
+
+**Settings** (from the next release) are in `real-garages-vi.ini`, in VISE's `plugins` folder, for players who don't mind the balance. Both are off
+(`no`); change one to `yes` and restart the game:
+- `armored_vehicles`: Rafi also sells body armor in four levels ($60,000 to $150,000), and bulletproof tires and
+  bulletproof glass ($150,000 each). Motorcycles only take the tires. No shop in the game sells these, and they're strong.
+- `everything_free`: lots, registration, deliveries, repairs and everything at Rafi's cost nothing.
+
+The settings need `rgvi-loadout.asi`, and hold for every save. If the file goes missing the mod makes a new one, all off.
 
 **Presets** are the game's own factory versions of each model, standouts first (the Valiant Tempesta, the Enforcer
 Coquette, the Peppermint Stanier...): preview any of them, buy one and the car takes its name. Police and other
@@ -94,8 +104,8 @@ Version 0.14.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.m
    as phone-kit says.
 2. Download `real-garages-vi-<version>.zip` from the releases.
 3. Copy what's in its `scripts` folder into the game's VISE `scripts` folder (the one with `phone_kit` in it),
-   keeping the folders, and replace any files it asks about. Copy the two files in its `plugins` folder into VISE's
-   `plugins` folder: `rgvi-loadout.asi` puts the game's Loadout in your Sunshine cars' trunks, and `rgvi-jammer.asi`
+   keeping the folders, and replace any files it asks about. Copy the three files in its `plugins` folder into VISE's
+   `plugins` folder (updating? keep your own `real-garages-vi.ini` if you changed it): `rgvi-loadout.asi` puts the game's Loadout in your Sunshine cars' trunks, and `rgvi-jammer.asi`
    is Rafi's tracker jammer. `rgvi-loadout.asi` also builds Rafi's fresh cars for police and other second-kit
    presets; without it Rafi can't build those and gives your money back. The rest of the mod works without them.
 4. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
@@ -109,7 +119,7 @@ Delete these from the `scripts` folder:
 - `real_garages.luau` and `real_garages_garage.luau`
 - `lib\real_garages_*.luau`
 - `phone_kit\apps\sunshine\`
-- `rgvi-jammer.asi` and `rgvi-loadout.asi` from the `plugins` folder
+- `rgvi-jammer.asi`, `rgvi-loadout.asi` and `real-garages-vi.ini` from the `plugins` folder
 - `.data\real_garages.json` (your cars' paint and parts) and `.data\real_garages_garage.json` (Rafi's book),
   only if you won't reinstall
 
@@ -150,8 +160,8 @@ that the game ignores; reinstall and everything is back as you left it. Without 
 - **Rafi's Garage, some slots can't go back to stock:** paints, colourways, tints, wheels and kits like Race Prep
   have no Stock row, because taking those parts off never shows on the car. Pick one you like, or use Back to
   Factory Look (which refunds what you spent on that car).
-- **Rafi's book** lives in the mod's own data, not the save, so it's shared by every playthrough. A car only the
-  game registered is booked by model (two of the same model share a book).
+- **Rafi's book** lives in the mod's own data, not the save: what he's written down stays if you go back to an older
+  save. A car only the game registered is booked by model (two of the same model share a book).
 - **Some of Rafi's extra parts won't fit:** parts from a model's other factory versions show in slots the shop
   list leaves empty; the game refuses some of them, and those are marked WON'T FIT once previewed (until the
   scripts reload). Some of those slots have rough names, straight from the game's files.
@@ -180,11 +190,15 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 - Tests: `luau tests/core_test.luau` (the [Luau CLI](https://github.com/luau-lang/luau/releases)), plus an in-game
   run before a release: see [docs/TESTING.md](docs/TESTING.md).
-- `tools/install.ps1 -Dev` also installs the Field Tools (in the app's About page), for placing a lot's spaces.
+- `tools/install.ps1 -Dev` also installs a dev tools app (`dev/scripts`), for marking spots and placing a lot's spaces. Which tools
+  it shows is set in `dev/scripts/lib/real_garages_dev.luau`.
 - `tools/package.ps1` builds the release zip.
 
 ## Changes
 
+- **Next release** (in the source, not in a download yet): a settings file with `armored_vehicles` and `everything_free`,
+  both off; Repair for a damaged vehicle near you, and Replace for a wrecked one; Rafi's records are kept per playthrough;
+  notices in Rafi's menu show in full, and the Presets page warns that a preset takes armor off.
 - **0.14.0:** more at Rafi's, and more trunks. Rafi lists the liveries and parts a model takes but the game's shops
   leave out (72 liveries on the Shifter), and engine and transmission upgrades for land vehicles that never had any
   (Stockade, Mule); some nameless slots have names now (Frame Color, Turn Signal Tint). Vehicles the game gives no

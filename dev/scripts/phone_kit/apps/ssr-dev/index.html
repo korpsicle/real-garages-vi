@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SSR Dev</title>
+<style>
+  /* Dev tools for Real Garages VI: only the tools switched on in lib/real_garages_dev.luau. Never released. */
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #14161B; color: #ECEDEF; color-scheme: dark;
+    font: 400 15px/1.35 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+  body { padding: 48px 14px 24px; }
+  h1 { font-size: 20px; margin: 0 4px 12px; }
+  #tools { display: flex; flex-direction: column; gap: 8px; }
+  button { font: inherit; font-weight: 700; color: inherit; background: #242832; border: 2px solid transparent;
+    border-radius: 14px; padding: 14px; text-align: left; outline: none; }
+  button:focus, button.pk-focus { border-color: #FFB627; }
+  #out { margin: 14px 4px 0; font: 13px/1.45 Consolas, monospace; color: #A9AFBC; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #out.bad { color: #FF8A7A; }
+</style>
+</head>
+<body>
+<h1>Dev Tools</h1>
+<div id="tools"></div>
+<div id="out">Asking the script…</div>
+<script>
+  const BUTTONS = [
+    ['mark', 'ssr.dev_mark', 'Mark this spot'],
+    ['slots', 'ssr.dev_add_slot', 'Place slot here'],
+    ['slots', 'ssr.dev_reset_slots', 'Reset slots'],
+    ['bay', 'ssr.dev_bay', "Put Rafi's bay here"],
+    ['bay', 'ssr.dev_bay_reset', "Rafi's bay back to default"],
+    ['messages', 'ssr.dev_replay_msgs', "Replay Marv's messages"],
+    ['driver', 'ssr.dev_fire_driver', 'Let the driver go'],
+  ];
+  const out = document.getElementById('out'), box = document.getElementById('tools');
+  const tell = (text, bad) => { out.textContent = text; out.classList.toggle('bad', !!bad); };
+  // one page: B always leaves (phone-kit's own B goes to a blank page in any app but the session's first)
+  addEventListener('phone-back', (e) => { e.preventDefault(); phone.close(); });
+  const why = (e) => (e && e.message ? e.message : String(e));
+  phone.call('ssr.dev_tools').then((on) => {
+    for (const [tool, fn, label] of BUTTONS) {
+      if (!on || !on[tool]) continue;
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.addEventListener('click', () => phone.call(fn).then((v) => tell(v), (e) => tell(why(e), true)));
+      box.appendChild(b);
+    }
+    tell(box.firstChild ? 'Stand where it should be, facing the way it should face.' : 'No tools are switched on.');
+    if (box.firstChild) box.firstChild.focus();
+  }, (e) => tell(why(e), true));
+</script>
+</body>
+</html>

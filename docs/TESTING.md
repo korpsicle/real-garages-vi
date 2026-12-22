@@ -89,7 +89,24 @@ and after each step glance at the app and at `vise.log`.
 20. **Long vehicles at Rafi's** (0.14.0). A Taco Van (9.0 m) goes up to the roof, sits clear of everything there, and
     comes back lined up along the alley, clear of the walls, without the door taking it in again. A car or a Mule still
     comes back facing out of the door.
-21. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
+21. **Armor** (after 0.14.0). With `armored_vehicles=no`, Rafi has no Armor group. Set it to yes and
+    restart. At Rafi's in a car, a truck and a motorcycle: Armor lists Body Armor (4 levels), Bulletproof
+    Tires and Bulletproof Glass, only the tires on the motorcycle, and nothing says WON'T FIT. Buy them and shoot the tires,
+    windows and body, next to the same car without. Park it, load the save: still on. Back to Factory Look takes them off and
+    pays them back.
+22. **Rafi's book per playthrough** (after 0.14.0). Buy a part, then load a save from another playthrough: its cars don't show
+    that spending at Back to Factory Look. Go back: it's still there.
+23. **Settings file** (after 0.14.0). Delete `plugins\real-garages-vi.ini` and start the game: it's back, both settings no, and
+    prices are normal. With `everything_free=yes`: lots, Deliver to me, and everything at Rafi's say Free, and the bank
+    balance doesn't move. Back to no: the prices are back. Something bought before still refunds what it cost; something had
+    for free refunds nothing.
+24. **Repair, replace, deliver** (after 0.14.0). Beside an undamaged car: no button. Damage it: Repair, with a price; the
+    phone goes away, the view tilts up at the sky and back, and the car is whole. Sitting in it works too, moving doesn't.
+    Blow it up: Wrecked, and Replace: same shot, and a new one stands there with its paint, parts and armor, the wreck gone,
+    one car and not two. Leave a damaged or wrecked one over 500 ft away: Deliver to me, and it comes repaired.
+25. **Notices at Rafi's** (after 0.14.0). The line under the list shows in full, over several lines, also for a car that isn't
+    registered. In a registered car, Presets warns that a preset takes armor off.
+26. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
     messages in the phone's own Messages, no stray markers. Put the mod back: everything is as it was.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

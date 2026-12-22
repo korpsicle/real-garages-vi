@@ -98,6 +98,7 @@
   .chip.out { background: var(--orange); }
   .chip.with_you { background: var(--navy); }
   .chip.home { background: #8A86A8; }
+  .chip.wrecked { background: #B3392F; }
   .chip.coming { background: var(--orange); }
   .chip.delivered { background: var(--teal); }
 
@@ -181,7 +182,7 @@
     background: radial-gradient(circle at 50% 110%, #FFC75A, #F47B20 45%, #8C3E7A 80%, #2A2350); color: #fff; }
   .hero svg { width: 96px; height: 96px; filter: drop-shadow(0 6px 10px rgba(0,0,0,.35)); }
   .hero.parked { background: radial-gradient(circle at 50% 110%, #8EF0D7, #22BFA0 45%, #167A79 80%, #1E1B3A); }
-  .hero.with_you, .hero.out, .hero.home, .hero.delivered { background: radial-gradient(circle at 50% 110%, #FFC75A, #F47B20 45%, #8C3E7A 80%, #2A2350); }
+  .hero.with_you, .hero.wrecked, .hero.out, .hero.home, .hero.delivered { background: radial-gradient(circle at 50% 110%, #FFC75A, #F47B20 45%, #8C3E7A 80%, #2A2350); }
   .h1 { font-size: 24px; font-weight: 800; margin: 12px 4px 0; line-height: 1.15; }
   .h1 + .d { margin: 2px 4px 0; color: var(--muted); font-size: 14px; }
   .facts { margin-top: 12px; }
@@ -355,7 +356,7 @@
     <div class="fine" style="text-align:center">Marv's messages stay in this app, not in your phone's Messages.</div>
   </section>
 
-  <!-- About & field tools -->
+  <!-- About -->
   <section class="screen" id="s-tools" hidden>
     <div class="section">About</div>
     <div class="fine" style="margin-top:0">Sunshine Storage &amp; Registry is the Real Garages VI mod. Your vehicles are on file
@@ -364,44 +365,6 @@
     <div class="about" id="about2"></div>
     <div class="section">Activity</div>
     <ul class="log" id="notes"></ul>
-    <div id="dev-tools" hidden>
-    <div class="section">Field Tools</div>
-    <div class="fine" style="margin-top:0">For setting up lots. Stand where a car should park, facing the way it should face.</div>
-    <div class="gap" style="height:8px"></div>
-    <div class="stack">
-      <button class="btn ghost small" id="dev-mark">Mark this spot (new lot)</button>
-      <div class="pair">
-        <button class="btn ghost small" id="dev-bay">Put Rafi's bay here</button>
-        <button class="btn ghost small" id="dev-bay-reset">Bay back to default</button>
-      </div>
-      <button class="btn ghost small" id="dev-preset">Next factory preset on this car (test)</button>
-      <div class="pair">
-        <button class="btn ghost small" id="dev-add">Place slot here</button>
-        <button class="btn ghost small" id="dev-reset">Reset slots</button>
-      </div>
-      <button class="btn ghost small" id="dev-air">Aircraft sizes &amp; search (lab)</button>
-      <button class="btn ghost small" id="dev-inspect">Inspect car (lab)</button>
-      <button class="btn ghost small" id="dev-owned">Mark as owned (lab)</button>
-      <button class="btn ghost small" id="dev-setup">Equip trunk setup (lab)</button>
-      <button class="btn ghost small" id="dev-decor">Set decorator (lab)</button>
-      <button class="btn ghost small" id="dev-watch">Watch scripts on/off (lab)</button>
-      <button class="btn ghost small" id="dev-owner-read">Read owner record (lab)</button>
-      <button class="btn ghost small" id="dev-owner-copy">Copy owner record here (lab)</button>
-      <button class="btn ghost small" id="dev-decor-read">Read decorators: game car (lab)</button>
-      <button class="btn ghost small" id="dev-decor-copy">Copy decorators here (lab)</button>
-      <button class="btn ghost small" id="dev-trunk-objects">Trunk objects (lab)</button>
-      <button class="btn ghost small" id="dev-propsets">Prop sets: list &amp; delete (lab)</button>
-      <button class="btn ghost small" id="dev-trunk-move">Move trunk objects here (lab)</button>
-      <button class="btn ghost small" id="dev-trunk-copy">Copy trunk objects here (lab)</button>
-      <button class="btn ghost small" id="dev-cargo">Clear cargo (lab)</button>
-      <button class="btn ghost small" id="dev-item-link">Link to the game's item (lab)</button>
-      <button class="btn ghost small" id="dev-item-unlink">Unlink this car (lab)</button>
-      <button class="btn ghost small" id="dev-stash-prompt">Stash interaction on/off (lab)</button>
-      <button class="btn ghost small" id="dev-replay">Replay Marv's messages</button>
-      <button class="btn ghost small" id="dev-fire">Let the driver go</button>
-    </div>
-    <ul class="log" id="cars-debug" style="margin-top:12px"></ul>
-    </div>
   </section>
 </main>
 
@@ -422,6 +385,7 @@
   const VERSION = '0.14.0'; // keep in step with the repo's VERSION file
   const $ = (id) => document.getElementById(id);
   const dollars = (n) => '$' + Number(n).toLocaleString('en-US');
+  const price = (n) => (Number(n) === 0 ? 'Free' : dollars(n));
   const why = (e) => (e && e.message ? e.message : String(e));
   const show = (el, on) => { if (el.hidden === !!on) el.hidden = !on; };
   const setText = (el, t) => { t = t == null ? '' : String(t); if (el.textContent !== t) el.textContent = t; };
@@ -471,7 +435,7 @@
   const spacesLine = (l) => l.spaces_text || `${l.slots} ${unitOf(l)[3]}${l.slots === 1 ? '' : 's'}${l.max_ft ? ` · up to ${l.max_ft} ft` : ''}`;
   // "Boat, 39 ft", "Helicopter, 44 ft", else the category
   const sizeLine = (o) => o.armed ? `${o.armed.label}, ${o.air.feet} ft` : o.boat ? `Boat, ${o.boat.feet} ft` : o.air ? `${o.air.what}, ${o.air.feet} ft` : o.category;
-  const STATE = { parked: 'Parked', with_you: 'With you', out: 'Out', home: 'Going home', delivered: 'Delivered' };
+  const STATE = { parked: 'Parked', with_you: 'With you', out: 'Out', wrecked: 'Wrecked', home: 'Going home', delivered: 'Delivered' };
   // a car on its way to you shows as that, whatever it was before
   const stateOf = (c) => (c.coming != null ? 'coming' : c.state);
   const stateName = (c) => (c.coming != null ? 'On its way' : STATE[c.state] || 'Out');
@@ -491,6 +455,13 @@
     if (el) el.setAttribute('autofocus', '');
   }
   const go = (hash) => { location.hash = hash; };
+  // B on the home page leaves the app. phone-kit's own B remembers only the first app opened in a session, so with a
+  // second app installed it went back in history to a blank grey page instead (2026-12-22).
+  addEventListener('phone-back', (e) => {
+    if (document.querySelector('dialog[open]') || route().name !== 'home') return;
+    e.preventDefault();
+    phone.close();
+  });
   addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
 
   // where focus starts on a screen: the newest message in the conversation, else the first button
@@ -504,7 +475,7 @@
   let sheetDone = null;
   function confirmSheet({ k, t, d, amount, yes, danger }) {
     setText($('sh-k'), k); setText($('sh-t'), t); setText($('sh-d'), d || '');
-    setText($('sh-amount'), amount == null ? '' : dollars(amount)); show($('sh-amount'), amount != null);
+    setText($('sh-amount'), amount == null ? '' : price(amount)); show($('sh-amount'), amount != null);
     const bank = last && last.bank >= 0 ? last.bank : null;
     setText($('sh-bal'), amount != null && bank != null ? `Bank balance ${dollars(bank)} · after ${dollars(bank - amount)}` : '');
     setText($('sh-yes'), yes);
@@ -582,6 +553,7 @@
     if (c.state === 'delivered') return c.away != null ? `Delivered · ${imperial(c.away)} from you` : 'Delivered near you';
     if (c.state === 'parked') return `${c.lot_name} · ${c.space || ('Space ' + c.slot)}`;
     if (c.state === 'with_you') return 'Out with you';
+    if (c.state === 'wrecked') return c.away != null ? `Wrecked, ${imperial(c.away)} from you` : 'Wrecked';
     if (c.state === 'home') return `On its way back to ${c.lot_name}`;
     return c.away != null ? `Left ${imperial(c.away)} from you` : 'Out · last seen with you';
   }
@@ -640,7 +612,7 @@
   }
 
   function fill(s, r) {
-    for (const el of document.querySelectorAll('.llc-fee')) setText(el, dollars(s.llc_fee));
+    for (const el of document.querySelectorAll('.llc-fee')) setText(el, (el.tagName === 'B' ? dollars : price)(s.llc_fee));
     show($('paid'), !!s.llc); show($('form-llc'), !s.llc);
     if (!s.llc) return;
 
@@ -672,12 +644,12 @@
       setText(el.querySelector('.big'), o.title);
       if (kind === 'ok') {
         setText(el.querySelector('.d'), `${sizeLine(o)} · kept at ${o.lot}`);
-        setText(el.querySelector('.fee'), dollars(o.fee) + (o.estimate ? ' est.' : ''));
+        setText(el.querySelector('.fee'), price(o.fee) + (o.estimate ? ' est.' : ''));
       } else if (kind === 'registered') {
         setText(el.querySelector('.k'), 'On file'); setText(el.querySelector('.d'), 'This vehicle is registered with Sunshine.');
       } else {
         setText(el.querySelector('.k'), 'Not registered');
-        setText(el.querySelector('.d'), [sizeLine(o), o.fee != null ? `${o.off_books ? 'Off the books' : 'Registration'} ${dollars(o.fee)}${o.estimate ? ' (est.)' : ''}` : '', o.tracker ? '' : o.why].filter(Boolean).join(' · '));
+        setText(el.querySelector('.d'), [sizeLine(o), o.fee != null ? `${o.off_books ? 'Off the books' : 'Registration'} ${price(o.fee)}${o.estimate ? ' (est.)' : ''}` : '', o.tracker ? '' : o.why].filter(Boolean).join(' · '));
       }
       // a tracker on the car: Marv won't take it until Rafi has it out (red icon advanced, yellow standard, as the HUD)
       const trk = el.querySelector('.trk');
@@ -693,7 +665,7 @@
     }
 
     // vehicles
-    const carSort = (c) => ({ with_you: 0, coming: 1, delivered: 1, out: 2, home: 3, parked: 4 }[stateOf(c)] ?? 5);
+    const carSort = (c) => ({ with_you: 0, coming: 1, delivered: 1, wrecked: 2, out: 2, home: 3, parked: 4 }[stateOf(c)] ?? 5);
     const cars = [...s.cars].sort((a, b) => carSort(a) - carSort(b) || a.id - b.id);
     keyedList($('cars'), cars, (c) => {
       return row(vIcon(c), () => go('car/' + c.id));
@@ -742,7 +714,7 @@
       setText(ban, l.owned ? 'Sold' : 'For Sale');
       ban.className = 'banner' + (l.owned ? '' : ' sale');
       setText(el.querySelector('.big'), l.name);
-      setText(el.querySelector('.price'), dollars(l.price)); show(el.querySelector('.price'), !l.owned);
+      setText(el.querySelector('.price'), price(l.price)); show(el.querySelector('.price'), !l.owned);
       show(el.querySelector('.owned'), l.owned);
       setText(el.querySelector('.blurb'), l.blurb || ''); show(el.querySelector('.blurb'), !!l.blurb);
       setText(el.querySelector('.sp'), spacesLine(l));
@@ -758,7 +730,7 @@
         setText($('lot-name'), l.name);
         setText($('lot-banner'), l.owned ? 'Owned' : 'For Sale');
         $('lot-banner').className = 'banner' + (l.owned ? '' : ' sale');
-        setText($('lot-buy'), 'Buy · ' + dollars(l.price)); show($('lot-buy'), !l.owned);
+        setText($('lot-buy'), 'Buy · ' + price(l.price)); show($('lot-buy'), !l.owned);
         show($('lot-cars-k'), l.owned); show($('lot-cars'), l.owned); show($('lot-bar'), l.owned);
         setText($('lot-blurb'), l.blurb || ''); show($('lot-blurb'), !!l.blurb);
         setText($('lot-spaces'), l.owned ? `${l.used} of ${l.slots} ${unit(l, l.slots)} used`
@@ -799,9 +771,9 @@
         const q = c.quote || {};
         setText($('car-spent'), dollars(c.spent || 0));
         setText($('car-cond'), q.damage > 0 ? (q.damage >= 95 ? 'Wrecked' : `${100 - q.damage}%`) : 'Like new');
-        setText($('car-deliver'), 'Deliver to me · ' + (q.free ? 'free run' : dollars(q.total || 0)));
-        // aircraft fly in: Sunshine never delivers them
-        show($('car-deliver'), !isAir(c) && c.state !== 'with_you' && c.state !== 'delivered' && c.coming == null);
+        setText($('car-deliver'), ({ repair: 'Repair', replace: 'Replace' }[q.action] || 'Deliver to me') + ' · ' + (q.free ? 'free run' : price(q.total || 0)));
+        // near you it's fixed or replaced on the spot, else delivered; aircraft fly in and are never delivered
+        show($('car-deliver'), !!q.action && c.coming == null && !(q.action === 'deliver' && c.state === 'with_you'));
         setText($('car-gps'), c.state === 'parked' ? `Set GPS to ${c.space || 'its space'}` : 'Set GPS to it');
         show($('car-gps'), c.state !== 'with_you' && c.coming == null);
         if (c.coming != null) setText($('car-hint'), isBoat(c) ? 'Sunshine is bringing it round by water, as close as it can get to you. It\'ll be marked on your map.' : 'Sunshine is bringing it to a road near you. It\'ll be marked on your map.');
@@ -813,6 +785,9 @@
             : 'Bring it back to a free space at your lot to park it, or leave it anywhere: Sunshine collects it once you\'ve moved on.',
           out: 'Sunshine collects it once you\'re in another vehicle and a quarter mile away from it.',
           home: 'Sunshine is bringing it back to its space.',
+          wrecked: q.action === 'replace' ? 'Sunshine can replace it right here, with its paint and parts.'
+            : isAir(c) ? 'Go to it to have it replaced. Sunshine doesn\'t deliver aircraft.'
+            : 'Have it delivered: it comes back rebuilt, with its paint and parts.',
         }[c.state] || '');
       }
     }
@@ -828,14 +803,11 @@
     show($('to-driver'), !!dr && (dr.hired || dr.offered));
     if (dr) {
       setText($('driver-t'), dr.hired ? dr.name : 'Hire a driver');
-      setText($('driver-d'), dr.hired ? `${dr.left} of ${dr.per_day} free runs left today` : `${dr.name} · driver & mechanic · ${dollars(dr.price)}`);
+      setText($('driver-d'), dr.hired ? `${dr.left} of ${dr.per_day} free runs left today` : `${dr.name} · driver & mechanic · ${price(dr.price)}`);
       // hired, it's just his status: nothing to open
       show($('driver-chev'), !dr.hired);
       $('to-driver').classList.toggle('info', !!dr.hired);
     }
-    show($('dev-tools'), !!s.dev);
-    setText($('tools-t'), s.dev ? 'About & Field Tools' : 'About');
-    setText($('tools-d'), s.dev ? 'Activity, version, lot setup' : 'Activity, version');
     const sp = s.spending || { total: 0, kinds: [], recent: [] };
     const kinds = list(sp.kinds), recent = list(sp.recent);
     setText($('spend-d'), sp.total > 0 ? `${dollars(sp.total)} all told` : 'Fees, deliveries and repairs');
@@ -908,12 +880,6 @@
       notes.dataset.text = text; notes.innerHTML = '';
       for (const n of s.notes) { const li = document.createElement('li'); li.textContent = n; notes.appendChild(li); }
     }
-    const dbg = $('cars-debug');
-    const dtext = s.cars.map((c) => `${c.title}: ${c.where.replace(/(\d+) m\b/, (_, m) => imperial(+m))}`).join('\n');
-    if (dbg.dataset.text !== dtext) {
-      dbg.dataset.text = dtext; dbg.innerHTML = '';
-      for (const n of dtext ? dtext.split('\n') : []) { const li = document.createElement('li'); li.textContent = n; dbg.appendChild(li); }
-    }
   }
 
   // ---- actions ------------------------------------------------------------------------------------------------
@@ -955,11 +921,22 @@
     const c = last && last.cars.find((x) => String(x.id) === route().id);
     if (!c) return;
     const q = c.quote || {};
+    if (q.action === 'repair' || q.action === 'replace') {
+      const rep = q.action === 'repair';
+      if (!q.free && q.total > 0) {
+        const ok = await confirmSheet({ k: 'Sunshine Repairs', t: `${rep ? 'Repair' : 'Replace'} the ${c.title}?`,
+          d: rep ? 'Fixed right where it stands.' : 'The wreck goes, and yours is back in its place with its paint and parts.',
+          amount: q.total, yes: rep ? 'Pay & Repair' : 'Pay & Replace' });
+        if (!ok) return;
+      }
+      if (await act('ssr.deliver', [c.id])) phone.close(); // the phone goes away for the look at the sky
+      return;
+    }
     if (!q.free && q.total > 0) {
-      const parts = [`Delivery ${dollars(q.delivery)} (${q.miles} mi)`];
+      const parts = [`Delivery ${price(q.delivery)} (${q.miles} mi)`];
       if (q.repair > 0) parts.push(`repairs ${dollars(q.repair)}`);
       const ok = await confirmSheet({ k: 'Sunshine Delivery', t: `Deliver the ${c.title}?`,
-        d: parts.join(' + ') + '. Cash to the driver. Brought to a road near you and marked on your map.', amount: q.total, yes: 'Pay & Deliver' });
+        d: parts.join(' + ') + (q.total ? '. Cash to the driver. Brought' : '. Brought') + ' to a road near you and marked on your map.', amount: q.total, yes: q.total ? 'Pay & Deliver' : 'Deliver' });
       if (!ok) return;
     }
     const dr = last.driver;
@@ -982,36 +959,10 @@
     if (ok) act('ssr.hire_driver', [], `${dr.name} is on the payroll.`, `${dr.name} is on the payroll.`.slice(0, 40));
   }
   $('to-driver').addEventListener('click', () => { if (last && last.driver && !last.driver.hired) hireDriver(); });
-  $('dev-fire').addEventListener('click', () => act('ssr.dev_fire_driver', [], "The driver's gone; Marv will offer again."));
   $('to-market').addEventListener('click', () => go('market'));
   $('to-mail').addEventListener('click', () => go('mail'));
-  $('dev-watch').addEventListener('click', () => act('ssr.dev_watch', [], 'Script watch toggled: see the log.'));
-  $('dev-owner-read').addEventListener('click', () => act('ssr.dev_owner_read', [], 'Owner record read: see the log.'));
-  $('dev-decor-read').addEventListener('click', () => act('ssr.dev_decor_read', [], 'Decorators read: see the log.'));
-  $('dev-stash-prompt').addEventListener('click', () => act('ssr.dev_stash_prompt', [], 'Stash interaction toggled: see the trunk.'));
-  $('dev-item-unlink').addEventListener('click', () => act('ssr.dev_item_unlink', [], 'Unlinked: try the trunk.'));
-  $('dev-item-link').addEventListener('click', () => act('ssr.dev_item_link', [], 'Linked: try the trunk.'));
-  $('dev-trunk-objects').addEventListener('click', () => act('ssr.dev_trunk_objects', [], 'Listed: see vise.log.'));
-  $('dev-propsets').addEventListener('click', () => act('ssr.dev_propsets', [], 'Done: try the trunk.'));
-  $('dev-trunk-move').addEventListener('click', () => act('ssr.dev_trunk_move', [], 'Moved: try both trunks.'));
-  $('dev-trunk-copy').addEventListener('click', () => act('ssr.dev_trunk_copy', [], 'Asked for: try the trunk in a moment.'));
-  $('dev-cargo').addEventListener('click', () => act('ssr.dev_cargo', [], 'Cargo cleared: try the trunk.'));
-  $('dev-decor-copy').addEventListener('click', () => act('ssr.dev_decor_copy', [], 'Decorators copied: try the trunk.'));
-  $('dev-owner-copy').addEventListener('click', () => act('ssr.dev_owner_copy', [], 'Owner record copied: try the trunk.'));
-  $('dev-setup').addEventListener('click', () => act('ssr.dev_setup', [], 'Trunk setup equipped: try the trunk.'));
-  $('dev-decor').addEventListener('click', () => act('ssr.dev_decor', [], 'Decorator set: try the trunk.'));
-  $('dev-owned').addEventListener('click', () => act('ssr.dev_owned', [], 'Marked as owned: try the trunk.'));
-  $('dev-air').addEventListener('click', () => act('ssr.dev_air', [], 'Aircraft lab done: see the log.'));
-  $('dev-inspect').addEventListener('click', () => act('ssr.dev_inspect', [], 'Inspected: see the log.'));
-  $('dev-replay').addEventListener('click', () => act('ssr.dev_replay_msgs', [], "Marv's messages will arrive again."));
   $('to-tools').addEventListener('click', () => go('tools'));
   $('to-spend').addEventListener('click', () => go('spend'));
-  $('dev-mark').addEventListener('click', () => act('ssr.dev_mark', [], 'Spot marked (see the log).'));
-  $('dev-bay').addEventListener('click', () => act('ssr.dev_bay', [], "Rafi's bay is here now."));
-  $('dev-preset').addEventListener('click', () => act('ssr.dev_preset', [], 'Preset applied (see the log).'));
-  $('dev-bay-reset').addEventListener('click', () => act('ssr.dev_bay_reset', [], "Rafi's bay is back at Chip's."));
-  $('dev-add').addEventListener('click', () => act('ssr.dev_add_slot', [], 'Slot placed.'));
-  $('dev-reset').addEventListener('click', () => act('ssr.dev_reset_slots', [], 'Slots reset.'));
 
   hydrate(document);
 

@@ -88,7 +88,7 @@ A garage system that feels like part of the game:
 1. **As close to vanilla as possible.** The game's own phone, prompts, notices, blips and money. No overlay where the
    game has a way to show it.
 2. **Data over code.** Lots, slots, NPCs and fees are data files. A new lot or a price fix is an edit, not a rebuild.
-3. **One core, many front ends.** The phone app, Rafi's Garage and the Field Tools go through the same core actions, as
+3. **One core, many front ends.** The phone app, Rafi's Garage and the dev tools go through the same core actions, as
    would an NPC if one is ever added (see "no attendant" below).
 4. **A vehicle is always in exactly one state:** `parked` (at a lot) or `out` (in the world). No duplicates, ever. A car that's `out` belongs to the game (its "last car" system): we never delete it.
    It's back at the lot once the player used another car and it's gone, or when driven onto its slot
@@ -130,7 +130,9 @@ game code it touches byte for byte and does nothing if it doesn't match. Nothing
 ## Data model
 Lots are in `lib/real_garages_data.luau` (VISE Luau has no file reading, so data is a Luau table; editing it is still
 an edit, not a build): id, name, price, kinds, radius (how close you must be to register there), slots as
-`{ x, y, z, heading }` (radians). The app's field tools place slots in game and log the lines to paste.
+`{ x, y, z, heading }` (radians). The dev tools app (`dev/scripts`, 2026-12-22, before that in
+Sunshine's About page) marks spots and places slots in game and logs the lines to paste. It has its own tile, shows only the
+tools switched on in `real_garages_dev.luau`, and sits outside `mod/`, so a release can't include it.
 
 Per save (the ledger, in the save blob, at most 4096 bytes; the format is at the top of `lib/real_garages_core.luau`):
 LLC, owned lots, a playthrough id, Rafi's hire and free runs, Marv's messages, spending (totals, per car, the last 12
@@ -142,8 +144,11 @@ Looks (in `vise.storage`, 64 KiB, append-only): base64 of the fitted part hashes
 fully modded car is about 1 KB. When the store passes 48 KB the oldest looks go, first those no save uses, then those only
 another save uses (0.10.3: each save's looks are remembered by its playthrough id).
 
-Rafi's book (what each car has had done, for the refund) is in his script's own `vise.storage`, keyed by Sunshine's car id
-and model. It isn't per playthrough yet: a known limit.
+Rafi's book (what each car has had done, for the refund) is in his script's own `vise.storage`, keyed by the
+playthrough id, Sunshine's car id and model (`1a2b3c4d:ss:22:mule`; `...:game:<model>` for a car only the game registered).
+Up to 0.14.0 the key had no playthrough id, so one save's car could show another's spending (2026-12-22). Such an entry
+doesn't say whose it is and is worth a refund, so it's carried over only when something in its log is on the car, and stays
+unused otherwise. A save with no Sunshine car gets its id at the first purchase at Rafi's.
 
 ## Fees
 **Registration matches the game's own fee, 1:1** (decided 2026-12-17): what the game's scanner quotes for that model.
@@ -188,6 +193,17 @@ arguments are only guessed so far). That would give every model's real fee.
 | Manatee Harbor Marina, Pier 3 | 1 slip, any length | $100,000 |
 | Southpoint Airfield | 1 stand up to 72 ft, 1 helipad | $350,000 |
 
+## Settings (2026-12-22)
+`plugins/real-garages-vi.ini`, two settings, both `no` by default. A file and not a page in the app: they're for players who
+don't mind the balance, and everyone else needn't see them (user). VISE scripts can't read files, so `rgvi-loadout.asi` (2.2.0)
+reads it, sends both with `rgvi.loadout.ready`, and makes the file when it's missing. Anything but yes, true, on or 1 is off,
+and so is everything without the plugin. The release includes the file; it's in the repo as `plugin/real-garages-vi.ini`, and
+the plugin holds the same text. Read when the game or the scripts start.
+- **`everything_free`:** every price Sunshine, Marv or Rafi asks is 0. One function per script decides (`cost` in
+  real_garages.luau, `s.free` in Rafi's), so prices shown and charged can't differ. Free things aren't booked, so nothing free
+  is ever refunded; what was paid before still is. Rafi's free runs aren't used up.
+- **`armored_vehicles`:** see Rafi's Garage.
+
 ## Rafi's Garage (0.10.0)
 **Why:** the game's shops refuse some models inside their own script, and no way in was found
 (research/mod-shop-door.md). So Sunshine has its own shop, at Euroform Automotive's back door, for any car.
@@ -202,6 +218,13 @@ arguments are only guessed so far). That would give every model's real fee.
 - **More than the game's shop lists** (2026-12-22): parts the car's own kit takes but the shop leaves out (871 liveries, most
   of them traffic's; not crash damage panels), and the game's generic engine and transmission upgrades on land vehicles
   whose shop has none. They change the sound too. No gearbox on electrics, nothing on pedal bikes.
+- **Armor** (2026-12-22): a group of its own with Body Armor (four levels), Bulletproof Tires and Bulletproof Glass, the
+  game's own parts that no shop lists (research/mod-parts.md). Only with `armored_vehicles=yes` (Settings, above): the
+  tires and glass can't be shot out and level 4 takes a great many bullets, which is out of balance and nothing the game sells (user). Flat prices, no class and no $10,000 cap: body
+  $60,000 / $90,000 / $120,000 / $150,000, tires and glass $150,000 each. Cars and trucks get all three, motorcycles only
+  tires, boats and aircraft none. They're ordinary parts, so they save with the look, and stay on a vehicle when the setting
+  goes back to no. Back to Factory Look takes them off itself, before the preset: no kit owns them, so the preset might leave them
+  on after the refund.
 - **Slots with no Stock row** (paint, colourway, tint, wheels, kits): taking such a part off never redraws the car
   (research/mod-parts.md).
 - **Repair** ($300 x class) shows only on a damaged car.
@@ -215,6 +238,8 @@ without one, and a saved look never includes one.
 ### Presets and standouts (0.13.0)
 - The Presets page lists every factory version the game has for the model, the named ones (**standouts**) first with a pink
   stripe; the app marks standout cars the same way. $4,000, a standout $6,000, times the car's class, same cap.
+- A preset takes bought armor off. Its price stays on the book, so Back to Factory Look pays it back; the Presets page says so.
+  Carrying armor over was turned down: too much code, above all for fresh-car builds (user, 2026-12-22).
 - **The car takes the name of the last preset bought**; parts fitted after keep it, Back to Factory Look clears it
   (decided 2026-12-21).
 - **A build on another mod kit** (police versions, Valiant Tempesta, Enforcer Coquette, Alpha Bison...) can't go on a car
@@ -268,7 +293,15 @@ storage starts empty (seen in game on a Patriot, 2026-12-22).
   session. Then, set a few seconds after the car appears: body health works (58% read back 54% a moment later);
   engine health below 1.0 wrecks a car we made, and 660 on the old 0-1000 scale is capped at full. So a parked
   car comes back with its body damage (weaker, no dents) but a healthy engine; the engine damage only counts
-  toward the repair bill. A wreck counts as fully damaged. Once you own land, Marv offers Rafi, driver & mechanic, for $25,000
+  toward the repair bill. A wreck counts as fully damaged.
+  Near you the app offers something else than delivery (2026-12-22, user; as Scooter Bros does): within `near_m` (150 m) of a
+  vehicle that's out, or at its lot, a damaged one gets Repair and a wrecked one Replace, for the repair alone or one of
+  Rafi's free runs; an undamaged one gets nothing. The view tilts up at the sky while it happens: our own camera, copied from
+  the game's view each frame, not the game's shot (which natives it uses isn't known). A wreck is always replaced by a new
+  one with its look, also on a delivery: no repair brings back a burnt-out shell. The old one goes under the ground first,
+  since the game may refuse to delete a car you've driven. A car wrecked in water is delivered instead. Aircraft can be
+  repaired and replaced, still not delivered. If you reach a vehicle before its delivery does, you're paid back.
+  Once you own land, Marv offers Rafi, driver & mechanic, for $25,000
   (one time): 5 free deliveries (repairs included) per in-game day, counted when the clock passes midnight. The
   offer's text also covers what the mod already does: cars at crime scenes are never impounded.
 - **M4 (v0.6.0, passed in game 2026-12-17):** more lots and their map markers.

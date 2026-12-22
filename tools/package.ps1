@@ -1,5 +1,5 @@
 # Builds the release zip: dist/real-garages-vi-<version>.zip, with scripts/ (what goes into the game's VISE scripts
-# folder, without the Field Tools), plugins/rgvi-jammer.asi, plugins/rgvi-loadout.asi, README.md, LICENSE and third_party/.
+# folder; the dev tools app is in dev/, outside it), plugins/rgvi-jammer.asi, plugins/rgvi-loadout.asi, plugins/real-garages-vi.ini, README.md, LICENSE and third_party/.
 #   powershell -File tools/package.ps1
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -14,7 +14,6 @@ $stage = Join-Path $root "dist\stage"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $stage 'scripts') | Out-Null
 Copy-Item -Path (Join-Path $root 'mod\scripts\*') -Destination (Join-Path $stage 'scripts') -Recurse
-Remove-Item (Join-Path $stage 'scripts\lib\real_garages_dev.luau') -ErrorAction SilentlyContinue
 # The plugins: Rafi's tracker jammer (0.11.0) and the trunk Loadout and new-car builds (0.12.0, 0.13.0). Build them first with plugin\build.cmd
 New-Item -ItemType Directory -Force (Join-Path $stage 'plugins') | Out-Null
 foreach ($p in @(@('rgvi-jammer.asi', 'rgvi_jammer.cpp'), @('rgvi-loadout.asi', 'rgvi_loadout.cpp'))) {
@@ -25,6 +24,7 @@ foreach ($p in @(@('rgvi-jammer.asi', 'rgvi_jammer.cpp'), @('rgvi-loadout.asi', 
 	}
 	Copy-Item $asi (Join-Path $stage 'plugins')
 }
+Copy-Item (Join-Path $root 'plugin\real-garages-vi.ini') (Join-Path $stage 'plugins') # the settings, everything off
 Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'LICENSE') $stage
 Copy-Item (Join-Path $root 'third_party') $stage -Recurse
 

@@ -371,11 +371,11 @@ function Core.damage(c: Car): number
 end
 
 -- What a delivery costs: (total, delivery, repair, free). With the driver hired and a free run left it's free.
--- reg_fee is the car's registration fee; miles from where the car is to you.
-function Core.delivery_cost(s: State, c: Car, data: any, reg_fee: number, miles: number): (number, number, number, boolean)
+-- reg_fee is the car's registration fee; miles from where the car is to you (nil: fixed where it stands, no delivery).
+function Core.delivery_cost(s: State, c: Car, data: any, reg_fee: number, miles: number?): (number, number, number, boolean)
 	local d = data.delivery
 	if s.driver and s.runs < data.driver.free_per_day then return 0, 0, 0, true end
-	local delivery = math.floor(d.base_fee + d.per_mile * miles + 0.5)
+	local delivery = if miles then math.floor(d.base_fee + d.per_mile * miles + 0.5) else 0
 	local repair = math.floor(Core.damage(c) * d.repair_pct * reg_fee + 0.5)
 	return delivery + repair, delivery, repair, false
 end
@@ -405,6 +405,40 @@ end
 function Core.fits(s: State): (boolean, number)
 	local n = #Core.encode(s)
 	return n <= Core.MAX_BYTES, n
+end
+
+-- Rafi's book ------------------------------------------------------------------------------------------------------
+-- What's been spent on each car at Rafi's, for the refund, is in his script's own storage. Its keys carry the
+-- playthrough's id, so another save's car with the same number and model has its own. nil: nothing to book under yet
+-- (no playthrough id, or a car on nobody's books). The second value is the key it had up to 0.14.0, without the id.
+function Core.book_key(book: string?, sunshine: any, game: boolean?, model: string?): (string?, string?)
+	local old = if sunshine then "ss:" .. tostring(sunshine) .. ":" .. tostring(model)
+		elseif game then "game:" .. tostring(model) else nil
+	return if old and book then book .. ":" .. old else nil, old
+end
+
+-- Whether a car's log ({ { "Slot: Part name", price }, ... }) speaks of anything that's on the car now.
+function Core.book_matches(log: any, on_car: { [string]: boolean }): boolean
+	if type(log) ~= "table" then return false end
+	for _, e in log do
+		local text = if type(e) == "table" and type(e[1]) == "string" then e[1] else ""
+		-- both a slot's name and a part's can hold a ": " of its own, so every tail is tried
+		local at = string.find(text, ": ", 1, true)
+		while at do
+			if on_car[string.sub(text, at + 2)] then return true end
+			at = string.find(text, ": ", at + 2, true)
+		end
+	end
+	return false
+end
+
+-- An entry from before the id was in the key doesn't say whose it is, and it's worth a refund: it moves to this
+-- playthrough only if something in its log is on the car. True when it moved (all is changed).
+function Core.book_claim(all: any, key: string, old: string, on_car: { [string]: boolean }): boolean
+	local b = all[old]
+	if all[key] ~= nil or type(b) ~= "table" or not Core.book_matches(b.log, on_car) then return false end
+	all[key], all[old] = b, nil
+	return true
 end
 
 return Core

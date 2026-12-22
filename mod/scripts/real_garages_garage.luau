@@ -1,7 +1,7 @@
 -- Real Garages VI: Rafi's Garage, a mod shop for any car the game's own shops turn away.
 --
--- Stop in Rafi's bay (Data.garage, or where Field Tools put it), press D-pad right: the car is held still, the camera
--- goes round it and a mod shop menu opens. Highlighting a part shows it on the car; A buys it (free for now), B goes
+-- Stop in Rafi's bay (Data.garage, or where the dev tools put it), press D-pad right: the car is held still, the camera
+-- goes round it and a mod shop menu opens. Highlighting a part shows it on the car; A buys it, B goes
 -- back and puts the slot back as it was. Any car can look; only a registered car (Sunshine's, or the game's) keeps
 -- parts. Leaving puts back every part that wasn't bought.
 --
@@ -15,6 +15,7 @@
 
 local G = require("real_garages_game")
 local Data = require("real_garages_data")
+local Core = require("real_garages_core")
 
 local TAG = "[rafi] "
 -- VISE drops log lines past 16 in one tick: lines wait here and go out a few a tick (on_tick flushes them)
@@ -33,7 +34,7 @@ local PITCH_MIN, PITCH_MAX = 3, 65 -- degrees above the car
 local REPEAT_FIRST_S, REPEAT_S = 0.35, 0.075 -- held d-pad: first repeat, then every
 local ROWS_SHOWN = 11
 local HIDE_GROUPS = { Advanced = true } -- rental, taxi ads, wear...: not things a mechanic sells
-local GROUP_ORDER = { "Performance", "Presets", "Body", "Wheels & Tires", "Paint & Wraps", "Lights", "Windows & Interior",
+local GROUP_ORDER = { "Performance", "Presets", "Armor", "Body", "Wheels & Tires", "Paint & Wraps", "Lights", "Windows & Interior",
 	"Plates", "Police & Emergency" }
 local HUD_ENABLED = "0xE51744387071BD00" -- the game's HUD on/off ("b->"), VISE's verified hash (photo mode uses it)
 local CAM_HASH = vise.joaat("DEFAULT_SCRIPTED_CAMERA")
@@ -101,7 +102,7 @@ local function part_name(h: number): string
 	return name
 end
 
--- Names from the game (research, Field Tools builds only): X on a part asks the game for its words two ways, its
+-- Names from the game (research, dev installs only): X on a part asks the game for its words two ways, its
 -- own hash as a text label (VISE::_GET_TEXT_LABEL) and every value _ITEMDATABASE_FILLOUT_UI_DATA writes for it.
 local function game_text(label: number): string?
 	local out = buffer.create(256)
@@ -617,6 +618,7 @@ local MORE_SLOTS: { [number]: { string } } = {
 	-- named in game by the user on a Stockade (2026-12-22)
 	[0x58EBCB76] = { "Paint & Wraps", "Frame Color" },
 	[0xD0FABDA3] = { "Lights", "Turn Signal Tint" },
+	[0xA4148D12] = { "Body", "Exhaust Tip Color" }, -- named in game by the user on a Shifter (2026-12-22)
 }
 
 -- Slots never shown: 9BBFB64C is a preset system (27 unnamed parts): each one repaints the car and swaps its suspension
@@ -684,6 +686,34 @@ local ENGINE_SLOT, GEARBOX_SLOT = 0x1324C9DA, 0x03BC4FB4
 local ENGINE_STAGES = { 0x13910C13, 0x21D5A89C, 0xEAB2BA57, 0x390A5705 }
 local GEARBOX_LEVELS = { 0xFB581211, 0x31CA7EF5, 0x20D4DD0A }
 for i, x in ENGINE_STAGES do preset_label[x] = "Engine Upgrade Stage " .. i end
+-- Armor (2026-12-22): the game's own armour parts, which no shop lists; plain parts, so they're saved and refunded like
+-- any other. Only with armored_vehicles=yes in the settings file: strong, and not something the game sells. For land vehicles; a motorcycle has no panels or glass to speak of, only tires.
+local ARMOR = {
+	{ slot = 0x76694229, name = "Body Armor", parts = { 0xCDFB47AB, 0xDB37E224, 0xF9951EE2, 0x06F8B9A9 },
+		labels = { "Armor Level 1", "Armor Level 2", "Armor Level 3", "Armor Level 4" } },
+	{ slot = 0xC496B855, name = "Bulletproof Tires", parts = { 0x814A5969 }, labels = { "Bulletproof Tires" }, bikes = true },
+	{ slot = 0xBF7DCC43, name = "Bulletproof Glass", parts = { 0xB8F23806 }, labels = { "Bulletproof Glass" } },
+}
+local armor_price: { [number]: number } = {} -- by part: flat prices, whatever the car
+do
+	local p = Data.garage.prices.armor
+	for i, x in ARMOR[1].parts do armor_price[x] = p.body[i] end
+	armor_price[ARMOR[2].parts[1]], armor_price[ARMOR[3].parts[1]] = p.tires, p.glass
+end
+local NO_ARMOR = { ["Boats"] = true, ["Planes"] = true, ["Helicopters"] = true, ["Trailers & Trains"] = true }
+local armor_slot: { [number]: any } = {}
+for _, a in ARMOR do
+	armor_slot[a.slot] = a
+	SLOT_INFO[a.slot] = { group = "Armor", name = a.name }
+	for i, x in a.parts do preset_label[x] = a.labels[i] end
+end
+
+local function armor_for(class: string?, hash: number): any
+	local a = armor_slot[hash]
+	if not a or not class or NO_ARMOR[class] or (class == "Motorcycles & Bicycles" and not a.bikes) then return nil end
+	return a
+end
+
 -- slots whose nameless parts are numbered ("Livery 12") rather than shown by hash
 local NUMBERED: { [number]: string } = { [0x805D8F10] = "Livery", [0x46268FEE] = "Livery", [0xD0FABDA3] = "Turn Signal Tint" }
 local extras: any = nil
@@ -737,11 +767,16 @@ local function build_slots(car: string): ({ string }, { [string]: { Slot } }, nu
 	for _, x in G.parts_on(car) or {} do on_car[x] = true; n_on += 1 end
 	say(string.format("car has %d parts the game lists", n_on))
 	local found = 0
-	local more = extras_for((garage(car) or {}).model_name)
-	for _, hash in G.slots_of(car) do
+	local papers = garage(car) or {}
+	local more = extras_for(papers.model_name)
+	local all = G.slots_of(car)
+	for _, a in ARMOR do
+		if not table.find(all, a.slot) then table.insert(all, a.slot) end
+	end
+	for _, hash in all do
 		local si = SLOT_INFO[hash] or unnamed_slot(car, hash)
 		if si and si.found then found += 1 end
-		if si and not HIDE_GROUPS[si.group] and hash ~= G.TRACKER_SLOT then -- a tracker is Rafi's paid job, not a part
+		if si and not HIDE_GROUPS[si.group] and not (armor_slot[hash] and not papers.armor) and hash ~= G.TRACKER_SLOT then -- a tracker is Rafi's paid job, not a part
 			local parts, why = G.slot_parts(car, hash)
 			if parts == nil then
 				-- the game's list call failed: stop at once (repeated faults can take the game down)
@@ -749,7 +784,14 @@ local function build_slots(car: string): ({ string }, { [string]: { Slot } }, nu
 				return {}, {}, 0
 			end
 			local extra = false
-			if (hash == ENGINE_SLOT and more.engine) or (hash == GEARBOX_SLOT and more.gearbox) then
+			local armor = armor_for(papers.class, hash)
+			if armor then
+				-- whatever the shop has for the slot, then ours (one that doesn't go on is marked WON'T FIT)
+				local list = table.clone(parts)
+				for _, x in armor.parts do if not table.find(list, x) then table.insert(list, x) end end
+				say(string.format("%s (%08X): %d from the shop, %d with ours", armor.name, hash, #parts, #list))
+				parts, extra = list, true
+			elseif (hash == ENGINE_SLOT and more.engine) or (hash == GEARBOX_SLOT and more.gearbox) then
 				parts = table.clone(if hash == ENGINE_SLOT then ENGINE_STAGES else GEARBOX_LEVELS)
 				extra = true
 				say(string.format("%s (%08X): the generic upgrades, the shop has none", si.name, hash))
@@ -814,8 +856,9 @@ end
 
 -- Prices and the per-car book --------------------------------------------------------------------------------------
 -- What each car has had done at Rafi's lives in this script's own storage (not the game save: Sunshine's room there is
--- tight): book[key] = { spent = total, log = { { part, price }, ... newest last, at most BOOK_LOG } }. The key is
--- Sunshine's id for its cars, the model for one only the game registered (no plate reader yet).
+-- tight): book[key] = { spent = total, log = { { part, price }, ... newest last, at most BOOK_LOG } }. The key
+-- (Core.book_key) is the playthrough's id, then Sunshine's id for its cars, the model for one only the game registered
+-- (no plate reader yet).
 local PRICES = Data.garage.prices
 local BOOK_LOG = 40
 
@@ -841,6 +884,9 @@ end
 
 -- index: the part's place in the slot's list (1 = first)
 local function price_of(s: any, slot: Slot, index: number): number
+	if s.free then return 0 end
+	local flat = armor_price[slot.parts[index] or 0]
+	if flat then return flat end
 	local step = math.min(1 + PRICES.step * (index - 1), PRICES.step_max)
 	local p = slot_base(slot) * class_mult(s) * step
 	p = math.floor(p / 50 + 0.5) * 50
@@ -849,18 +895,54 @@ end
 
 -- a whole build: a flat price by the car's class, a standout more (Data.garage.prices.preset / .standout)
 local function preset_price(s: any, p: any): number
+	if s.free then return 0 end
 	local base = if p.standout then (PRICES.standout or 6000) else (PRICES.preset or 4000)
 	return math.clamp(math.floor(base * class_mult(s) / 50 + 0.5) * 50, 50, PRICES.cap)
 end
 
+local function tracker_price(s: any): number
+	return if s.free then 0 else PRICES.tracker
+end
+
+-- a price on a menu row
+local function tag(n: number): string
+	return if n == 0 then "FREE" else money(n)
+end
+
 local function repair_price(s: any): number
+	if s.free then return 0 end
 	return math.clamp(math.floor(PRICES.repair * class_mult(s) / 50 + 0.5) * 50, 50, PRICES.cap)
 end
 
-local function book_key(papers: any): string?
-	if papers.sunshine then return "ss:" .. tostring(papers.sunshine) .. ":" .. tostring(papers.model_name) end
-	if papers.game then return "game:" .. tostring(papers.model_name) end
-	return nil
+local function make_book_id(): string?
+	if not vise.exports.has("real_garages.book_id") then return nil end
+	local ok, id = pcall(vise.exports.call, "real_garages.book_id")
+	return if ok and type(id) == "string" then id else nil
+end
+
+-- make: a playthrough without an id gets one now (a purchase needs it; a look round doesn't)
+local function book_key(papers: any, make: boolean?): string?
+	local id = papers.book or (if make then make_book_id() else nil)
+	return (Core.book_key(id, papers.sunshine, papers.game == true, papers.model_name))
+end
+
+-- An entry from up to 0.14.0, when the key had no playthrough in it: this car's, if what it lists is on the car.
+local function book_carry_over(car: string, papers: any, presets: any, ver: number?)
+	local _, old = Core.book_key(nil, papers.sunshine, papers.game == true, papers.model_name)
+	local all = vise.storage.get("book")
+	if not old or type(all) ~= "table" or type(all[old]) ~= "table" then return end
+	local on_car: { [string]: boolean } = {}
+	for _, x in G.parts_on(car) or {} do on_car[part_name(x)] = true end
+	for _, p in presets do if p.hash == ver then on_car[p.name] = true end end
+	if not Core.book_matches(all[old].log, on_car) then
+		say(string.format("book %s: an old entry, but nothing in it is on this car; left alone", old))
+		return
+	end
+	local key = book_key(papers, true)
+	if key and Core.book_claim(all, key, old, on_car) then
+		local ok, err = pcall(vise.storage.set, "book", all)
+		say(if ok then string.format("book %s: carried over to %s", old, key) else "book not saved: " .. tostring(err))
+	end
 end
 
 local function book_get(key: string?): any
@@ -883,6 +965,7 @@ local function book_put(key: string?, b: any)
 end
 
 local function book_add(s: any, what: string, price: number)
+	if not s.book_key then s.book_key = book_key(garage(s.car) or {}, true) end
 	local b = book_get(s.book_key)
 	b.spent += price
 	table.insert(b.log, { what, price })
@@ -1000,16 +1083,20 @@ local function open(car: string)
 	end
 	local papers = garage(car) or {}
 	local keeps = papers.sunshine ~= nil or papers.game == true
+	local presets = preset_rows(papers.model_name)
+	local ver = papers.ver or papers.found_ver
+	book_carry_over(car, papers, presets, ver)
 	shop = {
 		car = car, cam = cam, title = papers.title or "Vehicle",
-		class = papers.class, book_key = book_key(papers),
+		class = papers.class, book_key = book_key(garage(car) or papers),
 		keeps = keeps,
+		free = papers.free == true, -- everything_free in the settings file
 		game = papers.game == true, -- on the state's books: never swapped for a fresh car (the game keeps that one)
 		clean = #G.trackers_on(car) == 0, -- no tracker of its own: any a preset brings comes off
 		reg = if keeps then nil else reg_offer(car), -- registering here: Marv's fee and your lots
 		factory = factory_preset(papers.model_name),
-		presets = preset_rows(papers.model_name),
-		ver = papers.ver or papers.found_ver, -- the version it is now: on the books, or a standout as found
+		presets = presets,
+		ver = ver, -- the version it is now: on the books, or a standout as found
 		base_title = papers.base_title or papers.title or "Vehicle",
 		door = nil,
 		dev = papers.dev == true,
@@ -1344,6 +1431,10 @@ local function check_car(s: any)
 	end
 end
 
+-- under the Presets list: a preset takes armour off (Animus, 2026-12-22), and its price stays on the book
+local PRESET_WARN = "A preset can replace parts you've bought, and takes armor and bulletproof tires and glass off. "
+	.. "Back to Factory Look still pays you back for them."
+
 local function rows_of(s: any): ({ Row }, string)
 	local rows: { Row } = {}
 	if s.level == 1 then
@@ -1352,16 +1443,16 @@ local function rows_of(s: any): ({ Row }, string)
 				table.insert(rows, { text = e.group, right = tostring(#s.by_group[e.group]) })
 			elseif e.kind == "register" then
 				table.insert(rows, { text = if s.tracker then "Remove Tracker & Register" else "Register with Sunshine",
-					right = money(s.reg.fee + (if s.tracker then PRICES.tracker else 0)) })
+					right = tag(s.reg.fee + (if s.tracker then tracker_price(s) else 0)) })
 			elseif e.kind == "tracker" then
-				table.insert(rows, { text = "Remove Tracker", right = money(PRICES.tracker) })
+				table.insert(rows, { text = "Remove Tracker", right = tag(tracker_price(s)) })
 			elseif e.kind == "presets" then
 				table.insert(rows, { text = "Presets", right = tostring(#s.presets) })
 			elseif e.kind == "factory" then
 				local spent = book_get(s.book_key).spent
 				table.insert(rows, { text = "Back to Factory Look",
 					right = if spent > 0 then "+" .. money(spent) else "FREE" })
-			elseif e.kind == "repair" then table.insert(rows, { text = "Repair Vehicle", right = money(repair_price(s)) })
+			elseif e.kind == "repair" then table.insert(rows, { text = "Repair Vehicle", right = tag(repair_price(s)) })
 			else table.insert(rows, { text = "Leave Rafi's" }) end
 		end
 		return rows, s.title
@@ -1374,8 +1465,8 @@ local function rows_of(s: any): ({ Row }, string)
 	elseif s.level == 5 then
 		for _, p in s.presets do
 			table.insert(rows, { text = p.name, standout = p.standout, tick = p.hash == s.ver,
-				right = if p.hash == s.ver then "OWNED" elseif needs_new_car(s, p) then (if (SWAP_READY or s.dev) then "NEW CAR  " .. money(preset_price(s, p)) else "NOT YET") elseif preset_wont[p.hash] then "WON'T FIT"
-					else money(preset_price(s, p)) })
+				right = if p.hash == s.ver then "OWNED" elseif needs_new_car(s, p) then (if (SWAP_READY or s.dev) then "NEW CAR  " .. tag(preset_price(s, p)) else "NOT YET") elseif preset_wont[p.hash] then "WON'T FIT"
+					else tag(preset_price(s, p)) })
 		end
 		return rows, "Presets"
 	elseif s.level == 2 then
@@ -1389,7 +1480,7 @@ local function rows_of(s: any): ({ Row }, string)
 	if not slot.no_stock then table.insert(rows, { text = "Stock", right = "FREE", tick = slot.original == 0 }) end
 	for i, p in slot.parts do
 		table.insert(rows, { text = part_name(p),
-			right = if slot.original == p then "OWNED" elseif won_t_fit[p] then "WON'T FIT" else money(price_of(s, slot, i)),
+			right = if slot.original == p then "OWNED" elseif won_t_fit[p] then "WON'T FIT" else tag(price_of(s, slot, i)),
 			tick = slot.original == p })
 	end
 	return rows, s.group .. "  >  " .. slot.name
@@ -1619,7 +1710,7 @@ local function tick_shop(dt: number)
 		local extra = if entry and entry.kind ~= "group" then entry.kind else nil
 		if s.level == 4 then
 			local l = s.reg.lots[s.sel[4]]
-			local total = s.reg.fee + (if s.tracker then PRICES.tracker else 0)
+			local total = s.reg.fee + (if s.tracker then tracker_price(s) else 0)
 			if not (l and l.slot) then
 				note(string.format("Marv: %s %s.", if l then l.name else "that lot",
 					if l and l.why and l.why ~= "full" then "only " .. l.why else "is full"))
@@ -1628,11 +1719,11 @@ local function tick_shop(dt: number)
 			else
 				local cut, paid, pwhy = false, true, nil
 				if s.tracker then
-					paid, pwhy = G.pay(PRICES.tracker)
+					paid, pwhy = G.pay(tracker_price(s))
 					if paid then
 						G.remove_trackers(s.car)
 						s.tracker, s.clean, cut = false, true, true
-						say("tracker removed for " .. money(PRICES.tracker) .. " (with registration)")
+						say("tracker removed for " .. money(tracker_price(s)) .. " (with registration)")
 					end
 				end
 				local r = if paid then reg_register(s.car, l.id, cut) else { ok = false, why = pwhy or "Not enough money in the bank." }
@@ -1642,7 +1733,7 @@ local function tick_shop(dt: number)
 					s.book_key = book_key(papers)
 					s.level, s.sel[1], s.top[1] = 1, 1, 1
 					note(string.format("Marv: on the books, kept at %s, %s. %s%s", tostring(r.lot), tostring(r.space),
-						money(r.fee or 0), if cut then " (tracker out: " .. money(PRICES.tracker) .. ")" else ""))
+						money(r.fee or 0), if cut then " (tracker out: " .. money(tracker_price(s)) .. ")" else ""))
 					say(string.format("registered here at %s, %s, for %s", tostring(r.lot), tostring(r.space), money(r.fee or 0)))
 				else
 					note(if cut then "Rafi: tracker's out, but Marv says: " .. tostring(r.why) else tostring(r.why))
@@ -1664,14 +1755,14 @@ local function tick_shop(dt: number)
 				s.level = 4
 			end
 		elseif extra == "tracker" then
-			local paid, why = G.pay(PRICES.tracker)
+			local paid, why = G.pay(tracker_price(s))
 			if not paid then
 				note(why or "Not enough money in the bank.")
 			else
 				G.remove_trackers(s.car)
 				s.tracker, s.clean = false, true
-				note("Rafi: tracker's out. Nobody's following this one. " .. money(PRICES.tracker))
-				say("tracker removed for " .. money(PRICES.tracker))
+				note("Rafi: tracker's out. Nobody's following this one. " .. money(tracker_price(s)))
+				say("tracker removed for " .. money(tracker_price(s)))
 				check_car(s)
 			end
 		elseif extra == "repair" then
@@ -1729,6 +1820,12 @@ local function tick_shop(dt: number)
 				for _, x in G.parts_on(s.car) or {} do before[x] = true; count += 1 end
 				s.factory_before, s.factory_n = before, count
 				s.factory_gone = s.factory_gone or {}
+				-- armour isn't part of any kit, so the preset may leave it on, and it's refunded here: off first
+				for _, a in ARMOR do
+					for _, x in a.parts do
+						if before[x] then pcall(G.N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", s.car, x) end
+					end
+				end
 				local ok, err = pcall(G.N, "VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH", "h,u32->", s.car, s.factory)
 				if ok then
 					s.factory_t = 1.5
@@ -1861,7 +1958,8 @@ local function tick_shop(dt: number)
 	local list, crumb = rows_of(s)
 	view = { title = "RAFI'S GARAGE", crumb = string.upper(crumb), rows = list, sel = s.sel[s.level],
 		top = s.top[s.level], keeps = s.keeps, level = s.level,
-		warn = if s.level == 3 and s.slot.no_stock then "No going back to stock here once changed: pick one you like."
+		warn = if s.level == 5 and s.keeps then PRESET_WARN
+			elseif s.level == 3 and s.slot.no_stock then "No going back to stock here once changed: pick one you like."
 			elseif s.level == 5 and s.presets[s.sel[5]] and s.presets[s.sel[5]].kit then
 				(if (SWAP_READY or s.dev) then "Rafi swaps in a fresh car for this build: same papers, none of this car's parts."
 					else "Rafi can't build this one whole yet: it comes out with no body.")
@@ -2033,7 +2131,7 @@ local function tick_bay(dt: number)
 	end
 	if not (v and info and info.open) then view = nil; return end
 	local x, y, z = G.pos(v)
-	-- the back door, when the bay is still at it (Field Tools can move the bay elsewhere): no button
+	-- the back door, when the bay is still at it (the dev tools can move the bay): no button
 	local d = info.door
 	local by_door = d ~= nil and G.dist(info.x, info.y, info.z, d.x, d.y, d.z) < 12
 	local go = false
@@ -2071,7 +2169,7 @@ local function tick_bay(dt: number)
 			local car = v
 			-- out of the back door facing away from it (turned half round: headings are radians)
 			local inside, door = info.inside, { info.x, info.y, info.z, (info.heading + math.pi) % (2 * math.pi) }
-			-- a long one: along the alley instead (only at the real door: Field Tools can move the bay elsewhere)
+			-- a long one: along the alley instead (only at the real door: the dev tools can move the bay)
 			if by_door and info.long_exit and len and len >= (info.long_min or math.huge) then door = info.long_exit end
 			fade_then(function()
 				put_car(car, inside, true) -- held while the roof loads
@@ -2177,6 +2275,25 @@ local function fit(s: string, max_w: number, f: number?): string
 	return s .. "..."
 end
 
+-- A notice in as many lines as it needs, broken between words. The last one is kept: it's drawn every frame.
+local wrapped = { s = "", w = 0, f = nil :: number?, lines = {} :: { string } }
+local function wrap(s: string, max_w: number, f: number?): { string }
+	if wrapped.s == s and wrapped.w == max_w and wrapped.f == f then return wrapped.lines end
+	local lines, line = {}, ""
+	for word in string.gmatch(s, "%S+") do
+		local longer = if line == "" then word else line .. " " .. word
+		if line ~= "" and vise.ui.measure_text(longer, f) > max_w then
+			table.insert(lines, line)
+			line = word
+		else
+			line = longer
+		end
+	end
+	table.insert(lines, line)
+	wrapped = { s = s, w = max_w, f = f, lines = lines }
+	return lines
+end
+
 vise.ui.on_hud(function()
 	local W, H = vise.ui.viewport_size()
 	if not W or W <= 0 then return end
@@ -2262,13 +2379,17 @@ vise.ui.on_hud(function()
 		y += H * 0.006
 	end
 
-	-- the line under the list: whether this car keeps what it gets
+	-- the notice under the list: whether this car keeps what it gets, or a warning
 	y += H * 0.008
 	local foot = v.warn or (if v.keeps then "Registered: Rafi's work stays on this car."
 		else "Not registered: look all you like, Sunshine cars keep parts.")
 	local _, fh = vise.ui.measure_text(foot, F.small)
-	vise.ui.draw_rect(x, y, w, fh + pad * 1.2, 0, 0, 0, 0.72, 0)
-	text(x + pad, y + pad * 0.6, fit(foot, w - pad * 2, F.small), 0.85, 0.85, 0.85, 1, F.small)
+	local lines = wrap(foot, w - pad * 2, F.small)
+	local line_h = fh * 1.15
+	vise.ui.draw_rect(x, y, w, line_h * #lines + pad * 1.2, 0, 0, 0, 0.72, 0)
+	for i, l in lines do
+		text(x + pad, y + pad * 0.6 + (i - 1) * line_h, l, 0.85, 0.85, 0.85, 1, F.small)
+	end
 
 	-- the controls, bottom right
 	local keys = "A  Select     B  Back     Right stick  Turn     LT / RT  Zoom"

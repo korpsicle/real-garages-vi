@@ -11,7 +11,8 @@
 //   rgvi.loadout        in   {"cars":["<32 hex>",..],"bikes":["<32 hex>",..]}: script handles (16 bytes each, as hex)
 //                            of Sunshine vehicles. Cars get all three bits, bikes the Loadout and swap bits (no crate).
 //   rgvi.loadout.hello  in   any: answered with rgvi.loadout.ready
-//   rgvi.loadout.ready  out  {"version":"..","on":true|false,"parts":true|false}
+//   rgvi.loadout.ready  out  {"version":"..","on":true|false,"parts":true|false,"armored_vehicles":true|false,
+//                            "everything_free":true|false}: the last two from real-garages-vi.ini (2.2.0)
 //   rgvi.create.preset  in   {"preset":"XXXXXXXX","x":..,"y":..,"z":..,"h":radians}: the game builds a car from the
 //                            preset, as its own world spawns do (its create, request byte +0x46): a build on another
 //                            mod kit than the model's comes out whole (1.5.0)
@@ -25,6 +26,8 @@
 //                            unused: the law tag stays as the game has it)
 //   rgvi.untagged       out  {"result":1|0|-1}
 //
+// 2.2.0: reads the mod's settings, plugins/real-garages-vi.ini, for the scripts (they can't read files), and makes the
+// file with everything off when it's missing. A setting that isn't yes (or true, on, 1) is off.
 // 2.1.0: vehicles with a trunk door but no trunk (lab 26: the Stockade, Mule and other big ones). The game keeps a trunk
 // layout per model (model info +0x36C); 0 means no storage, no crate. Such a model is lent another's while the game
 // runs, and the Loadout condition that refuses "big" models (fn 0x140BB45A0) is answered for the named vehicles only.
@@ -45,7 +48,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "2.1.1";
+constexpr const char* kVersion = "2.2.0";
 
 // fn 0x1407BA630: entity from a script handle (16 bytes), or null; checks the entity class itself.
 constexpr uint64_t kEntityFromHandleRva = 0x007BA630;
@@ -359,7 +362,7 @@ void resolve()
         g_entity = reinterpret_cast<EntityFromHandleFn*>(base + kEntityFromHandleRva);
         g_lock = reinterpret_cast<LockComponentFn*>(base + kLockComponentRva);
         g_on = true;
-        log("rgvi-loadout 2.1.1: Sunshine cars get the trunk Loadout");
+        log("rgvi-loadout 2.2.0: Sunshine cars get the trunk Loadout");
     } else {
         g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle records aren't where this build expects them "
                                  "(another game version?); Loadout on Sunshine cars is off");
@@ -412,12 +415,68 @@ void VISE_CALL on_cars(void*, vise_str_view_t, vise_str_view_t payload)
     }
 }
 
+// The settings file as it ships (plugin/real-garages-vi.ini: keep the two the same).
+constexpr char kIniText[] =
+    "; Real Garages VI settings. Both are off (no) for normal, balanced play.\r\n"
+    "; Change no to yes, save, and restart the game. Kept in VISE's plugins folder, beside rgvi-loadout.asi.\r\n"
+    "; If this file goes missing, the mod makes a new one with everything off.\r\n"
+    "\r\n"
+    "[settings]\r\n"
+    "\r\n"
+    "; yes: Rafi also sells body armor (levels 1 to 4) and bulletproof tires and glass, for $60,000 to $150,000 each.\r\n"
+    "; No shop in the game sells these, and they're strong.\r\n"
+    "armored_vehicles=no\r\n"
+    "\r\n"
+    "; yes: lots, registration, deliveries, repairs and everything at Rafi's cost nothing.\r\n"
+    "everything_free=no\r\n";
+
+// real-garages-vi.ini beside this plugin; empty when the plugin's own path can't be had.
+std::wstring ini_path()
+{
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&kIniText), &self))
+        return {};
+    wchar_t path[2048];
+    const DWORD n = GetModuleFileNameW(self, path, 2048);
+    if (n == 0 || n >= 2048) return {};
+    std::wstring dir(path, n);
+    const size_t cut = dir.find_last_of(L"\\/");
+    return cut == std::wstring::npos ? std::wstring{} : dir.substr(0, cut + 1) + L"real-garages-vi.ini";
+}
+
+// Makes the file when there's none (never over one that's there).
+void make_ini(const std::wstring& path)
+{
+    const HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) {
+        if (GetLastError() != ERROR_FILE_EXISTS) log("rgvi-loadout: real-garages-vi.ini couldn't be made; settings are off");
+        return;
+    }
+    DWORD wrote = 0;
+    WriteFile(f, kIniText, sizeof kIniText - 1, &wrote, nullptr);
+    CloseHandle(f);
+    log("rgvi-loadout: made real-garages-vi.ini, everything off");
+}
+
+bool setting(const std::wstring& path, const wchar_t* key)
+{
+    wchar_t v[16] = L"";
+    GetPrivateProfileStringW(L"settings", key, L"no", v, 16, path.c_str());
+    return !_wcsicmp(v, L"yes") || !_wcsicmp(v, L"true") || !_wcsicmp(v, L"on") || !_wcsicmp(v, L"1");
+}
+
 void VISE_CALL on_hello(void*, vise_str_view_t, vise_str_view_t)
 {
     resolve();
+    const std::wstring ini = ini_path();
+    if (!ini.empty()) make_ini(ini);
+    const bool armored = !ini.empty() && setting(ini, L"armored_vehicles");
+    const bool free = !ini.empty() && setting(ini, L"everything_free");
     g_api.emit_event("rgvi.loadout.ready",
                      std::string("{\"version\":\"") + kVersion + "\",\"on\":" + (g_on ? "true" : "false") +
-                         ",\"parts\":" + (g_parts ? "true" : "false") + "}",
+                         ",\"parts\":" + (g_parts ? "true" : "false") + ",\"armored_vehicles\":" +
+                         (armored ? "true" : "false") + ",\"everything_free\":" + (free ? "true" : "false") + "}",
                      VISE_EVENT_EMIT_DEFERRED);
 }
 
@@ -705,6 +764,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     api.subscribe_event("rgvi.car.preset", &on_car_preset, nullptr, &h);
     api.subscribe_event("rgvi.delete", &on_delete, nullptr, &h);
     on_hello(nullptr, {}, {});
-    api.log(VISE_LOG_INFO, "rgvi-loadout 2.1.1 loaded");
+    api.log(VISE_LOG_INFO, "rgvi-loadout 2.2.0 loaded");
     return VISE_OK;
 }

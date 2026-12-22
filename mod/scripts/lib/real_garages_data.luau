@@ -14,6 +14,7 @@ return {
 		base_fee = 20, per_mile = 30, -- dollars: Marv's guy, from wherever the car is to you
 		repair_pct = 0.05, -- a wrecked car's repair costs this share of its registration fee; less damage, less
 		min_m = 35, max_m = 110, -- how far from you it's left (metres), searched from near to far
+		near_m = 150, -- out and this close: repaired (or replaced, if wrecked) where it stands instead of delivered
 		at_lot_m = 120, -- a parked car isn't delivered when you're this close to its lot
 		-- the map marker's style (JOAAT32): BLIP_STYLE_PERSONAL_VEHICLE, the game's own for your car (draws on 1.0.2.1)
 		blip_style = 0xD5287ECC,
@@ -32,8 +33,8 @@ return {
 	driver = { name = "Rafi", price = 25000, free_per_day = 5 },
 
 	-- Rafi's Garage (2026-12-19): Rafi works out of Euroform Automotive's back door and can part anything. Stop at the
-	-- door in any car to look at parts on it; only a registered car (Sunshine's or the game's) keeps them. Free for now.
-	-- The car is taken inside the shop (lit, dry) while you work, and put back at the door after. Field Tools > Put
+	-- door in any car to look at parts on it; only a registered car (Sunshine's or the game's) keeps them. Prices below.
+	-- The car is taken inside the shop (lit, dry) while you work, and put back at the door after. The dev tools' Put
 	-- Rafi's bay here moves the door for testing (kept in the mod's storage) without editing this file.
 	-- Inside the game's own shop didn't work (its script takes the car into its bay and opens the game's mod screen), so
 	-- the car goes to the roof of the car park nearby; one longer than inside_max metres (a truck, a bus), a boat or an
@@ -55,9 +56,12 @@ return {
 			cap = 10000, default = 750, step = 0.08, step_max = 1.6, repair = 300,
 			tracker = 1500, -- Remove Tracker: out for good (near Rafi's it's only jammed)
 			preset = 4000, standout = 6000, -- a whole preset build, and a named one (a standout), times the class
+			-- Armor (only with armored_vehicles=yes): flat, no class and no cap. The game's shops don't sell it, and it's strong
+			-- (user, 2026-12-22). body: levels 1 to 4.
+			armor = { body = { 60000, 90000, 120000, 150000 }, tires = 150000, glass = 150000 },
 			slots = {
 				{ "race prep", 6000 }, { "engine", 2500 }, { "turbo", 3000 }, { "transmission", 2000 },
-				{ "suspension", 1500 }, { "brake caliper", 400 }, { "brake", 1500 }, { "exhaust", 1000 },
+				{ "suspension", 1500 }, { "brake caliper", 400 }, { "brake", 1500 }, { "exhaust tip colo", 350 }, { "exhaust", 1000 },
 				{ "material", 400 }, { "colo", 350 }, { "tint", 250 }, { "underglow", 400 }, { "bulb", 300 },
 				{ "livery", 1500 }, { "wrap", 1500 }, { "paint", 800 }, { "plate", 150 },
 				{ "rim", 2000 }, { "wheel", 2000 }, { "tire", 800 }, { "tyre", 800 },

@@ -533,6 +533,7 @@ function G.bank(): number
 end
 
 function G.pay(amount: number): (boolean, string?)
+	if amount == 0 then return true, nil end -- everything_free in the settings file
 	local before = G.bank()
 	if before < 0 then return false, "The bank can't be reached right now." end
 	if amount > before then return false, "Not enough money in the bank." end
@@ -761,6 +762,8 @@ G.NEEDED = {
 	"VEHICLE::SET_BOAT_ANCHOR", "WATER::GET_WATER_HEIGHT_NO_WAVES", "MISC::GET_MODEL_DIMENSIONS",
 	"VEHICLE::IS_THIS_MODEL_A_HELI", "VEHICLE::IS_THIS_MODEL_A_PLANE", "VEHICLE::IS_THIS_MODEL_A_BOAT",
 	"VEHICLE::_IS_THIS_MODEL_A_JETSKI", "VEHICLE::DOES_VEHICLE_HAVE_WEAPONS", "VEHICLE::_GET_MOD_ITEMS_FOR_SLOT", "VEHICLE::_GET_MOD_ITEMS_ON_VEHICLE",
+	"CAMERA::GET_GAMEPLAY_CAM_COORD", "CAMERA::GET_GAMEPLAY_CAM_ROT", "CAMERA::GET_GAMEPLAY_CAM_FOV", "ENTITY::GET_ENTITY_SPEED",
+	"CAMERA::CREATE_CAMERA_WITH_PARAMS", "CAMERA::SET_CAM_COORD", "CAMERA::SET_CAM_ROT", "CAMERA::RENDER_SCRIPT_CAMS",
 }
 
 function G.missing(): { string }

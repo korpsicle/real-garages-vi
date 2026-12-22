@@ -188,6 +188,8 @@ do
 	local wreck = { id = 1, model = "0x1", lot = "a", slot = 1, state = "parked", eng = 0, body = 0 }
 	_, _, rep = Core.delivery_cost(s, wreck, Data, 87400, 0)
 	check(rep == 4370, "a wreck is fully damaged: 5% of the fee")
+	total, del, rep = Core.delivery_cost(s, hurt, Data, 87400, nil)
+	check(del == 0 and rep == 1792 and total == 1792, "fixed where it stands: the repair alone")
 	s.driver = true
 	total, _, _, free = Core.delivery_cost(s, wreck, Data, 87400, 9)
 	check(total == 0 and free, "with Rafi, a free run covers delivery and repairs")
@@ -470,6 +472,46 @@ do
 	local p = Versions.parse("0000000A,0000000B;0000000B=000000FF;0000000A=00000001.00000002;0000000A;0000000A=Odd; Name|0000000B=Plain")
 	check(#p.p == 2 and p.k[0xB] == 0xFF and #p.f[0xA] == 2 and p.s[0xA] and p.n[0xA] == "Odd; Name" and p.n[0xB] == "Plain",
 		"parse: every field, a ';' in a name kept")
+end
+
+-- Rafi's book: one per playthrough, and entries from before that carried over only where they fit
+do
+	local a, old = Core.book_key("aaaa0001", 22, false, "mule")
+	local b = Core.book_key("bbbb0002", 22, false, "mule")
+	check(a == "aaaa0001:ss:22:mule" and old == "ss:22:mule", "book key and the old one")
+	check(a ~= b, "the same car number and model in two playthroughs: two books")
+	check(Core.book_key("aaaa0001", nil, true, "comet") == "aaaa0001:game:comet", "a car on the game's books")
+	check(Core.book_key("aaaa0001", nil, false, "comet") == nil, "a car on nobody's books has none")
+	local none, was = Core.book_key(nil, nil, true, "comet")
+	check(none == nil and was == "game:comet", "no playthrough id: no key yet")
+
+	local entry = { spent = 5900, log = { { "Truck Bed: Truck Bed 11", 950 }, { "Rim Size: Sizing: 23", 400 } } }
+	local all: any = { ["ss:22:mule"] = entry }
+	check(not Core.book_claim(all, b :: string, "ss:22:mule", { ["Stock Bumper"] = true }) and all["ss:22:mule"] == entry,
+		"an old entry whose parts aren't on the car stays put")
+	check(not Core.book_claim(all, b :: string, "ss:22:mule", { ["Truck Bed"] = true }), "a slot's name alone is no match")
+	check(Core.book_claim(all, a :: string, "ss:22:mule", { ["Truck Bed 11"] = true }), "one whose part is on the car moves")
+	check(all[a :: string] == entry and all["ss:22:mule"] == nil, "moved, not copied")
+	check(not Core.book_claim(all, b :: string, "ss:22:mule", { ["Truck Bed 11"] = true }), "and only once")
+	check(Core.book_matches(entry.log, { ["Sizing: 23"] = true }), "a part name with a colon in it")
+	check(Core.book_matches({ { "Preset: Tempesta", 9000 } }, { Tempesta = true }), "a preset by its name")
+	all["ss:22:mule"] = { spent = 1, log = entry.log }
+	check(not Core.book_claim(all, a :: string, "ss:22:mule", { ["Truck Bed 11"] = true }) and all[a :: string] == entry,
+		"never over an entry that's there")
+
+	-- a playthrough with no Sunshine car yet keeps an id made for Rafi
+	local s = Core.new()
+	s.book = "1a2b3c4d"
+	local t = Core.decode(Core.encode(s)) :: Core.State
+	check(#t.cars == 0 and t.book == "1a2b3c4d", "the id saves without any car")
+end
+
+-- armour's flat prices: dearer with every level, the top one the same as tires and glass
+do
+	local a = Data.garage.prices.armor
+	local rising = #a.body == 4
+	for i = 2, #a.body do if a.body[i] <= a.body[i - 1] then rising = false end end
+	check(rising and a.body[4] == 150000 and a.tires == 150000 and a.glass == 150000, "armour prices")
 end
 
 -- what Rafi offers beyond the shop's lists (generated)

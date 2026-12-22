@@ -32,8 +32,24 @@ shop in mod-shop-door.md.
   `D5472421` (`13910C13 21D5A89C EAB2BA57 390A5705`) has the modifiers alone, yet Stage 4
   with Transmission Level 3 (and a nitrous boost) did change a Stockade's sound (user, 2026-12-22): which one did is open. One transmission group: `FB581211 31CA7EF5
   20D4DD0A`. Of 327 models 145 have both in the shop, 11 only one, 171 neither (mostly boats, aircraft, trailers).
-- Armour, unused so far: body `CDFB47AB DB37E224 F9951EE2 06F8B9A9` (slot 76694229), tyres `814A5969` (C496B855), glass
-  `B8F23806` (windows). Kerosene fits them on any car.
+- Armour, sold at Rafi's since 2026-12-22 (tires and glass are bulletproof in game, user, on a Shifter; body: see below):
+  body `CDFB47AB DB37E224 F9951EE2 06F8B9A9` (slot 76694229), tyres `814A5969` (C496B855), glass
+  `B8F23806` (slot `windows` = BF7DCC43). Kerosene fits them on any car.
+
+- **Body armour runs weakest to strongest** (metadata, 2026-12-22). A part (`0x0CAEF606`) lists effects in `0x61E1E572`: for
+  body armour three records of type `0xC65DF69E` holding five multipliers, and one shared by all four levels (`D7EB52C6`:
+  veh_body_metal, veh_chassis, veh_engine at 10000). Smaller at every level, so taken to be the damage let through:
+
+  | Level | Part | First record | Second | Third |
+  | --- | --- | --- | --- | --- |
+  | 1 | `CDFB47AB` | .7 .8 .7 .8 .8 | .5 .5 .5 .2 .5 | .75 .5 .5 .75 .5 |
+  | 2 | `DB37E224` | .5 .6 .6 .6 .6 | same as 1 | .5 .4 .4 .5 .4 |
+  | 3 | `F9951EE2` | .3 .4 .4 .4 .4 | .2 .1 .1 .1 .2 | .25 .3 .3 .25 .3 |
+  | 4 | `06F8B9A9` | 0 .2 .2 .2 .2 | same as 3 | .1 .2 .2 .1 .2 |
+
+  Which record is which part of the car, and which column which kind of damage, isn't known. Tires: 0 0 .25 .25 .75. Glass:
+  0 0 .25 .25 .3. In game (user, 2026-12-22): one shot from an LMG
+  made a stock Shifter smoke, while one with level 4 took a great many before its engine was hurt.
 
 ## Fitting and removing
 - **The fit native has no kit check** (read from the game, 2026-12-22): `_ADD_MOD_ITEM_TO_VEHICLE` (`0x144A7E390` ->
