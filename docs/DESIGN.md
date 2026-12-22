@@ -43,8 +43,8 @@ Uninstalling the mod must leave every save exactly as playable as if the mod had
   last game save) apart from pending state (since then), and promotes pending only when the game saves. Vice Life
   has exactly this gap (its ownership is per game folder and survives a quit without saving): we must not.
 
-Research (M0): do VISE phone messages, contacts and app tiles reach the game's save? Do spawned vehicles get picked up
-by the game's own vehicle saving (e.g. one left near the player at save time)?
+Settled in M0 (research/m0-money-values-saves.md): real phone texts stay in the save for good, so Marv writes only in our
+app. The save blob reverts with the save and is kept, unread, when the mod or VISE is gone.
 
 ## Phone app: phone-kit
 The app is a [phone-kit](https://github.com/dazacode/phone-kit) app (MIT OR Apache-2.0, 0.3.0, VISE 0.5.2+, WebView2):
@@ -56,10 +56,8 @@ navigation and shadcn-vi components. Shipped as `scripts/phone_kit/apps/sunshine
   need a spend path (Kerosene's MIT wallet code, or Vice Life's wallet plugin as a separate install).
 - Budgets shared with other mods: 8 added tiles in all, 16 VISE pictures, WebView2 ~300-500 MB while an app is open.
 - Testable without the game: `phone-kit-host.exe --render <app> --demo --pad "down,a"` writes frames to disk.
-- **No phone texts in VISE 0.5.2** (phone-kit's design notes: "writing phone texts or reminders" not possible). The
-  lawyer's messages therefore live **inside our app** (an inbox screen, the mod's own files), announced with the game's
-  notice. This is also the zero-footprint answer. Real texts only if a later VISE adds them and they pass the uninstall
-  test.
+- **No real phone texts:** VISE can write them, but the save keeps them for good. The lawyer's messages live **inside
+  our app** (an inbox screen), announced with the game's notice.
 
 ## Onboarding: forming the LLC
 1. **First contact.** After loading a save with the mod installed (and once the phone is available in the story), a
@@ -73,8 +71,8 @@ navigation and shadcn-vi components. Shipped as `scripts/phone_kit/apps/sunshine
    then registration and the fleet once a lot is owned.
 4. **Once only per save.** The LLC is part of that save's state, like everything else the mod records.
 
-Open: the lawyer as a contact (VISE `phone.contact` needs `phone_contacts=ready`) or messages only; the fee
-amount; whether forming the LLC waits for a story point beyond "the phone works".
+Decided: Marv is messages only (no phone contact), the fee is $25,000, and his first message comes as soon as a story
+save is loaded.
 
 ## Goal
 A garage system that feels like part of the game:
@@ -83,16 +81,16 @@ A garage system that feels like part of the game:
 - Pick which lot a registered vehicle is kept at.
 - Lot vehicles are physically parked there: walk up and drive one away, or ask the phone to deliver it
   (like the game's own vehicle delivery).
-- Later: more lots and marinas, planes and helicopters (hangars, helipads).
+- Marinas for boats (0.7.0), an airfield for planes and helicopters (0.9.0).
+- A mod shop of Sunshine's own, Rafi's Garage, for the cars the game's shops turn away (0.10.0).
 
 ## Rules
 1. **As close to vanilla as possible.** The game's own phone, prompts, notices, blips and money. No overlay where the
    game has a way to show it.
 2. **Data over code.** Lots, slots, NPCs and fees are data files. A new lot or a price fix is an edit, not a rebuild.
-3. **One core, many front ends.** The phone app and the Field Tools call the same core actions, as would an NPC if
-   one is ever added (see "no attendant" below).
-4. **A vehicle is always in exactly one state:** `parked` (at a lot), `out` (in the world), `delivering`,
-   `destroyed`. No duplicates, ever. A car that's `out` belongs to the game (its "last car" system): we never delete it.
+3. **One core, many front ends.** The phone app, Rafi's Garage and the Field Tools go through the same core actions, as
+   would an NPC if one is ever added (see "no attendant" below).
+4. **A vehicle is always in exactly one state:** `parked` (at a lot) or `out` (in the world). No duplicates, ever. A car that's `out` belongs to the game (its "last car" system): we never delete it.
    It's back at the lot once the player used another car and it's gone, or when driven onto its slot
    (research/m0-lot.md). The game never clears a car a script created, so Sunshine collects an out car itself, like
    the game's own personal vehicles: once you've used another vehicle, it isn't your last car, you're over 400 m
@@ -101,29 +99,51 @@ A garage system that feels like part of the game:
 5. **Vehicle kinds from day one:** `land`, `water`, `air`. A lot lists the kinds it takes; each slot has a kind.
 
 ## Layers
-Platform (decided in M1): VISE Luau scripts plus a phone-kit app, no compiled plugin. `mod/scripts/` is laid out like
-the game's `scripts/` folder; `tools/install.ps1 -Scripts <game>\scripts` copies it there (a running game reloads it).
+VISE Luau scripts plus a phone-kit app (decided in M1), and since 0.11.0 two small C++ plugins for the few things no
+native can do. The rest of the mod works without the plugins. `mod/scripts/` is laid out like the game's `scripts/` folder;
+`tools/install.ps1 -Scripts <game>\scripts` copies it there (a running game reloads it), and the built plugins into the
+`plugins` folder beside it (the game must be closed).
 
 | File (under `mod/scripts/`) | Job |
 | --- | --- |
-| `real_garages.luau` | The entry: the save ledger's sync, the app's `ssr.*` calls, the lot world (spawn, park, take out). |
+| `real_garages.luau` | The entry: the save ledger's sync, the app's `ssr.*` calls, the lot world (spawn, park, take out), delivery, and which cars get the trunk Loadout. |
+| `real_garages_garage.luau` | Rafi's Garage: door, camera, menu, prices, presets, the jammer's zone. Its own script, so its per-frame work has its own step budget. |
 | `lib/real_garages_core.luau` | The ledger and its rules (encode/decode, slots, fees). No game calls; `tests/core_test.luau`. |
 | `lib/real_garages_looks.luau` | Looks: pack, id, the append-only store. No game calls; tested with the core. |
+| `lib/real_garages_messages.luau` | Marv's messages and when each arrives. No game calls. |
+| `lib/real_garages_versionlist.luau` | Reads a model's presets and standouts out of `_versions`. No game calls. |
 | `lib/real_garages_game.luau` | Thin wrappers over game natives (vehicles, looks, money). |
-| `lib/real_garages_data.luau` | Everything to tune: fees per model and per category, refusals, lots and their slots. |
-| `lib/real_garages_models.luau` | Every vehicle model's key, name and category (`tools/gen_models.py`, from Kerosene, MIT). |
+| `lib/real_garages_data.luau` | Everything to tune: fees, refusals, lots and their slots, Rafi's prices. |
+| `lib/real_garages_boats.luau`, `_aircraft` | Lengths measured in game, for prices by length. |
+| `lib/real_garages_fees.luau`, `_models`, `_modelparts_*`, `_partnames_*`, `_presets`, `_versions` | Generated by `tools/gen_*.py` (Kerosene's data, MIT; the game's own preset records). |
 | `lib/real_garages_slots.luau` | Every mod slot (from Kerosene, MIT). |
 | `phone_kit/apps/sunshine/` | The phone app. |
+
+| Plugin (`plugin/`) | Job |
+| --- | --- |
+| `rgvi_jammer.cpp` | Rafi's tracker jammer: answers the game's "is this car in a jam zone" check for his place (research/tracker-jammer.md). |
+| `rgvi_loadout.cpp` | The game's trunk Loadout on Sunshine cars (research/trunk-stash.md); cars built from a preset, and removing them (research/standouts.md). |
+
+The plugins talk to the scripts over VISE's event bus; the events are listed at the top of each source file. Each checks the
+game code it touches byte for byte and does nothing if it doesn't match. Nothing they set goes into the save.
 
 ## Data model
 Lots are in `lib/real_garages_data.luau` (VISE Luau has no file reading, so data is a Luau table; editing it is still
 an edit, not a build): id, name, price, kinds, radius (how close you must be to register there), slots as
 `{ x, y, z, heading }` (radians). The app's field tools place slots in game and log the lines to paste.
 
-Per save (the ledger, `lib/real_garages_core.luau`, in the save blob): LLC, owned lots, and each vehicle's id, model,
-lot, slot, state (`p`/`o`) and look id. About 50 bytes a vehicle: 60 fit in the 4 KB blob.
+Per save (the ledger, in the save blob, at most 4096 bytes; the format is at the top of `lib/real_garages_core.luau`):
+LLC, owned lots, a playthrough id, Rafi's hire and free runs, Marv's messages, spending (totals, per car, the last 12
+payments), and each vehicle's id, model, lot, slot, state (`p`/`o`), look id, health and, since 0.13.0, the preset it was
+last made into (its name). The offline test measures the worst case: 2,931 bytes for today's 17 spaces, room for about 13
+more. Older ledgers must still decode.
+
 Looks (in `vise.storage`, 64 KiB, append-only): base64 of the fitted part hashes, keyed by a hash of that text. A
-fully modded car is about 1 KB. When the store passes 48 KB, the oldest looks the current ledger doesn't use go.
+fully modded car is about 1 KB. When the store passes 48 KB the oldest looks go, first those no save uses, then those only
+another save uses (0.10.3: each save's looks are remembered by its playthrough id).
+
+Rafi's book (what each car has had done, for the refund) is in his script's own `vise.storage`, keyed by Sunshine's car id
+and model. It isn't per playthrough yet: a known limit.
 
 ## Fees
 **Registration matches the game's own fee, 1:1** (decided 2026-12-17): what the game's scanner quotes for that model.
@@ -148,11 +168,66 @@ by road and finds no way out to a slip. A lot's `entrance_note` is a notice at t
 
 Delivery by water: open water near you, at least 1.5 m deep (no ground or pier above that), nothing within the boat's
 length, searched 30-220 m out.
-Aircraft, trailers and trains are refused until hangars exist.
+Aircraft (0.9.0): priced by length too, helicopters $1,000 a foot and planes $750 (min $10,000), times three for military
+ones. **Armed ones cost what they carry**, by model and not by loadout ("a Valkyrie is a Valkyrie", 2026-12-19): fighter
+jet $2,000,000, attack helicopter $1,000,000, anything else the game says is armed $500,000. The game says what is a
+helicopter, plane or boat (`IS_THIS_MODEL_A_*`), since some sit in other categories. A space can have its own kinds and
+length limit (`slot_info`). Aircraft are never delivered; one airfield is enough.
+Trailers and trains are refused.
 Research, later and carefully (a wrong call can fault the game): the scanner probably reads the vehicle item's cost
 from the game's item database (`ITEMDATABASE::_ITEMDATABASE_GET_ITEM_SHOP_COST` and the acquire-cost natives; their
 arguments are only guessed so far). That would give every model's real fee.
-Starter prices: LLC $25,000, Vice Noveltease $40,000 (2 spaces).
+
+| Property | Spaces | Price |
+| --- | --- | --- |
+| Vice Noveltease | 2 | $40,000 |
+| Chip's Back Lot | 1 | $30,000 |
+| 10th Avenue Lot | 3 | $30,000 |
+| Ocean Beach Parking, Level 2 | 6 | $300,000 |
+| Peacock Bay, Pier 2 | 2 slips, up to 62 ft | $20,000 |
+| Manatee Harbor Marina, Pier 3 | 1 slip, any length | $100,000 |
+| Southpoint Airfield | 1 stand up to 72 ft, 1 helipad | $350,000 |
+
+## Rafi's Garage (0.10.0)
+**Why:** the game's shops refuse some models inside their own script, and no way in was found
+(research/mod-shop-door.md). So Sunshine has its own shop, at Euroform Automotive's back door, for any car.
+
+- **The visit:** stop at the door, D-pad right (G), or since 0.13.0 drive up to the roller door, which opens for you. The
+  car goes to a car park roof nearby (the game's own shop script grabs a car inside its interior); one over 8 m, a boat or
+  an aircraft is worked on where it stands.
+- **Any car can preview, only a registered one** (Sunshine's or the game's) **keeps what's bought.**
+- **Prices:** the slot's base price x the car's class, a little more down the list, never over $10,000 a part. The game's
+  own part prices can't be read. **Back to Factory Look** is free and refunds everything in the car's book.
+- **Slots with no Stock row** (paint, colourway, tint, wheels, kits): taking such a part off never redraws the car
+  (research/mod-parts.md).
+- **Repair** ($300 x class) shows only on a damaged car.
+- **Register with Sunshine** (0.11.0) at the top of the menu, choosing a lot with a free space: register where you mod.
+
+### Trackers (0.11.0)
+Marv won't register a car that still has a tracker. Rafi takes it out for $1,500, and near his place it's jammed, as at
+Randy's. No native makes a jam zone, hence the first plugin. A kit or preset never leaves a tracker on a car that came in
+without one, and a saved look never includes one.
+
+### Presets and standouts (0.13.0)
+- The Presets page lists every factory version the game has for the model, the named ones (**standouts**) first with a pink
+  stripe; the app marks standout cars the same way. $4,000, a standout $6,000, times the car's class, same cap.
+- **The car takes the name of the last preset bought**; parts fitted after keep it, Back to Factory Look clears it
+  (decided 2026-12-21).
+- **A build on another mod kit** (police versions, Valiant Tempesta, Enforcer Coquette, Alpha Bison...) can't go on a car
+  that exists: its body disappears. The game builds a **fresh car** from the preset instead, through `rgvi-loadout`, and the
+  papers move over; about 4 s of black. The same goes for any preset, or the factory look, on a car already on another kit. If
+  a step fails before the papers move, the old car comes back and the money is refunded.
+- Rafi won't swap a car that's on the state's books: the game keeps that one.
+- **Police and military builds keep the game's law tag**, so getting in one can bring a wanted level. Left that way on
+  purpose (2026-12-21): it's realistic.
+- Which builds need a fresh car comes from the game's data, not a list of models, so a game update sorts itself once the
+  version tables are generated again.
+
+## Trunk Loadout (0.12.0)
+Every Sunshine car's trunk has the game's own gear crate and Loadout; motorcycles get gun swaps only, as the game's own do.
+The real thing rather than a screen of ours, and without making the car the game's "registered" one: a real registration
+writes the save, and the mod is there to go past the game's short list (decided 2026-12-18). The plugin sets three bits on
+the live car, renewed every 2 s, never in the save.
 
 ## Milestones
 - **M0 research:** ~~phone app~~ (done, docs/research/m0-phone.md), whether phone texts/contacts/tiles reach the save (uninstall test), a spawned car that survives leaving and coming back, an attendant
@@ -209,10 +284,14 @@ Starter prices: LLC $25,000, Vice Noveltease $40,000 (2 spaces).
   `GET_PLAYER_INTERACTION_TARGET_ENTITY` and the game's greet as an experiment. Risks: shootouts and missions
   scaring him off (calm-ped natives to check), prompts belong to the script thread and need rebuilding after a
   reload. Anything he does stays a script function the app can call too.
-- **M5:** boats (done in 0.7.0: Peacock Bay, Pier 2; 0.8.0: Manatee Harbor) and aircraft.
+- **M5 (done):** boats (0.7.0 Peacock Bay, Pier 2; 0.8.0 Manatee Harbor) and aircraft (0.9.0 Southpoint Airfield).
+- **0.10.0:** Rafi's Garage. **0.11.0:** trackers, the jammer, registering at Rafi's. **0.12.0:** the trunk Loadout.
+  **0.13.0** (2026-12-21): presets and standouts, fresh-car builds, the roller door and radio at Rafi's; cars Rafi or a
+  delivery brings you are yours to the game (no keys, no hotwiring, not stolen).
 
 ## Open questions
 - Rafi at the lots (if ever): which ped model, so no story character appears twice.
+- Boats and aircraft at Rafi's: he takes them at the door, but there are no boat builds yet.
 
 ## Prior art to study
 - Kerosene (`research/vehicles/NOTES.md`, Saved Vehicles, `src/trackers.cpp`, `research/cash/NOTES.md`).

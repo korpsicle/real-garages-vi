@@ -2,11 +2,13 @@
 
 The game's trunk loadout also lets you change outfits. That half does **not** need option A (making a Sunshine car
 the current personal vehicle): saving and wearing looks works from plain Luau through VISE, at any Sunshine car.
-Weapons (the stash) are still the open part; see trunk-stash.md and NEXT.md.
+
+**Not needed for trunks since 0.12.0:** the game's own Loadout, clothes included, works at Sunshine cars
+(trunk-stash.md, labs 20-25). Kept for anything else that dresses a character.
 
 ## Sources and licenses
 
-- **VISE `docs/luau-cookbook.md`** (MIT, letilav0; our clone `D:\gta\mods-src\VISE` at 0674cd5): sections
+- **VISE `docs/luau-cookbook.md`** (MIT, letilav0; read at commit 0674cd5): sections
   "Dressing a Ped From an Outfit Collection" (~line 959) and the one on `VISE::_GET_OUTFIT_COLLECTION_ITEM`
   (~line 1183). **Build from this.** MIT: credit VISE, keep its notice if we copy code.
 - **tcat's AIO** (github.com/trashcat710/tcats-aio, 1.0.0-rc.6, commit 253b5f8): has a working wardrobe (three

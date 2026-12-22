@@ -1,5 +1,11 @@
 # The trunk stash (2026-12-17, 1.0.2.1, VISE 0.6.0)
 
+**Answer (solved 2026-12-20, shipped in 0.12.0):** the game offers its Loadout at a trunk when three bits are set in the
+car's CVehicleLockComponent. Nothing else about the car matters: not its registration, item link or owner. The
+`rgvi-loadout` plugin sets them on Sunshine cars; see "Labs 20-24" at the end. The labs before it are the road there, and
+two of their readings were wrong: the stash isn't tied to a "current personal vehicle" (lab 12), and inventory
+0xC0000002 is Lucia's, 0xC0000003 Jason's (labs 12 and 17 have them swapped).
+
 A vehicle registered the game's way opens the player's **stash** at its trunk: wardrobe clothes and Ammu-Nation
 guns put "in your trunk", the same stash from any registered car. It's a big part of owning a car over stealing one.
 Every other car's trunk is a **loot** trunk (random junk, a gun, a life vest; "clear it"). Sunshine cars, copies
@@ -210,8 +216,7 @@ reverse engineering. B2 (our own screen over the stash, as menyoo-dx12 reaches i
 
 ## Labs 14-19: the engine dive (2026-12-21, Ghidra project + REA, game 1.0.2.1)
 
-Tools: `D:\gta\tools\ghidra-scripts\Probe.java` (+ `probe.sh`: decompile / xrefs / callers / scalar / byte search against
-the saved headless project, ~13 s a run), dev plugin `tools/trunklab` (rgvi-trunklab.asi 0.1.0: hooks with caller
+Tools: a small Ghidra headless script (decompile / xrefs / callers / scalar / byte search against a saved project), dev plugin `tools/trunklab` (rgvi-trunklab.asi 0.1.0: hooks with caller
 counts), and read-only Python memory readers (vehicle pool list + entity/component dump, value scans of all game memory).
 Sunshine Field Tools labs added: Trunk objects, Move trunk objects here, Copy trunk objects here, Prop sets.
 

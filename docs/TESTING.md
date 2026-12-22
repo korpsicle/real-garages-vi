@@ -23,8 +23,8 @@ fine). What they cover:
   many more spaces there's room for. Adding a lot? Run it: if the room gets short, the ledger needs compacting
   before the lot ships. Past the limit the Spending list gives way, oldest first; the totals stay.
 - **Prices:** registration fees (the scanner's own, the site's list, estimates, off the books at 3x for work
-  vehicles only, boats refused), delivery ($20 + $30 a mile), repairs (damage x 5% of the fee), Rafi's free runs.
-- **Spending:** totals by kind and by car, refunds, the list keeping the newest 20, a cancelled car.
+  vehicles only, boats and aircraft by length), delivery ($20 + $30 a mile), repairs (damage x 5% of the fee), Rafi's free runs.
+- **Spending:** totals by kind and by car, refunds, the list keeping the newest 12, a cancelled car.
 - **Car looks** pack and unpack; **Marv's messages** arrive when they should.
 
 Also, after installing: the game must log `[real-garages] v<version> loaded; all game calls found` in
@@ -67,7 +67,20 @@ and after each step glance at the app and at `vise.log`.
     length; a Nimbus fits, a jet is "too big". Register it, get out, leave and come back: it's on the stand. A
     helicopter too big for the stand (Cargobob) is offered the Helipad; a plane never is. Armed aircraft: a LAZER
     costs $2,000,000 and Marv writes about it. No Deliver to me on an aircraft's page.
-14. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
+14. **Rafi's Garage** (0.10.0). Drive a registered car up to Euroform's back door: the roller door opens and takes you in
+    (or stop outside and press D-pad right). Preview parts, buy one, back out of another: only the bought one stays, and
+    the price came off. Race Prep previewed and backed out leaves nothing behind. Back to Factory Look refunds the book.
+    In an unregistered car you can look but not keep. Leave: you can drive off normally.
+15. **Trackers** (0.11.0). In a stolen car with a tracker, Sunshine refuses to register it and says why. Near Rafi's the
+    tracker icon goes grey; drive off and it comes back. Remove Tracker costs $1,500. Register with Sunshine at Rafi's
+    puts the car on the lot you pick.
+16. **Trunk Loadout** (0.12.0). At the back of a Sunshine car: the gear crate and Loadout, and swapping a gun and clothes
+    works with the animation. On a motorcycle: gun swaps, no crate. `vise.log` says rgvi-loadout is in.
+17. **Presets** (0.13.0). At Rafi's, Presets lists standouts first with a pink stripe. Buy one: the car takes its name,
+    in the app too. Buy a NEW CAR build (a police Riot, the Valiant Tempesta): a few seconds of black, then the
+    car is whole, lights working, the old one gone, and still yours in the app. Park it, leave, come back: still whole.
+    Back to Factory Look gives a fresh factory car and clears the name.
+18. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
     messages in the phone's own Messages, no stray markers. Put the mod back: everything is as it was.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.
