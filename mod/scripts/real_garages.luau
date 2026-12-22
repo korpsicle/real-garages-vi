@@ -2484,6 +2484,7 @@ pcall(vise.exports.provide, "real_garages.garage", function(h: string?)
 	local b = garage_bay()
 	local out: any = { name = Data.garage.name, x = b[1], y = b[2], z = b[3], heading = b[4], radius = garage_radius(),
 		dev = DEV, open = gen ~= nil, inside = Data.garage.inside, inside_max = Data.garage.inside_max,
+		long_exit = Data.garage.long_exit, long_min = Data.garage.long_min,
 		door = Data.garage.door, gen = gen }
 	if h and G.exists(h) then
 		out.title = title(G.model(h))

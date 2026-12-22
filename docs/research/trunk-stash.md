@@ -283,3 +283,41 @@ it at the Loadout prompt and see what it compares.
   lookup (fn 0x1407BA630) and lock-component lookup (fn 0x144EB3780), both checked byte for byte at load. Tested in
   game: a Sunshine Thrax (crate, gun and clothing swaps) and a Sunshine motorcycle (Loadout, gun swaps only).
   Left: clothing swaps on bikes (the game's own registered bikes don't offer them either).
+
+## Lab 26: vehicles with no trunk at all, the Stockade (2026-12-22)
+
+The Loadout bits were on a Sunshine Stockade, yet its back doors offered nothing. Read from the running game (read-only
+except where said), against every vehicle loaded nearby:
+
+- **The trunk menu's gate** (fn 0x140D22F60, called by 0x1440FA440 and the menu 0x140D21400) wants bone 0x6BDEFB0C and an
+  entry of type 9 in the vehicle's layout (info +0xF8, +8; list at layout +0x40, stride 0x28; type at definition +0x34).
+  The Stockade has both: its back doors, the same definition as the Shifter's and Youga's. Not locked either.
+- **CVehicleLockComponent +0x18 bit 0x20 = "no trunk storage"**. The menu, the trunk filler and the storage prompt all
+  test it. The Stockade had it. Cleared on its own, the game sets it again within a second.
+- **Who sets it:** the trunk filler, fn 0x14411A230 (through 0x14411AAE0), when the model has no **trunk layout**: u32 at
+  model info **+0x36C** is 0. (Also when a trunk door has flag 0x80000 at door +0x58.) A vehicle's setup can ask for it too
+  (tag bit 0x10 -> settings +0xE, fn 0x1419B7340 / 0x1419B87D0); the Stockade's doesn't, so it isn't the preset.
+- **Trunk layouts seen**, by body type: vans and Bison 16E0A2E5; sedans 92FF53C0; E4918E3F, 471A534F, 69B801AA, FFE444E4,
+  E65FA8C1, 3DADF083 for the rest. 0 on big trucks (Mule, Benson, Biff, Packer), the Stockade, a few SUVs (Cavalcade,
+  Gresley, Guardian), boats, aircraft and bikes.
+- **Lending it one works in memory:** model info +0x36C = 16E0A2E5 and bit 0x20 cleared, on the Stockade: the bit stays
+  off and the game puts 2 items in its trunk within a second (cargo component, fn 0x140D23460: count +0xC4). It's per
+  model, so street Stockades get it too, and it's gone after a restart.
+- **In game:** the gear crate and the tarp appear in the Stockade, but there's no prompt.
+- **The Loadout rule** (tree of 0xE7298C29, 8 conditions ANDed) also has fn 0x140BB45A0: false when the model's flags at
+  info **+0x419** have 0x80 or 0x40. 0x80 is on the Stockade, Mule, Boxville, Tiptruck and Packer, not on the vans. The
+  "open trunk" tree (0x3491773F) doesn't test it. The flag was cleared in memory on the Stockade and stays cleared, and
+  **Loadout then works there: guns and clothes** (user, 2026-12-22); its storage has 10 spaces, like the Shifter's. For the plugin, answering true from 0x140BB45A0 for our vehicles is safer than
+  changing the flag: its other uses aren't known (callers: 0x140BB4570, 0x141758F10, 0x144ABC0C0, 0x145C37AE0).
+- **All 327 vehicles** (model records: one block, 0x430 apart, model hash at +0x60). No trunk layout but a trunk door:
+  Benson, Biff, D7700, Guardian TX2, Iota, MB2-10, Mule, Rubble, Stockade, Wastelander (big); Blast, Carbonizzare,
+  Cavalcade XL, Gresley XT, Patriot, Shuttle. The Boxville has a layout but the big flag, so storage without Loadout.
+  The doors of models not loaded at the time (ambulances, Brigade, Police Riot, Taco Van, Slamvan and others) weren't read.
+- **Capacity: a storage class at model info +0x138**, not the trunk layout (the Caracara and Shifter share a layout and
+  hold 6 and 10). Fn 0x143706F50 turns it into an inventory definition (map at [0x149DF78E0]+0xC80, 0x68 a record,
+  definition at +8, slots u16 at +0x20; spaces = slots - 1): 5A35C197 -> 37055C7C, **2**; EFFB6D24 or 0 -> 53511513,
+  **4**; A53B57A1 -> D9F82267, **6**; 141D3563 -> 151E18AE, **8** (no vehicle has it); F8C87D86 -> C6986959, **10**. An
+  inventory that exists keeps its own definition: setting the class once the vehicle was out left a Mule at 4 (2.1.0), so
+  2.1.1 sets it ahead of time, through the model lookup fn 0x1400BF810(hash, 0, 0).
+- **rgvi-loadout 2.1.0** lends the layout per model, fills in the storage class of box trucks that have none (`kTenSpaces`; a size the game set is never replaced: user, 2026-12-22), and answers fn 0x140BB45A0 for Sunshine vehicles only. In
+  game (2026-12-22): Mule 10 with 2.1.1; things put in a Patriot's trunk were gone after a save and load.

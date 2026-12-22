@@ -24,7 +24,8 @@ of its own; it's there whenever you come back.
 
 **Your loadout in every trunk:** each Sunshine car's trunk has the game's own gear crate and Loadout, as a car
 registered the game's way does: swap guns and clothes there, with the lean-in-and-grab. Motorcycles get gun swaps
-at the back (no crate). Each car keeps its own trunk storage.
+at the back (no crate). Box trucks, armored trucks and SUVs the game gives no trunk get one too, if they have a
+working rear door. **Trunk storage is temporary:** see Known limits.
 
 ![Marinas](docs/images/header-marinas.jpg)
 
@@ -72,7 +73,7 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.13.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.14.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -121,6 +122,11 @@ that the game ignores; reinstall and everything is back as you left it. Without 
 
 ## Known limits
 
+- **Things you store in a Sunshine vehicle's trunk aren't saved.** Load a save and the trunk is empty. The same can
+  happen when Sunshine puts a vehicle away and brings it back. Take out anything you want to keep first. Your
+  Loadout isn't affected: it's yours, not the car's.
+- **Some trucks have no trunk or Loadout,** such as pickups with an open bed: without a rear door that opens, there's
+  nothing for the game to use.
 - **No Sunshine app on the phone,** but Marv's notices show: phone-kit's plugin isn't installed (see Install,
   step 1; check you have `phone-kit.asi` from the release zip, not "Source code (zip)"). Sunshine says so with a
   notice about a minute after a save loads.
@@ -179,6 +185,13 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.14.0:** more at Rafi's, and more trunks. Rafi lists the liveries and parts a model takes but the game's shops
+  leave out (72 liveries on the Shifter), and engine and transmission upgrades for land vehicles that never had any
+  (Stockade, Mule); some nameless slots have names now (Frame Color, Turn Signal Tint). Vehicles the game gives no
+  trunk get one with Loadout, if they have a working rear door: Stockade, Mule, Patriot, ambulances, police Riot,
+  Taco Van and others; the Boxville gets Loadout. Rafi takes vehicles up to 33 ft to the roof (was 26), and long ones
+  come back lined up along the alley. Corrected here: things stored in a Sunshine vehicle's trunk were never saved
+  (see Known limits). Both plugins ship again; only `rgvi-loadout.asi` changed.
 - **0.13.0:** presets and standouts at Rafi's. A Presets page lists each model's factory versions, standouts
   first with a pink stripe (the Sunshine app marks standout cars the same way); buy one and the car takes its name,
   Back to Factory Look clears it. Police and other builds on a model's second kit (the Valiant Tempesta, Enforcer
@@ -190,7 +203,7 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
   save is smaller (the Spending list keeps lots by id). The plugin `rgvi-loadout.asi` does the building.
 - **0.12.0:** the game's own trunk Loadout in Sunshine cars. Every Sunshine car's trunk gets the gear crate and
   "Loadout": swap guns and clothes there, with the lean-in-and-grab animation, as at a car registered the game's
-  way. Motorcycles get gun swaps at the back, no crate. Each car keeps its own trunk storage, and nothing goes into
+  way. Motorcycles get gun swaps at the back, no crate. Each car has its own trunk storage, and nothing goes into
   your save: it's a small plugin, `rgvi-loadout.asi`, that sets on Sunshine cars the same marks the game sets on
   its own registered car (the game has no script call for them). Boats and aircraft have no trunk.
 - **0.11.0:** stolen cars and trackers. Marv won't register a car that still has a tracker; the Sunshine app shows

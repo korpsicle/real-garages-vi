@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.13.0", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.14.0", -- keep in step with the repo's VERSION file and the app's footer
 
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,
@@ -40,7 +40,10 @@ return {
 	-- aircraft is worked on where it stands at the door instead.
 	--   bay: the door { x, y, z, heading }; radius: metres from it that count; inside: where the car is worked on
 	garage = { name = "Rafi's Garage", bay = { -1157.54, -89.45, 1.10, 3.17 }, radius = 6,
-		inside = { -1080.22, -337.98, 28.68, 5.02 }, inside_max = 8.0,
+		inside = { -1080.22, -337.98, 28.68, 5.02 }, inside_max = 10.0,
+		-- one this long (metres) or longer comes back lined up along the alley instead of facing out of the door, where it
+		-- couldn't turn (spot marked in game by the user, 2026-12-22)
+		long_exit = { -1159.68, -85.78, 2.15, 1.574 }, long_min = 7.2,
 		-- Euroform's back door: a real roller door (the map's prop_am_door_roller_02a_4m5x4mxm5, 4.5 m wide), straight
 		-- ahead of the bay. It rolls up as you come, and driving up to it takes you in (0.13.0, no button).
 		door = { x = -1157.79, y = -93.91, z = 0.95, model = "prop_am_door_roller_02a_4m5x4mxm5" },

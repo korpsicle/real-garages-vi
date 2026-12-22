@@ -10,6 +10,7 @@ local Fees = require("../mod/scripts/lib/real_garages_fees")
 local Messages = require("../mod/scripts/lib/real_garages_messages")
 local Versions = require("../mod/scripts/lib/real_garages_versionlist")
 local VersionData = require("../mod/scripts/lib/real_garages_versions")
+local Extras = require("../mod/scripts/lib/real_garages_extras")
 
 local failed, passed = 0, 0
 local function check(cond: boolean, what: string)
@@ -469,6 +470,21 @@ do
 	local p = Versions.parse("0000000A,0000000B;0000000B=000000FF;0000000A=00000001.00000002;0000000A;0000000A=Odd; Name|0000000B=Plain")
 	check(#p.p == 2 and p.k[0xB] == 0xFF and #p.f[0xA] == 2 and p.s[0xA] and p.n[0xA] == "Odd; Name" and p.n[0xB] == "Plain",
 		"parse: every field, a ';' in a name kept")
+end
+
+-- what Rafi offers beyond the shop's lists (generated)
+do
+	local n, bad = 0, 0
+	for _, s in Extras do
+		n += 1
+		if not string.match(s, "^E?T?;[%x,]*$") then bad += 1 end
+	end
+	check(n > 100 and bad == 0, string.format("extras: %d models, %d malformed", n, bad))
+	local _, commas = string.gsub(Extras.shifter, ",", "")
+	check(commas == 70 and string.sub(Extras.shifter, 1, 1) == ";", "extras: the Shifter's 71 hidden liveries, its own engine upgrades")
+	check(Extras.mule == "ET;" and string.sub(Extras.patriot3, 1, 2) == "E;" and string.sub(Extras.raiden, 1, 2) == "E;",
+		"extras: engine and gearbox stages where the shop has none, no gearbox on an electric car")
+	check(Extras.bmx == nil and Extras.marquis == nil, "extras: no engines on pedal bikes or boats")
 end
 
 print(string.format("%d passed, %d failed", passed, failed))

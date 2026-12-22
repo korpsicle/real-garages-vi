@@ -1,4 +1,4 @@
-# Mod parts and kits (build 1.0.2.1, 2026-12-19 to 12-21)
+# Mod parts and kits (build 1.0.2.1, 2026-12-19 to 12-22)
 
 What Rafi's Garage learned about fitting parts from a script. Presets and second kits are in standouts.md, the game's own
 shop in mod-shop-door.md.
@@ -15,7 +15,31 @@ shop in mod-shop-door.md.
 - The current-part reader answers with the slot's own hash for "unknown", not for "empty". What the car came with is
   `_GET_MOD_ITEMS_ON_VEHICLE` matched against the slot's list.
 
+## What a kit takes, from the game files (2026-12-22)
+`vehicle_metadata.rpf` read with vicerpf; `tools/gen_extras.py` has the record types.
+- A mod kit (`0x78814510`) lists its own parts (`0x381BAF1B`) and the **part groups** it takes (`0xAB8E6E7D`). A group
+  (`0x63368D27`) carries the shop flags (`0x5F648F4F`) that `_GET_MOD_ITEMS_FOR_SLOT`'s filter is matched against. All
+  zero = the shop never lists it, though the kit takes it. That is what "uncategorised" means above.
+- **One listed part hid the rest of a slot.** Rafi used the model's own parts only for slots the game left empty. The
+  Shifter's kit takes 72 liveries and the shop lists one ("Mystery Paint Job"), so 71 never showed. In all 623 liveries on
+  109 models, and some bumpers, hoods and second livery layers. About 480 others are crash damage panels, left out.
+- Most of those liveries are what traffic wears: `0xFC1C7000` records (83 for the Shifter) pair one with paint. They have
+  no English name; the menu numbers them.
+- **Nothing new in Kerosene:** 0.14.5's parts per model are identical to our import (from 0.11.1). It only renamed 45
+  "Engine Tune N" parts, which are suspension, brake, engine and armour parts, and named two armour slots.
+- **Engine and transmission upgrades are generic.** Ten engine groups of Stage 1-4 share the same four modifiers
+  (`91D932A4`, `9CB5D57D`, `41A5E917`, `988FDC2E`) and differ only in a third record, taken to be the sound; group
+  `D5472421` (`13910C13 21D5A89C EAB2BA57 390A5705`) has the modifiers alone, yet Stage 4
+  with Transmission Level 3 (and a nitrous boost) did change a Stockade's sound (user, 2026-12-22): which one did is open. One transmission group: `FB581211 31CA7EF5
+  20D4DD0A`. Of 327 models 145 have both in the shop, 11 only one, 171 neither (mostly boats, aircraft, trailers).
+- Armour, unused so far: body `CDFB47AB DB37E224 F9951EE2 06F8B9A9` (slot 76694229), tyres `814A5969` (C496B855), glass
+  `B8F23806` (windows). Kerosene fits them on any car.
+
 ## Fitting and removing
+- **The fit native has no kit check** (read from the game, 2026-12-22): `_ADD_MOD_ITEM_TO_VEHICLE` (`0x144A7E390` ->
+  `0x144ABE000`) calls the add by hash `0x143D1E490`, which looks the part up and hands it to `0x143D1E560`: the slot's part
+  off, the new one on. Kerosene's notes say it refuses other kits' parts; more likely the slot reader answers "empty" for
+  them. `_GET_MOD_ITEMS_ON_VEHICLE` should list them, so that is what we check. Remove: `0x144AA5360` -> `0x143D1E200`.
 - A part applies a moment after the call, so read it back later.
 - **Removing a part never redraws the car** (Kerosene's shop has the same limit). So paint, colourway, tint, wheels and
   kits have no Stock row.
@@ -26,6 +50,13 @@ shop in mod-shop-door.md.
 - Presets are keyed by model **name**: this game's model hashes are 64-bit.
 
 ## What parts do
+- **Generic engine Stage 4 + Transmission Level 3 on a Stockade** (`tools/speedlab`, 2026-12-22, two runs each way,
+  different places): 0-30 mph 6.54 / 6.35 -> 5.92 / 5.60 s, 200 m 15.39 / 15.27 -> 14.43 / 14.36 s, peak 51 / 47 -> 54 /
+  51 mph. Both pairs agree: about 11% off 0-30, 6% off 200 m. Which of the two parts does it isn't measured.
+  A Stockade made new after a game restart took all 115 saved parts, these two included: the fit call does take them.
+- **The shop's own Stage 4 + Level 3 on a Shifter** (same day, one run each; Street Racing Setup, supercharger, air filter
+  and nitrous parts fitted in both): 0-30 mph 2.23 -> 1.84 s, 0-60 7.30 -> 4.60 s, 200 m 9.89 -> 8.72 s, peak 73 -> 85 mph.
+  The generic stages carry the same modifier records.
 - Engine tune parts only changed the engine's sound in a test drive, not top speed. The handling changes came from the
   Race Prep kits.
 

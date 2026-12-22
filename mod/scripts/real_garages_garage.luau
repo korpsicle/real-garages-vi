@@ -614,6 +614,9 @@ local MORE_SLOTS: { [number]: { string } } = {
 	[0x15CEB2AA] = { "Lights", "Rear Underglow Color" },
 	[0x52B492A1] = { "Lights", "Front Underglow Color" },
 	[0xD0A6F538] = { "Lights", "Side Underglow Color" },
+	-- named in game by the user on a Stockade (2026-12-22)
+	[0x58EBCB76] = { "Paint & Wraps", "Frame Color" },
+	[0xD0FABDA3] = { "Lights", "Turn Signal Tint" },
 }
 
 -- Slots never shown: 9BBFB64C is a preset system (27 unnamed parts): each one repaints the car and swaps its suspension
@@ -673,6 +676,34 @@ local function model_part_list(name: string): { number }
 	return out
 end
 
+-- What Rafi offers beyond the game's shop lists (real_garages_extras, tools/gen_extras.py): parts the car's own kit takes
+-- that the shop leaves out of a slot it does list (71 of the Shifter's 72 liveries, 2026-12-22), and the game's generic
+-- engine and transmission upgrades for land vehicles whose shop has none. The fit call has no kit check
+-- (docs/research/mod-parts.md); these engine stages are the ones without an engine family's own sound record.
+local ENGINE_SLOT, GEARBOX_SLOT = 0x1324C9DA, 0x03BC4FB4
+local ENGINE_STAGES = { 0x13910C13, 0x21D5A89C, 0xEAB2BA57, 0x390A5705 }
+local GEARBOX_LEVELS = { 0xFB581211, 0x31CA7EF5, 0x20D4DD0A }
+for i, x in ENGINE_STAGES do preset_label[x] = "Engine Upgrade Stage " .. i end
+-- slots whose nameless parts are numbered ("Livery 12") rather than shown by hash
+local NUMBERED: { [number]: string } = { [0x805D8F10] = "Livery", [0x46268FEE] = "Livery", [0xD0FABDA3] = "Turn Signal Tint" }
+local extras: any = nil
+
+local function extras_for(name: string?): { engine: boolean, gearbox: boolean, set: { [number]: boolean } }
+	if extras == nil then
+		local ok, t = pcall(require, "real_garages_extras")
+		extras = if ok and type(t) == "table" then t else {}
+		if not ok then say("extras didn't load: " .. tostring(t)) end
+	end
+	local out = { engine = false, gearbox = false, set = {} }
+	local s = if name then extras[name] else nil
+	if type(s) ~= "string" then return out end
+	local cut = string.find(s, ";", 1, true) or #s + 1
+	local stages = string.sub(s, 1, cut - 1)
+	out.engine, out.gearbox = string.find(stages, "E", 1, true) ~= nil, string.find(stages, "T", 1, true) ~= nil
+	for h in string.gmatch(string.sub(s, cut + 1), "%x+") do out.set[tonumber(h, 16) :: number] = true end
+	return out
+end
+
 local function start_scan(car: string)
 	local p = garage(car) or {}
 	local items = if p.model_name then model_part_list(p.model_name) else {}
@@ -706,6 +737,7 @@ local function build_slots(car: string): ({ string }, { [string]: { Slot } }, nu
 	for _, x in G.parts_on(car) or {} do on_car[x] = true; n_on += 1 end
 	say(string.format("car has %d parts the game lists", n_on))
 	local found = 0
+	local more = extras_for((garage(car) or {}).model_name)
 	for _, hash in G.slots_of(car) do
 		local si = SLOT_INFO[hash] or unnamed_slot(car, hash)
 		if si and si.found then found += 1 end
@@ -717,6 +749,24 @@ local function build_slots(car: string): ({ string }, { [string]: { Slot } }, nu
 				return {}, {}, 0
 			end
 			local extra = false
+			if (hash == ENGINE_SLOT and more.engine) or (hash == GEARBOX_SLOT and more.gearbox) then
+				parts = table.clone(if hash == ENGINE_SLOT then ENGINE_STAGES else GEARBOX_LEVELS)
+				extra = true
+				say(string.format("%s (%08X): the generic upgrades, the shop has none", si.name, hash))
+			elseif #parts > 0 and scan and scan.done and scan.car == car and scan.by_slot[hash] then
+				-- the shop's list first, then what it leaves out
+				local have, add = {}, {}
+				for _, x in parts do have[x] = true end
+				for _, x in scan.by_slot[hash] do
+					if more.set[x] and not have[x] and not won_t_fit[x] then table.insert(add, x) end
+				end
+				if #add > 0 then
+					table.sort(add, function(a, b) return part_name(a) < part_name(b) end)
+					for _, x in add do table.insert(parts, x) end
+					extra = true
+					say(string.format("%s (%08X): %d parts the shop leaves out", si.name, hash, #add))
+				end
+			end
 			if #parts == 0 and scan and scan.done and scan.car == car and scan.by_slot[hash] then
 				parts = {}
 				for _, x in scan.by_slot[hash] do
@@ -730,6 +780,12 @@ local function build_slots(car: string): ({ string }, { [string]: { Slot } }, nu
 				if hash == PRESET_SLOT then
 					for i, x in parts do
 						if string.sub(part_name(x), 1, 5) == "Part " then preset_label[x] = "Preset Look " .. i end
+					end
+				end
+				local label = NUMBERED[hash]
+				if label then
+					for i, x in parts do
+						if string.sub(part_name(x), 1, 5) == "Part " then preset_label[x] = label .. " " .. i end
 					end
 				end
 				local list = by_group[si.group]
@@ -2015,6 +2071,8 @@ local function tick_bay(dt: number)
 			local car = v
 			-- out of the back door facing away from it (turned half round: headings are radians)
 			local inside, door = info.inside, { info.x, info.y, info.z, (info.heading + math.pi) % (2 * math.pi) }
+			-- a long one: along the alley instead (only at the real door: Field Tools can move the bay elsewhere)
+			if by_door and info.long_exit and len and len >= (info.long_min or math.huge) then door = info.long_exit end
 			fade_then(function()
 				put_car(car, inside, true) -- held while the roof loads
 			end, TRIP_HOLD_S, function()

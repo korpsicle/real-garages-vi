@@ -25,6 +25,9 @@
 //                            unused: the law tag stays as the game has it)
 //   rgvi.untagged       out  {"result":1|0|-1}
 //
+// 2.1.0: vehicles with a trunk door but no trunk (lab 26: the Stockade, Mule and other big ones). The game keeps a trunk
+// layout per model (model info +0x36C); 0 means no storage, no crate. Such a model is lent another's while the game
+// runs, and the Loadout condition that refuses "big" models (fn 0x140BB45A0) is answered for the named vehicles only.
 // 2.0.0 dropped the 1.1-1.4 part experiments (add, keep, merge, dump): the preset create made them unneeded.
 // The mod component reader is Kerosene's (MIT, (c) 2026 ACDevkit and the Kerosene contributors,
 // src/vehmods.cpp, research/vehicles/NOTES.md "the body is a part"), same build 1.0.2.1.
@@ -32,6 +35,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -41,7 +45,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "2.0.0";
+constexpr const char* kVersion = "2.1.1";
 
 // fn 0x1407BA630: entity from a script handle (16 bytes), or null; checks the entity class itself.
 constexpr uint64_t kEntityFromHandleRva = 0x007BA630;
@@ -124,6 +128,69 @@ using EntityFromHandleFn = void*(const void* handle16);
 using ModComponentFn = uint64_t(uint32_t ecs);
 using LockComponentFn = uint8_t*(uint32_t ecs);
 
+// fn 0x144ED5A70(entity, type): the vehicle's entry point of a type, or -1; type 9 is the trunk door.
+constexpr uint64_t kEntryOfTypeRva = 0x04ED5A70;
+constexpr uint8_t kEntryOfTypeStart[] = {0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x89, 0xD7};
+constexpr int kTrunkEntry = 9;
+// fn 0x140BB45A0(entity): the Loadout condition on the model; no when info +0x419 has 0x80 (big) or 0x40 (no trunk).
+constexpr uint64_t kModelAllowsRva = 0x00BB45A0;
+constexpr uint8_t kModelAllowsStart[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x41, 0x20, 0x48, 0x85,
+                                         0xC0, 0x74, 0x09, 0xF6, 0x80, 0x19, 0x04, 0x00, 0x00, 0xC0};
+constexpr uint32_t kNoStorageBit = 0x20;       // lock word +0x18
+constexpr uint32_t kTrunkLayout = 0x36C;       // model info
+constexpr uint32_t kModelFlags = 0x419;        // model info
+constexpr uint8_t kBigModel = 0x80, kNoTrunkModel = 0x40;
+constexpr uint32_t kVanLayout = 0x16E0A2E5;    // Burrito, Shifter, Youga
+constexpr uint32_t kSuvLayout = 0x471A534F;    // Dubsta, Landstalker, XLS
+constexpr uint32_t kSportsLayout = 0x69B801AA; // Banshee, Comet, Coquette
+// Lent by size: big models the vans', the rest the SUVs', but for these.
+struct Lend { uint64_t model; uint32_t layout; };
+constexpr Lend kLend[] = {
+    {0xC38702A78B32861Bull, kVanLayout}, // Shuttle
+    {0x17CBD2686317A450ull, kVanLayout}, // Taco Van
+    {0xAB50F48174204E80ull, kSportsLayout}, // Carbonizzare
+    {0xE35F4C932B2E9C3Full, kSportsLayout}, // Windsor Drop
+    {0xD71B36A1BD18A62Cull, kSportsLayout}, // Coquette (1964)
+    {0x7BC49229355A3150ull, kSportsLayout}, // Mamba GT (1964)
+    {0x9132B1FA6B156C7Cull, kSportsLayout}, // Emerus
+};
+// How much a trunk holds: a storage class at model info +0x138, read when the trunk's inventory is made (fn 0x143706F50).
+// 5A35C197 = 2 spaces, EFFB6D24 or none = 4, A53B57A1 = 6, 141D3563 = 8 (no vehicle has it), F8C87D86 = 10.
+constexpr uint32_t kStorageClass = 0x138;
+constexpr uint32_t kSpaces10 = 0xF8C87D86;
+// fn 0x1400BF810(model hash, 0, 0): the model's record, or null.
+constexpr uint64_t kModelInfoRva = 0x000BF810;
+constexpr uint8_t kModelInfoStart[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44, 0x8B, 0x15};
+using ModelInfoFn = uint8_t*(uint64_t model, uint32_t* index, char any);
+ModelInfoFn* g_model_info = nullptr;
+constexpr uint64_t kTenSpaces[] = { // box trucks and the like the game gives no size; one it did give is never replaced
+    0xB1AABBE379E6C06Bull, // Benson (1997)
+    0xDDEF8843112B2F92ull, // Biff
+    0x81641535832FBD74ull, // D7700
+    0x585D8E38D55ED8B4ull, // Iota
+    0x449A8943A9DA8B26ull, // MB2-10
+    0x2E5F37F8732E594Full, // Mule
+    0xA8E5B3B75595F855ull, // Rubble
+    0x3B0670BEA7102573ull, // Ambulance
+    0x4987C27AFC041E6Dull, // Ambulance
+    0x813B4B530E463889ull, // Brigade
+    0x0BB9FDEFC4BDE3DBull, // Police Riot
+    0x9F174535F0776A5Bull, // Pumper
+    0x3F0D910B190DB6FCull, // Yankee (1980)
+    0xCECE28CC3ED61D3Eull, // Spritz
+    0x17CBD2686317A450ull, // Taco Van
+};
+using EntryOfTypeFn = int(void* entity, int type);
+using ModelAllowsFn = uint64_t(uint8_t* entity);
+EntryOfTypeFn* g_entry = nullptr;
+ModelAllowsFn* g_allows = nullptr; // the original
+std::atomic<bool> g_trunks{false}; // both are in place
+// The big vehicles Loadout is on for: renewed every 2 s by the script, dropped after 5 s (entities are reused).
+struct Allowed { std::atomic<uint8_t*> entity{nullptr}; std::atomic<ULONGLONG> at{0}; };
+Allowed g_allowed[32];
+uint8_t* g_lent[64]{}; // models lent a layout (event thread only)
+int g_lent_count = 0;
+
 vise::Host g_api(nullptr);
 EntityFromHandleFn* g_entity = nullptr;
 LockComponentFn* g_lock = nullptr;
@@ -144,6 +211,93 @@ int hexval(char c)
     return -1;
 }
 
+uint64_t on_model_allows(uint8_t* entity)
+{
+    if (entity && g_trunks.load(std::memory_order_relaxed)) {
+        const ULONGLONG now = GetTickCount64();
+        for (auto& a : g_allowed)
+            if (a.entity.load(std::memory_order_acquire) == entity && now - a.at.load(std::memory_order_relaxed) < 5000)
+                return 1;
+    }
+    return g_allows(entity);
+}
+
+void allow(uint8_t* entity)
+{
+    const ULONGLONG now = GetTickCount64();
+    Allowed* spare = nullptr;
+    for (auto& a : g_allowed) {
+        if (a.entity.load() == entity) { a.at = now; return; }
+        if (!spare && now - a.at.load() >= 5000) spare = &a;
+    }
+    if (!spare) return;
+    spare->at = now;
+    spare->entity.store(entity, std::memory_order_release);
+}
+
+// Sizes for the models without one. Set ahead of time: a vehicle's storage is made with the vehicle, and keeps its size.
+int fill_sizes()
+{
+    int n = 0;
+    __try {
+        for (const uint64_t model : kTenSpaces) {
+            uint8_t* info = g_model_info(model, nullptr, 0);
+            if (!info || (info[0x99] & 7) != 5 || *reinterpret_cast<uint64_t*>(info + 0x60) != model) continue; // 5: a vehicle
+            auto* storage = reinterpret_cast<volatile uint32_t*>(info + kStorageClass);
+            if (*storage == 0) { *storage = kSpaces10; ++n; }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_model_info = nullptr;
+        return -1;
+    }
+    return n;
+}
+
+void VISE_CALL on_tick(void*, double)
+{
+    static ULONGLONG last = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (!g_model_info || !g_trunks || now - last < 1000) return;
+    last = now;
+    const int n = fill_sizes();
+    if (n == 0) return;
+    char line[96];
+    if (n < 0) std::snprintf(line, sizeof line, "rgvi-loadout: reading the vehicle models failed; trunk sizes left alone");
+    else std::snprintf(line, sizeof line, "rgvi-loadout: gave %d models without a trunk size 10 spaces", n);
+    log(line);
+}
+
+// A trunk for a vehicle whose model has a trunk door but no trunk layout. A model that has its own is left alone.
+void give_trunk(uint8_t* e, volatile uint32_t* w18)
+{
+    if (!g_trunks) return;
+    auto* info = *reinterpret_cast<uint8_t**>(e + 0x20);
+    if (!info || (info[kModelFlags] & kNoTrunkModel) || g_entry(e, kTrunkEntry) < 0) return;
+    const uint64_t model = *reinterpret_cast<uint64_t*>(info + 0x60);
+    const bool big = (info[kModelFlags] & kBigModel) != 0;
+    if (big) allow(e);
+    bool lent = false;
+    for (int i = 0; i < g_lent_count && !lent; ++i) lent = g_lent[i] == info;
+    auto* layout = reinterpret_cast<volatile uint32_t*>(info + kTrunkLayout);
+    if (*layout == 0) {
+        if (!lent) {
+            if (g_lent_count == 64) return;
+            g_lent[g_lent_count++] = info;
+            lent = true;
+        }
+        uint32_t lend = big ? kVanLayout : kSuvLayout;
+        for (const auto& l : kLend)
+            if (l.model == model) lend = l.layout;
+        *layout = lend;
+        char line[96];
+        std::snprintf(line, sizeof line, "rgvi-loadout: gave model %016llX, which has no trunk, layout %08X",
+                      static_cast<unsigned long long>(model), lend);
+        log(line);
+    }
+    // the game marked it "no storage" when it found no layout; with one, the mark stays off
+    if (lent && (*w18 & kNoStorageBit)) *w18 = *w18 & ~kNoStorageBit;
+}
+
 // Sets the bits on one vehicle; returns whether it was a vehicle with the component.
 bool apply(const uint8_t handle[16], bool bike)
 {
@@ -156,6 +310,7 @@ bool apply(const uint8_t handle[16], bool bike)
     const uint32_t want18 = bike ? kSwapBit : (kSwapBit | kCrateBit);
     if ((*w14 & kLoadoutBit) != kLoadoutBit) *w14 = *w14 | kLoadoutBit;
     if ((*w18 & want18) != want18) *w18 = *w18 | want18;
+    if (!bike) give_trunk(e, w18);
     return true;
 }
 
@@ -204,7 +359,7 @@ void resolve()
         g_entity = reinterpret_cast<EntityFromHandleFn*>(base + kEntityFromHandleRva);
         g_lock = reinterpret_cast<LockComponentFn*>(base + kLockComponentRva);
         g_on = true;
-        log("rgvi-loadout 2.0.0: Sunshine cars get the trunk Loadout");
+        log("rgvi-loadout 2.1.1: Sunshine cars get the trunk Loadout");
     } else {
         g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle records aren't where this build expects them "
                                  "(another game version?); Loadout on Sunshine cars is off");
@@ -527,6 +682,22 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return VISE_OK;
     }
     vise_handle_t h{};
+    resolve();
+    if (g_on && api.has_hooks() && matches(g_base + kEntryOfTypeRva, kEntryOfTypeStart, sizeof kEntryOfTypeStart) &&
+        api.register_hook(kModelAllowsRva, &on_model_allows, &g_allows, &h, kModelAllowsStart) == VISE_OK) {
+        g_entry = reinterpret_cast<EntryOfTypeFn*>(g_base + kEntryOfTypeRva);
+        g_trunks = true;
+        if (matches(g_base + kModelInfoRva, kModelInfoStart, sizeof kModelInfoStart)) {
+            g_model_info = reinterpret_cast<ModelInfoFn*>(g_base + kModelInfoRva);
+            api.register_tick(&on_tick, nullptr, &h);
+        } else {
+            api.log(VISE_LOG_WARN, "rgvi-loadout: the game's model lookup isn't where this build expects it; trunk sizes "
+                                   "left alone");
+        }
+    } else {
+        api.log(VISE_LOG_WARN, "rgvi-loadout: the game's trunk check isn't where this build expects it; vehicles "
+                               "without a trunk stay that way");
+    }
     api.subscribe_event("rgvi.loadout", &on_cars, nullptr, &h);
     api.subscribe_event("rgvi.loadout.hello", &on_hello, nullptr, &h);
     api.subscribe_event("rgvi.create.preset", &on_create, nullptr, &h);
@@ -534,6 +705,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     api.subscribe_event("rgvi.car.preset", &on_car_preset, nullptr, &h);
     api.subscribe_event("rgvi.delete", &on_delete, nullptr, &h);
     on_hello(nullptr, {}, {});
-    api.log(VISE_LOG_INFO, "rgvi-loadout 2.0.0 loaded");
+    api.log(VISE_LOG_INFO, "rgvi-loadout 2.1.1 loaded");
     return VISE_OK;
 }

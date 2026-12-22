@@ -680,6 +680,8 @@ function G.apply_look(h: string, items: { number }): (number, number)
 		local cur = G.part_in(h, slot)
 		if cur ~= 0 then on[cur] = true; if not want[cur] then extra += 1 end end
 	end
+	-- a part from outside the car's kit reads back as an empty slot, but it is on the game's list of the car's parts
+	for _, x in G.parts_on(h) or {} do on[x] = true end
 	for _, x in items do if on[x] then took += 1 end end
 	return took, extra
 end

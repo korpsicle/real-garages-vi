@@ -80,7 +80,16 @@ and after each step glance at the app and at `vise.log`.
     in the app too. Buy a NEW CAR build (a police Riot, the Valiant Tempesta): a few seconds of black, then the
     car is whole, lights working, the old one gone, and still yours in the app. Park it, leave, come back: still whole.
     Back to Factory Look gives a fresh factory car and clears the name.
-18. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
+18. **Hidden parts** (0.14.0). At Rafi's in a Shifter: Livery / Wrap lists 72 and each preview shows on the van. In a
+    Mule or Stockade: Performance has Engine (4 stages) and Transmission (3 levels). Time a run before and after Stage 4.
+    Buy a livery and an engine stage, park at a lot, leave and come back: both are still on.
+19. **Trunks for vehicles without one** (0.14.0). `vise.log` says 15 models got 10 spaces. At the back of a Stockade and
+    a Mule: crate, Loadout and 10 spaces. A Patriot: the same with 6. A Boxville: Loadout. Contents are gone after a
+    load: expected.
+20. **Long vehicles at Rafi's** (0.14.0). A Taco Van (9.0 m) goes up to the roof, sits clear of everything there, and
+    comes back lined up along the alley, clear of the walls, without the door taking it in again. A car or a Mule still
+    comes back facing out of the door.
+21. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
     messages in the phone's own Messages, no stray markers. Put the mod back: everything is as it was.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.
