@@ -14,6 +14,8 @@
 --   lot <lot id>
 --   next <next vehicle id>
 --   car <id> <model 0x...> <lot id> <slot> <p|o> <look id or -> [<engine>/<body> health, 0-100, or ->]
+--       [<version>]             the model preset it was last made into (8 hex digits, Rafi's Presets or a standout
+--                               registered as it was found): its name (Valiant Tempesta) is the car's (0.13.0)
 --   msg <message id> <u|r|s> <parameter or ->
 --   driver                      the personal driver & mechanic is hired
 --   runs <day> <used>           the in-game day count, and the driver's free runs used that day
@@ -29,7 +31,7 @@
 local Core = {}
 
 export type Car = { id: number, model: string, lot: string, slot: number, state: string, look: string?,
-	eng: number?, body: number? } -- health 0-100; nil is undamaged
+	eng: number?, body: number?, ver: number? } -- health 0-100; nil is undamaged. ver: the preset it was made into
 export type Msg = { id: string, read: string, param: string? }
 export type Tx = { day: number, kind: string, amount: number, what: string }
 export type State = { llc: boolean, lots: { [string]: boolean }, cars: { Car }, next: number, msgs: { Msg },
@@ -81,8 +83,9 @@ function Core.encode(s: State): string
 	end
 	for _, c in s.cars do
 		local health = if c.eng or c.body then string.format("%d/%d", c.eng or 100, c.body or 100) else "-"
-		table.insert(out, string.format("car %d %s %s %d %s %s %s", c.id, c.model, c.lot, c.slot,
-			if c.state == "parked" then "p" else "o", c.look or "-", health))
+		table.insert(out, string.format("car %d %s %s %d %s %s %s%s", c.id, c.model, c.lot, c.slot,
+			if c.state == "parked" then "p" else "o", c.look or "-", health,
+			if c.ver then string.format(" %08X", c.ver) else ""))
 	end
 	for _, m in s.msgs do
 		table.insert(out, string.format("msg %s %s %s", m.id, m.read, if m.param then Core.escape(m.param) else "-"))
@@ -124,10 +127,11 @@ function Core.decode(payload: string?): (State?, string?)
 				if e then eng, body = math.clamp(tonumber(e) :: number, 0, 100), math.clamp(tonumber(b) :: number, 0, 100) end
 				if eng == 100 and body == 100 then eng, body = nil, nil end
 			end
+			local ver = if f[9] and string.match(f[9], "^%x%x%x%x%x%x%x%x$") then tonumber(f[9], 16) else nil
 			table.insert(s.cars, {
 				id = id, model = "0x" .. string.upper(string.sub(f[3], 3)), lot = f[4], slot = slot,
 				state = if f[6] == "p" then "parked" else "out", look = if f[7] == "-" then nil else f[7],
-				eng = eng, body = body,
+				eng = eng, body = body, ver = if ver and ver ~= 0 then ver else nil,
 			})
 			s.next = math.max(s.next, id + 1)
 		elseif kind == "paid" and f[2] and word_ok(f[2]) and tonumber(f[3]) then
@@ -156,7 +160,7 @@ function Core.copy(s: State): State
 	for id, v in s.lots do t.lots[id] = v end
 	for _, c in s.cars do
 		table.insert(t.cars, { id = c.id, model = c.model, lot = c.lot, slot = c.slot, state = c.state, look = c.look,
-			eng = c.eng, body = c.body })
+			eng = c.eng, body = c.body, ver = c.ver })
 	end
 	for _, m in s.msgs do table.insert(t.msgs, { id = m.id, read = m.read, param = m.param }) end
 	for k, v in s.paid do t.paid[k] = v end

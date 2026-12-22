@@ -45,7 +45,7 @@ local BLOCK = {}
 for _, n in { "INPUT_LOOK_LR", "INPUT_LOOK_UD", "INPUT_LOOK_UP_ONLY", "INPUT_LOOK_DOWN_ONLY", "INPUT_LOOK_LEFT_ONLY",
 	"INPUT_LOOK_RIGHT_ONLY", "INPUT_LOOK_UP", "INPUT_LOOK_DOWN", "INPUT_LOOK_LEFT", "INPUT_LOOK_RIGHT",
 	"INPUT_VEH_ACCELERATE", "INPUT_VEH_BRAKE", "INPUT_VEH_EXIT", "INPUT_VEH_HORN", "INPUT_VEH_HEADLIGHT",
-	"INPUT_VEH_RADIO_WHEEL", "INPUT_VEH_NEXT_RADIO", "INPUT_VEH_PREV_RADIO", "INPUT_VEH_SELECT_NEXT_WEAPON",
+	"INPUT_VEH_SELECT_NEXT_WEAPON", -- the radio's buttons aren't here: the radio wheel works in the shop (0.13.0)
 	"INPUT_VEH_SELECT_PREV_WEAPON", "INPUT_VEH_CIN_CAM", "INPUT_VEH_LOOK_BEHIND", "INPUT_VEH_HANDBRAKE",
 	"INPUT_VEH_MOVE_LR", "INPUT_VEH_MOVE_UD", "INPUT_VEH_DUCK", "INPUT_VEH_AIM", "INPUT_VEH_ATTACK",
 	"INPUT_VEH_ATTACK2", "INPUT_VEH_ROOF", "INPUT_VEH_JUMP", "INPUT_VEH_SPECIAL", "INPUT_PHONE", "INPUT_CELLPHONE_UP",
@@ -202,6 +202,13 @@ local function reg_register(h: string, lot_id: string, cut: boolean): any
 	return { ok = false, why = "Sunshine couldn't answer: " .. tostring(r) }
 end
 
+-- Presets (0.13.0): tells Sunshine the car was made into a version (0 = back to factory); returns its name now
+local function set_version(h: string, ver: number): string?
+	if not vise.exports.has("real_garages.set_version") then return nil end
+	local ok, name = pcall(vise.exports.call, "real_garages.set_version", h, ver)
+	return if ok and type(name) == "string" then name else nil
+end
+
 local function hold(h: string?, skipped: { number }?, kept: { number }?)
 	if vise.exports.has("real_garages.garage_hold") then
 		pcall(vise.exports.call, "real_garages.garage_hold", h, skipped, kept)
@@ -293,7 +300,7 @@ local function undo_kit(s: any)
 	say(string.format("kit undone: %d parts off, %d put back", took, put))
 end
 
-type Row = { text: string, right: string?, tick: boolean?, dim: boolean? }
+type Row = { text: string, right: string?, tick: boolean?, dim: boolean?, standout: boolean? }
 
 local info: any = nil -- the last answer about the bay (and the car you're in)
 local info_t = INFO_EVERY_S
@@ -486,6 +493,77 @@ local function factory_preset(name: string?): number?
 	return if p and #p >= 2 then p[2] else nil
 end
 
+-- Presets (0.13.0): every preset the game has for the model, on any of its kits (real_garages_versions, from the game
+-- files): the named ones (the standouts: Valiant Tempesta, Gold Rush Tempesta...) first, then the rest as "Preset N".
+-- A preset is the game's own build: applying one swaps the car's parts, paint and livery for the preset's.
+local Versions = require("real_garages_versionlist")
+local function preset_rows(name: string?): { any }
+	local v = Versions.get(name)
+	if not v then return {} end
+	local rows, n = {}, 0
+	for _, p in v.p do
+		local named = v.n[p]
+		if not named then n += 1 end
+		table.insert(rows, { hash = p, name = named or ("Preset " .. n), standout = named ~= nil, kit = v.k[p], fp = v.f[p] })
+	end
+	return rows
+end
+local preset_wont: { [number]: boolean } = {} -- presets that didn't go on (another kit's, on a car already made)
+
+-- Previewing a preset: the car goes back to its factory look first (parts pile up between builds otherwise, as they did
+-- with Race Prep), then the preset goes on, and on again a moment later for the parts the game fits late. Backing out
+-- puts back what the car came in with (undo_kit). A preset on another mod kit than the car's can't go on a car that's
+-- already made (the game changes kits only on a new car): its fingerprint parts never show, and it's marked WON'T FIT.
+local PRESET_STEPS = { 0.0, 0.25, 0.85, 1.4 } -- factory look, the preset, the preset again, the check
+
+local function apply_preset(car: string, p: number): boolean
+	local ok, err = pcall(G.N, "VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH", "h,u32->", car, p)
+	if not ok then say(string.format("preset %08X refused: %s", p, tostring(err))) end
+	return ok
+end
+
+local function start_preset(s: any, p: any)
+	s.pv = { p = p, t = 0, step = 1 }
+	s.kit_dirty = true
+end
+
+local function tick_preset(s: any, dt: number)
+	local pv = s.pv
+	if not pv then return end
+	pv.t += dt
+	while pv and pv.step <= #PRESET_STEPS and pv.t >= PRESET_STEPS[pv.step] do
+		local step = pv.step
+		pv.step += 1
+		if step == 1 then
+			if s.factory and s.factory ~= pv.p.hash then apply_preset(s.car, s.factory) end
+		elseif step == 2 or step == 3 then
+			apply_preset(s.car, pv.p.hash)
+			s.shown_preset = pv.p.hash
+		else
+			s.pv = nil
+			pv = nil
+			-- did it go on? a named one has fingerprint parts: each sits in its own slot
+			local p = s.shown_preset and s.presets[s.sel[5]]
+			if p and p.hash == s.shown_preset and p.fp then
+				local seen = 0
+				for _, x in p.fp do
+					local slot = G.slot_of_part(x)
+					if slot ~= 0 and G.part_in(s.car, slot) == x then seen += 1 end
+				end
+				if seen == 0 then
+					preset_wont[p.hash] = true
+					say(string.format("preset %s (%08X%s) didn't go on: none of its %d own parts show", p.name, p.hash,
+						if p.kit then string.format(", kit %08X", p.kit) else "", #p.fp))
+					note(if p.kit then "Rafi: that build needs a car fresh off the line." else "Rafi: that one won't go on this vehicle.")
+				else
+					say(string.format("preset %s (%08X) on: %d of %d own parts show", p.name, p.hash, seen, #p.fp))
+				end
+			end
+		end
+	end
+end
+
+
 -- A slot of the car's own that Kerosene's slot list doesn't name (2026-12-19: a Vitello has 459 slots, 196 named;
 -- bumpers, diffusers, skirts and their materials were among the rest): named after its parts ("Front Bumper 02" ->
 -- "Front Bumper"), in the group its name points to. nil when it offers nothing.
@@ -523,7 +601,7 @@ local MORE_SLOTS: { [number]: { string } } = {
 	[0x2D2757FB] = { "Body", "Exterior Trim Material" },
 	[0xAD04B881] = { "Body", "Hood Material" },
 	[0x1713BFAF] = { "Wheels & Tires", "Brake Caliper Color" },
-	[0x9BBFB64C] = { "Presets", "Preset Looks" },
+	[0x9BBFB64C] = { "Paint & Wraps", "Preset Looks" }, -- the whole-build Presets have their own page (0.13.0)
 	-- body parts, named in game by the user
 	[0x473DDC0C] = { "Body", "Front Splitter" },
 	[0x5A4394AB] = { "Body", "Side Skirts" },
@@ -713,6 +791,12 @@ local function price_of(s: any, slot: Slot, index: number): number
 	return math.clamp(p, 50, PRICES.cap)
 end
 
+-- a whole build: a flat price by the car's class, a standout more (Data.garage.prices.preset / .standout)
+local function preset_price(s: any, p: any): number
+	local base = if p.standout then (PRICES.standout or 6000) else (PRICES.preset or 4000)
+	return math.clamp(math.floor(base * class_mult(s) / 50 + 0.5) * 50, 50, PRICES.cap)
+end
+
 local function repair_price(s: any): number
 	return math.clamp(math.floor(PRICES.repair * class_mult(s) / 50 + 0.5) * 50, 50, PRICES.cap)
 end
@@ -819,6 +903,23 @@ end
 
 local TRIP_HOLD_S = 1.5
 
+-- The game's own shop drives a car that comes in (its drive-in: the player's ped is given the driving): if it got hold
+-- of the car before Rafi did (a fast run through the back door, 2026-12-21), the drive went on after Rafi's and the car
+-- drove itself at the shop's entrance. This takes the driving back.
+local function stop_game_drive(car: string?)
+	if car and G.exists(car) then
+		pcall(G.N, "TASK::CLEAR_VEHICLE_TASKS", "h->", car)
+	end
+	local ok, me = pcall(G.me)
+	if ok and me then pcall(G.N, "TASK::CLEAR_PED_TASKS", "h->", me) end
+end
+
+-- a car taken at speed: dead still at once, before the fade, so it can't roll on into the game's shop while it goes dark
+local function stop_car(car: string)
+	pcall(G.N, "ENTITY::SET_ENTITY_VELOCITY", "h,v3->", car, 0.0, 0.0, 0.0)
+	pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", car, true)
+end
+
 local function open(car: string)
 	local groups, by_group, count = build_slots(car)
 	if count == 0 then
@@ -847,13 +948,17 @@ local function open(car: string)
 		car = car, cam = cam, title = papers.title or "Vehicle",
 		class = papers.class, book_key = book_key(papers),
 		keeps = keeps,
+		game = papers.game == true, -- on the state's books: never swapped for a fresh car (the game keeps that one)
 		clean = #G.trackers_on(car) == 0, -- no tracker of its own: any a preset brings comes off
 		reg = if keeps then nil else reg_offer(car), -- registering here: Marv's fee and your lots
 		factory = factory_preset(papers.model_name),
+		presets = preset_rows(papers.model_name),
+		ver = papers.ver or papers.found_ver, -- the version it is now: on the books, or a standout as found
+		base_title = papers.base_title or papers.title or "Vehicle",
 		door = nil,
 		dev = papers.dev == true,
 		groups = groups, by_group = by_group,
-		level = 1, sel = { 1, 1, 1, 1 }, top = { 1, 1, 1, 1 }, group = nil, slot = nil,
+		level = 1, sel = { 1, 1, 1, 1, 1 }, top = { 1, 1, 1, 1, 1 }, group = nil, slot = nil,
 		touched = {}, bought = 0,
 		yaw = math.deg(G.heading(car)) + 40, pitch = 14, dist = math.clamp(len * 1.15, 3.5, 14),
 		min_d = math.clamp(len * 0.6, 2.2, 8), max_d = math.clamp(len * 2.2, 6, 25), cur_d = 0,
@@ -877,6 +982,10 @@ local function open(car: string)
 	cam_place(shop, true)
 	pcall(G.N, "CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, true)
 	pcall(G.N, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", true, true, 600, true, false, 0)
+	pcall(vise.storage.set, "shop_open", { car = car })
+	-- the preset the game last built it with (rgvi-loadout 1.7.0): a car on another kit goes back to the factory on a
+	-- fresh car, or the factory preset strips its body (Kerosene's Police Riot, 2026-12-21)
+	pcall(vise.events.emit, "rgvi.car.preset", { car = (string.gsub(car, ".", function(ch) return string.format("%02x", string.byte(ch)) end)) })
 	say(string.format("open: %s, %d slots in %d groups, %s", shop.title, count, #groups,
 		if shop.keeps then "registered (parts kept)" else "not registered (look only)"))
 end
@@ -885,6 +994,8 @@ local function close(why: string)
 	local s = shop
 	if not s then return end
 	shop = nil
+	pcall(vise.storage.set, "shop_open", false)
+	stop_game_drive(s.car)
 	local put_back = 0
 	if G.exists(s.car) then
 		for _, slot in s.touched do
@@ -894,11 +1005,12 @@ local function close(why: string)
 			end
 		end
 		if s.kit_dirty then undo_kit(s) end
+		if s.preset_browsed then G.repair(s.car) end -- presets seen: no driving off on its rims
 		-- a tracker stays on unless Rafi was paid to take it out (Remove Tracker); previews never touch the tracker slot
 		pcall(G.N, "VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", s.car, false)
 		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", s.car, false)
 		-- back at Euroform's back door: held while it loads on a normal leave (the fade lets it go), else let go now
-		if s.door then put_car(s.car, s.door, why == "left") end
+		if s.door and why ~= "swap" then put_car(s.car, s.door, why == "left") end
 		pcall(G.N, "VEHICLE::SET_VEHICLE_DOORS_LOCKED", "h,i32->", s.car, s.lock or 1)
 	end
 	pcall(G.N, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", false, true, 600, true, false, 0)
@@ -931,6 +1043,212 @@ local function close(why: string)
 	say(string.format("closed (%s): %d bought, %d put back", why, s.bought, put_back))
 end
 
+-- The fresh-car swap (0.13.0) ------------------------------------------------------------------------------------
+-- A build on another mod kit (Valiant Tempesta: the police kit) only takes on a newly made car: tried on one already
+-- made, the car moved onto that kit, lost its body and nothing brought it back (2026-12-21). So Rafi, with the screen
+-- black: lifts the old car out of the way, makes a new one of the model where it stood, puts the build on it first,
+-- seats you in it, moves Sunshine's record over to it (same lot, same space), takes the old one away and opens the shop
+-- on the new car. Anything going wrong on the way: the money back and the old car where it was.
+local SWAP_LIFT_M = 40 -- the old car waits this far above its spot (frozen, out of the new one's way)
+local SWAP_WAIT_S = 12 -- the model loading, then the new car turning up, each this long at most
+local swap: any = nil
+-- The game builds a swap's new car for the plugin's preset create and leaves it with no script owner, so no delete
+-- native takes on it (2026-12-21): the plugin removes those (rgvi.delete)
+local function plugin_delete(h: string)
+	pcall(vise.events.emit, "rgvi.delete", { car = (string.gsub(h, ".", function(ch) return string.format("%02x", string.byte(ch)) end)) })
+end
+pcall(vise.events.on, "rgvi.car.preset.done", function(p: any)
+	if not shop or type(p) ~= "table" or type(p.car) ~= "string" then return end
+	local hex = string.gsub(shop.car, ".", function(ch) return string.format("%02x", string.byte(ch)) end)
+	if p.car ~= hex then return end
+	shop.game_preset = tonumber(tostring(p.preset), 16)
+	say(string.format("the game built it with preset %s", tostring(p.preset)))
+end)
+pcall(vise.events.on, "rgvi.create.done", function(p: any)
+	if swap and type(p) == "table" then swap.create_result = tonumber(p.result) end
+end)
+-- A build on another kit than the car's factory one goes on a fresh car the game builds from the preset itself
+-- (rgvi-loadout's rgvi.create.preset): the kit only changes on a new car, and putting the build on a car already
+-- made left it a bare frame (Valiant Tempesta, 2026-12-21). Confirmed in game on the Valiant, Enforcer Coquette, Alpha
+-- Bison, Patriot, Riot, Stanier G2 and Stockade builds.
+local SWAP_READY = true
+local SWAP_SETTLE_S = 1.0 -- the game-built car, a moment to be ready before you're put in it
+
+local function swap_fail(why: string)
+	local w = swap
+	if not w then return end
+	swap = nil
+	if w.new and G.exists(w.new) and w.new ~= w.old then plugin_delete(w.new) end
+	if G.exists(w.old) then
+		put_car(w.old, w.at, true)
+		pcall(G.N, "PED::SET_PED_INTO_VEHICLE", "h,h,i32->", G.me(), w.old, -1)
+		put_car(w.old, w.at, false)
+	end
+	G.model_done(w.model)
+	G.refund(w.price)
+	say("swap failed: " .. why .. string.format(" (refunded %s)", money(w.price)))
+	if G.exists(w.old) then
+		open(w.old)
+		if shop then shop.door = w.door end
+	else
+		set_player_control(true)
+	end
+	note("Rafi: couldn't get a fresh one. Your money's back.")
+	fade.hold = 0.2
+end
+
+-- whether the car is built on another kit than its factory one: its preset on the books, or the one the game built
+-- it with, is a build that needs a fresh car
+local function on_other_kit(s: any): boolean
+	for _, p in s.presets or {} do
+		if p.kit and (p.hash == s.ver or p.hash == s.game_preset) then return true end
+	end
+	return false
+end
+
+-- A build that goes on a fresh car: one on another kit than the car's factory one, or any build at all while the
+-- car is on another kit (a factory-kit preset over a police-kit Riot mixed the two, 2026-12-21). Read from the game
+-- data and the car itself, so a new car with its own kits sorts itself.
+local function needs_new_car(s: any, p: any): boolean
+	return p.kit ~= nil or on_other_kit(s)
+end
+
+local function start_swap(s: any, p: any, price: number)
+	local car = s.car
+	local x, y, z = G.pos(car)
+	local model = G.model(car)
+	-- a tracker of the car's own stays (only Remove Tracker takes it out); one the build brings never does
+	local tracked = #G.trackers_on(car) > 0
+	swap = { phase = "wait", t = 0, old = car, model = model, tracked = tracked, ver = p.hash, name = p.name, price = price, factory = p.factory == true,
+		at = { x, y, z, G.heading(car) }, door = s.door, tries = 0 }
+	-- black first; the rest happens in the dark (tick_swap), which lets the fade back in when it's done
+	fade_then(function()
+		local w = swap
+		if not w then return end
+		close("swap")
+		set_player_control(false)
+		G.request_model(w.model)
+		-- the old car out of the way: up in the air, frozen, you still in it until the new one's there
+		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", w.old, true)
+		pcall(G.N, "ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", w.old, w.at[1], w.at[2],
+			w.at[3] + SWAP_LIFT_M, false, false, false, 0.0)
+		w.phase, w.t = "load", 0
+	end, 600, nil)
+end
+
+local function tick_swap(dt: number)
+	local w = swap
+	if not w or w.phase == "wait" then return end
+	w.t += dt
+	if w.phase == "load" then
+		if not G.model_loaded(w.model) then
+			G.request_model(w.model)
+			if w.t > SWAP_WAIT_S then swap_fail("the model didn't load") end
+			return
+		end
+		-- the game builds the car from the preset itself, as it builds the ones it spawns (rgvi-loadout 1.5.0)
+		if w.create_result == nil then
+			if not w.create_asked then
+				w.create_asked, w.create_t = true, 0
+				local ok = pcall(vise.events.emit, "rgvi.create.preset", { preset = string.format("%08X", w.ver), x = w.at[1], y = w.at[2], z = w.at[3] + 0.3, h = w.at[4] })
+				if not ok then swap_fail("Rafi's lift isn't working (rgvi-loadout)") end
+				return
+			end
+			w.create_t += dt
+			if w.create_t > 2.0 then swap_fail("no answer from rgvi-loadout") end
+			return
+		end
+		if w.create_result == 0 then w.create_result, w.create_asked = nil, false; return end -- busy: again
+		if w.create_result ~= 1 then swap_fail("the game wouldn't build it from the preset"); return end
+		say("swap: made by the game from the preset")
+		w.phase, w.t = "find", 0
+	elseif w.phase == "find" then
+		local v = G.car_at(w.at[1], w.at[2], w.at[3], 4.0, w.model)
+		if not v or v == w.old then
+			if w.t > SWAP_WAIT_S then swap_fail("made, but not found") end
+			return
+		end
+		w.new = v
+		-- yours, as the game makes a car it brings out for you: not stolen, no keys, no hotwiring, owned
+		G.not_stolen(v)
+		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", v, true)
+		w.phase, w.t = "build", 0
+	elseif w.phase == "build" then
+		if w.t < SWAP_SETTLE_S then return end
+		if not G.exists(w.new) then swap_fail("the new car went away"); return end
+		say(string.format("swap: the game built it: %d parts", #(G.parts_on(w.new) or {})))
+		-- police builds fit a tracker (Kerosene's notes; the Valiant came out with one, 2026-12-21): off, as a kit's
+		if not w.tracked then
+			local had = #G.trackers_on(w.new)
+			if had > 0 then G.remove_trackers(w.new); say(string.format("swap: the build's tracker off (%d)", had)) end
+		end
+		-- the books move over, then you, then the old car goes
+		local moved = vise.exports.has("real_garages.swap_car")
+			and select(2, pcall(vise.exports.call, "real_garages.swap_car", w.old, w.new)) == true
+		if not moved then swap_fail("Sunshine didn't take the new car"); return end
+		pcall(G.N, "PED::SET_PED_INTO_VEHICLE", "h,h,i32->", G.me(), w.new, -1)
+		put_car(w.new, w.at, true)
+		put_car(w.new, w.at, false)
+		stop_game_drive(w.new)
+		pcall(G.N, "VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", w.new, true, true, false)
+		set_version(w.new, if w.factory then 0 else w.ver)
+		w.phase, w.t = "seat", 0
+	elseif w.phase == "seat" then
+		if w.t < 0.5 then return end
+		if G.current_vehicle() ~= w.new then
+			pcall(G.N, "PED::SET_PED_INTO_VEHICLE", "h,h,i32->", G.me(), w.new, -1)
+			if w.t < 3 then return end
+			say("swap: couldn't seat you in the new car")
+		end
+		-- the old car: the delete (a car you drove in goes with it)
+		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", w.old, false)
+		G.remove(w.old)
+		w.phase, w.t = "gone", 0
+	elseif w.phase == "gone" then
+		if w.t < 0.4 then return end
+		-- a car the game built for Rafi (in an earlier swap, or before a reload) is the plugin's to remove: it removes only
+		-- cars no script holds. Then Sunshine, which holds the cars on its books, for any other.
+		if G.exists(w.old) and not w.asked_plugin then
+			w.asked_plugin = true
+			plugin_delete(w.old)
+			w.t = 0.1
+			return
+		end
+		if G.exists(w.old) and not w.asked_sunshine then
+			w.asked_sunshine = true
+			local ok, gone = pcall(vise.exports.call, "real_garages.drop_car", w.old)
+			say(string.format("swap: Sunshine asked to drop the old car: %s", if ok then tostring(gone) else "no answer"))
+			w.t = 0.1
+			return
+		end
+		if G.exists(w.old) then
+			-- still there: out of sight, no collision, up out of the way, and the game's to clean up
+			pcall(G.N, "ENTITY::SET_ENTITY_VISIBLE", "h,b->", w.old, false)
+			pcall(G.N, "ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", w.old, false, false, false)
+			pcall(G.N, "ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", w.old, w.at[1], w.at[2], w.at[3] + SWAP_LIFT_M + 60, false, false, false, 0.0)
+			pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", w.old, true)
+			G.forget(w.old)
+			say("swap: the old car wouldn't delete: hidden up out of the way")
+		else
+			say("swap: the old car's gone")
+		end
+		if not w.tracked and #G.trackers_on(w.new) > 0 then
+			G.remove_trackers(w.new)
+			say("swap: a tracker was still on: off again")
+		end
+		G.model_done(w.model)
+		local new = w.new
+		swap = nil
+		open(new)
+		if shop then
+			shop.door = w.door
+			shop.preset_browsed = true -- a free repair on the way out, like any preset visit
+		end
+		note(if w.factory then "Rafi: back to how it left the factory, on a fresh car." else w.name .. ": built on a fresh car.")
+		fade.hold = 0.2
+	end
+end
+
 -- The menu --------------------------------------------------------------------------------------------------------
 -- The first page: Register with Sunshine on top for a car that isn't (with the tracker taken out as part of it), then
 -- Remove Tracker when the car has one, the part groups, then Back to Factory Look, Repair Vehicle (only when the car is
@@ -940,6 +1258,7 @@ local function root_of(s: any): { Root }
 	local out: { Root } = {}
 	if not s.keeps and s.reg and s.reg.fee then table.insert(out, { kind = "register" }) end
 	if s.tracker then table.insert(out, { kind = "tracker" }) end
+	if #s.presets > 0 then table.insert(out, { kind = "presets" }) end
 	for _, g in s.groups do table.insert(out, { kind = "group", group = g }) end
 	if s.factory then table.insert(out, { kind = "factory" }) end
 	if s.damaged then table.insert(out, { kind = "repair" }) end
@@ -980,6 +1299,8 @@ local function rows_of(s: any): ({ Row }, string)
 					right = money(s.reg.fee + (if s.tracker then PRICES.tracker else 0)) })
 			elseif e.kind == "tracker" then
 				table.insert(rows, { text = "Remove Tracker", right = money(PRICES.tracker) })
+			elseif e.kind == "presets" then
+				table.insert(rows, { text = "Presets", right = tostring(#s.presets) })
 			elseif e.kind == "factory" then
 				local spent = book_get(s.book_key).spent
 				table.insert(rows, { text = "Back to Factory Look",
@@ -994,6 +1315,13 @@ local function rows_of(s: any): ({ Row }, string)
 			table.insert(rows, { text = l.name, right = if l.slot then string.upper(l.space) else string.upper(l.why or "full") })
 		end
 		return rows, "Register  >  Keep it at"
+	elseif s.level == 5 then
+		for _, p in s.presets do
+			table.insert(rows, { text = p.name, standout = p.standout, tick = p.hash == s.ver,
+				right = if p.hash == s.ver then "OWNED" elseif needs_new_car(s, p) then (if (SWAP_READY or s.dev) then "NEW CAR  " .. money(preset_price(s, p)) else "NOT YET") elseif preset_wont[p.hash] then "WON'T FIT"
+					else money(preset_price(s, p)) })
+		end
+		return rows, "Presets"
 	elseif s.level == 2 then
 		for _, slot in s.by_group[s.group] do
 			local cur = slot.on
@@ -1041,6 +1369,7 @@ local function move(s: any, dir: number, n: number)
 	if i < s.top[s.level] then s.top[s.level] = i end
 	if i >= s.top[s.level] + ROWS_SHOWN then s.top[s.level] = i - ROWS_SHOWN + 1 end
 	if s.level == 3 then s.preview_t = if is_kit(s.slot) then 0.45 else PREVIEW_DELAY_S end
+	if s.level == 5 then s.preview_t = 0.45 end
 end
 
 local function pressed(pad: string, vk: number): boolean
@@ -1140,6 +1469,50 @@ local function tick_shop(dt: number)
 			if s.slot.extra and item ~= 0 then s.fit_check = { item = item, t = 0.8 } else s.fit_check = nil end
 		end
 	end
+	if s.level == 5 and s.preview_t > 0 and not s.preset_settle then
+		s.preview_t -= dt
+		if s.preview_t <= 0 then
+			local p = s.presets[s.sel[5]]
+			if p and p.hash == s.ver and not s.shown_preset then
+				-- the build it already has: nothing to show
+			elseif p and p.hash == s.ver and s.kit_dirty then
+				s.pv = nil
+				undo_kit(s)
+				s.shown_preset = nil
+			elseif p and needs_new_car(s, p) then
+				-- another kit's build (Valiant Tempesta: the police kit) is never tried on a car already made: in game
+				-- (2026-12-21) it moved the Tempesta onto the police kit, which has none of its body parts, the body
+				-- vanished, and no factory look brought it back. It needs a new car (not built yet).
+				s.preview_t = 0
+			elseif p then
+				start_preset(s, p)
+			end
+		end
+	end
+	tick_preset(s, dt)
+	if s.preset_fix_t then
+		s.preset_fix_t -= dt
+		if s.preset_fix_t <= 0 then
+			s.preset_fix_t = nil
+			G.repair(s.car)
+			s.check_t = 1.5 -- the game takes a moment to report the new health
+			say("presets left: repaired for free")
+		end
+	end
+	if s.preset_settle then
+		s.preset_settle -= dt
+		if s.preset_settle <= 0 and not s.pv then
+			-- a moment after buying a preset: what's on the car now is what it "came in with"
+			s.preset_settle = nil
+			s.groups, s.by_group = build_slots(s.car)
+			s.touched = {}
+			s.base, s.kit_dirty, s.shown_preset = snapshot(s.car), false, nil
+			G.repair(s.car) -- a tyreless preset seen before it leaves the car on its rims until repaired
+			check_car(s)
+			say("preset bought: the car's parts read again, repaired")
+		end
+	end
+
 	if s.fit_check then
 		local fc = s.fit_check
 		fc.t -= dt
@@ -1265,9 +1638,34 @@ local function tick_shop(dt: number)
 			end
 		elseif extra == "leave" then
 			leave()
+		elseif extra == "presets" then
+			check_car(s)
+			if s.damaged then
+				-- some presets come without tyres (world-only builds): after one, the car drove on its rims (sparks,
+				-- grinding) until repaired, tyres on or not (2026-12-21). Leaving the page repairs it for free, so the
+				-- page opens only on a sound car (else it'd be a free repair).
+				note("Rafi: let's fix it up first. Repair Vehicle, then the presets.")
+			else
+				s.preset_browsed = true
+				s.level = 5
+				local row = 1
+				for i, p in s.presets do if p.hash == s.ver then row = i end end
+				s.sel[5], s.top[5] = row, math.max(1, row - math.floor(ROWS_SHOWN / 2))
+				s.preview_t, s.shown_preset = 0, nil
+			end
 		elseif extra == "factory" then
 			if not s.keeps then
 				note("Register this car with Sunshine to keep parts.")
+			elseif not s.factory_t and on_other_kit(s) then
+				-- on another kit: the factory preset can't go on over it (the body goes); a fresh car from the factory
+				local b = book_get(s.book_key)
+				if b.spent > 0 then
+					G.refund(b.spent)
+					say(string.format("factory look: refunded %s for %d purchase(s)", money(b.spent), #b.log))
+				end
+				book_put(s.book_key, { spent = 0, log = {} })
+				say(string.format("factory look: on another kit; preset %08X on a fresh car", s.factory))
+				start_swap(s, { hash = s.factory, name = "Factory look", factory = true }, 0)
 			elseif not s.factory_t then
 				-- put back unbought previews first, then the factory preset
 				for _, slot in s.touched do set_part(s.car, slot, slot.original) end
@@ -1290,9 +1688,54 @@ local function tick_shop(dt: number)
 					end
 					book_put(s.book_key, { spent = 0, log = {} })
 					say(string.format("factory look: preset %08X applied", s.factory))
+					-- no version any more: plain "Tempesta" again
+					if s.ver then
+						s.ver = nil
+						s.title = set_version(s.car, 0) or s.base_title
+					end
 				else
 					note("Rafi: couldn't do that one.")
 					say("factory look failed: " .. tostring(err))
+				end
+			end
+		elseif s.level == 5 then
+			local p = s.presets[s.sel[5]]
+			if not p or s.preset_settle then
+				-- still settling from the last one
+			elseif p.hash == s.ver and not s.shown_preset then
+				note("Already on.")
+			elseif preset_wont[p.hash] then
+				note("Rafi: that one won't go on this vehicle.")
+			elseif not s.keeps then
+				note("Register this car with Sunshine to keep parts.")
+			elseif needs_new_car(s, p) and not (SWAP_READY or s.dev) then
+				note("Rafi: can't build that one whole yet. Not taking your money for half a car.")
+			elseif needs_new_car(s, p) and s.game then
+				note("Rafi: it's on the state's books. I can't swap that one out.")
+			elseif needs_new_car(s, p) then
+				local price = preset_price(s, p)
+				local paid, why = G.pay(price)
+				if not paid then
+					note(why or "Not enough money in the bank.")
+				else
+					book_add(s, "Preset: " .. p.name, price)
+					say(string.format("bought preset %s (%08X) for %s: a fresh car", p.name, p.hash, money(price)))
+					start_swap(s, p, price)
+				end
+			else
+				local price = preset_price(s, p)
+				local paid, why = G.pay(price)
+				if not paid then
+					note(why or "Not enough money in the bank.")
+				else
+					book_add(s, "Preset: " .. p.name, price)
+					if not (s.pv and s.pv.p == p) and s.shown_preset ~= p.hash then start_preset(s, p) end
+					s.ver = p.hash
+					s.title = set_version(s.car, p.hash) or (if p.standout then p.name else s.base_title)
+					s.bought += 1
+					s.preset_settle = 1.5
+					note(p.name .. ": built.")
+					say(string.format("bought preset %s (%08X) for %s", p.name, p.hash, money(price)))
 				end
 			end
 		elseif s.level == 1 and entry and entry.kind == "group" then
@@ -1343,6 +1786,15 @@ local function tick_shop(dt: number)
 			if is_kit(slot) and s.kit_dirty then undo_kit(s) end
 			s.preview_t = 0
 			s.level = 2
+		elseif s.level == 5 then
+			if not s.preset_settle then
+				s.pv = nil
+				if s.kit_dirty then undo_kit(s) end
+				s.shown_preset = nil
+			end
+			s.preview_t = 0
+			s.level = 1
+			s.preset_fix_t = 1.0 -- free repair once its own parts (tyres too) are back on
 		elseif s.level == 2 or s.level == 4 then
 			s.level = 1
 		end
@@ -1354,24 +1806,204 @@ local function tick_shop(dt: number)
 	view = { title = "RAFI'S GARAGE", crumb = string.upper(crumb), rows = list, sel = s.sel[s.level],
 		top = s.top[s.level], keeps = s.keeps, level = s.level,
 		warn = if s.level == 3 and s.slot.no_stock then "No going back to stock here once changed: pick one you like."
+			elseif s.level == 5 and s.presets[s.sel[5]] and s.presets[s.sel[5]].kit then
+				(if (SWAP_READY or s.dev) then "Rafi swaps in a fresh car for this build: same papers, none of this car's parts."
+					else "Rafi can't build this one whole yet: it comes out with no body.")
+			elseif s.level == 5 then "A preset is a whole build: paint, parts and livery."
 			else nil }
 end
 
 -- The bay ---------------------------------------------------------------------------------------------------------
+-- The back door (0.13.0): Euroform's roller door rolls up as a car comes near, and driving up to it (slow, facing it)
+-- takes the car in, as Pay 'n' Spray grabs you in its doorway: the screen goes black and the car's on the car park
+-- roof, where the work is done (the shop inside is too small for big vehicles, and the game's own shop takes over a
+-- car that goes in). Door calls as the game's shop uses them (traced 2026-12-19) and as the executable lays them out:
+-- _GET_DOOR_FROM_ENTITY (entity -> door), _SET_DOOR_OPEN_RATIO (door, ratio, flag, flag), _GET_DOOR_OPEN_RATIO.
+local DOOR_OPEN_M = 15 -- the door rolls up when you're this close
+local DOOR_CLOSE_M = 20 -- and down again once you're this far
+local DOOR_GO_M = 3.5 -- the car's centre this close to the door: in you go
+local DOOR_INSIDE_M = 14 -- past the door line this far counts as inside the shop (taken at any speed)
+local DOOR_INSIDE_W = 5 -- and this far either side of the door's middle
+local DOOR_REARM_M = 10 -- after coming out, the door takes you again only once you've been this far away
+local door = { obj = nil :: string?, h = nil :: string?, open = false, armed = true, look_t = 0.0, check_t = nil :: number?,
+	tries = 0, said = false, looks = 0, pin = nil :: number?, cleared = false }
+
+-- The door is a map prop: a script reaches it only by pinning it first (as the game's scripts do: pin the closest
+-- map entity of a model at a place, wait until it's pinned, then ask for its entity), then asks for the entity's door.
+local function door_handle(d: any): string?
+	if door.h then return door.h end
+	if door.look_t > 0 then return nil end
+	door.look_t = 1.0
+	door.looks += 1
+	local quiet = not (door.looks <= 3 or door.looks % 20 == 0)
+	if not door.pin then
+		for _, m in ipairs({ { "mm3", vise.mm3_64(d.model) }, { "joaat", vise.joaat(d.model) } }) do
+			local ok, pin = pcall(G.N, "ENTITY::PIN_CLOSEST_MAP_ENTITY", "u64,v3,i32->i32", m[2], d.x, d.y, d.z, 5)
+			if not quiet then say(string.format("back door: pin by %s -> %s %s", m[1], tostring(ok), tostring(pin))) end
+			if ok and type(pin) == "number" and pin ~= 0 then door.pin = pin; break end
+		end
+		if not door.pin then return nil end
+	end
+	local pok, pinned = pcall(G.N, "ENTITY::IS_MAP_ENTITY_PINNED", "i32->b", door.pin)
+	if not (pok and pinned) then
+		if not quiet then say("back door: not pinned yet (" .. tostring(pok) .. " " .. tostring(pinned) .. ")") end
+		return nil
+	end
+	for _, how in ipairs({ "ENTITY::_GET_PINNED_MAP_ENTITY", "ENTITY::_GET_PHYSICAL_ENTITY_OF_PINNED_MAP_ENTITY" }) do
+		local eok, obj = pcall(G.N, how, "i32->h", door.pin)
+		if eok and G.exists(obj) then
+			local hok, h = pcall(G.N, "OBJECT::_GET_DOOR_FROM_ENTITY", "h->u64", obj)
+			if not quiet then say(string.format("back door: %s -> door %s %s", how, tostring(hok), tostring(h))) end
+			if hok and h ~= nil and h ~= "0x0000000000000000" then
+				door.obj, door.h = obj, h
+				say("back door: door " .. tostring(h))
+				return h
+			end
+		elseif not quiet then
+			say(string.format("back door: %s -> no entity (%s)", how, tostring(eok)))
+		end
+	end
+	return nil
+end
+
+local function door_ratio(h: string): number?
+	local ok, r = pcall(G.N, "OBJECT::_GET_DOOR_OPEN_RATIO", "u64->f32", h)
+	return if ok and type(r) == "number" then r else nil
+end
+
+-- as a game script opens a door: (door, ratio, 0, 2); the second way (1, 2) only if that didn't move it
+local function door_set(h: string, ratio: number, alt: boolean)
+	-- The game locks the door at times (flags bit 0), and a locked door ignores the ratio: it stayed shut after a
+	-- reload (2026-12-21). Unlocked first the scripts' way, mask 1 value 0 (VISE docs/re-deep/world-doors-1.0.2.1.md);
+	-- the old clear of the flag request could drop that very unlock.
+	if ratio > 0 then
+		local ok, err = pcall(G.N, "0x395269F19E3F424E", "u64,b,i32,i32,i32->", h, true, 1, 0, 0) -- OBJECT::_REQUEST_DOOR_FLAGS (VISE has no name for it)
+		if not ok then say("back door: the unlock was refused (" .. tostring(err) .. ")") end
+	end
+	local ok, err = pcall(G.N, "OBJECT::_SET_DOOR_OPEN_RATIO", "u64,f32,i32,i32->", h, ratio, if alt then 1 else 0, 2)
+	if not ok then say("back door: the game refused (" .. tostring(err) .. ")") end
+end
+
+-- the door for a car at (x, y, z), the bay at (bx, by): opens it near, shuts it far; true when the car should go in
+-- now (at the door facing it, at any speed, or already inside)
+local function tick_door(dt: number, d: any, v: string, x: number, y: number, z: number, bx: number, by: number): boolean
+	door.look_t -= dt
+	local dist = math.sqrt((x - d.x) ^ 2 + (y - d.y) ^ 2)
+	if dist > DOOR_REARM_M then door.armed = true end
+	local h = if dist < DOOR_CLOSE_M then door_handle(d) else door.h
+	if h then
+		if dist < DOOR_OPEN_M and not door.open then
+			door.open, door.tries = true, 0
+			door_set(h, 1.0, false)
+			door.check_t = 1.2
+		elseif dist > DOOR_CLOSE_M and door.open then
+			door.open = false
+			door_set(h, 0.0, false)
+			say("back door: shut")
+		end
+		if door.check_t then
+			door.check_t -= dt
+			if door.check_t <= 0 then
+				door.check_t = nil
+				local r = door_ratio(h)
+				if (r or 0) < 0.05 and door.tries == 0 and door.open then
+					-- not moving: the other way round with the two flags (their meaning isn't known), once
+					door.tries = 1
+					door_set(h, 1.0, true)
+					door.check_t = 1.2
+					say("back door: didn't move (ratio " .. tostring(r) .. "), trying again")
+				else
+					say(string.format("back door: open ratio %s%s", tostring(r), if door.tries > 0 then " (second way)" else ""))
+				end
+			end
+		end
+	end
+	-- already through the door (too fast for the doorway): inside the shop, any speed or angle, Rafi takes it before
+	-- the game's own shop does. Inside = past the door line, away from the bay, and no wider than the shop.
+	local nx, ny = d.x - bx, d.y - by
+	local nl = math.sqrt(nx * nx + ny * ny)
+	if nl > 0.5 then
+		nx, ny = nx / nl, ny / nl
+		local depth = (x - d.x) * nx + (y - d.y) * ny
+		local side = math.abs((x - d.x) * ny - (y - d.y) * nx)
+		if depth > 0 and depth < DOOR_INSIDE_M and side < DOOR_INSIDE_W and math.abs(z - d.z) < 4 then
+			door.armed = false
+			say(string.format("back door: caught inside (%.1f m in)", depth))
+			return true
+		end
+	end
+	if not door.armed or dist > DOOR_GO_M then return false end
+	-- facing the door: the car's nose (heading in radians, 0 = north) within about 70 degrees of it
+	local hd = G.heading(v)
+	local fx, fy = -math.sin(hd), math.cos(hd)
+	local tx, ty = d.x - x, d.y - y
+	local tl = math.sqrt(tx * tx + ty * ty)
+	if tl < 0.01 or (fx * tx + fy * ty) / tl < 0.35 then return false end
+	door.armed = false
+	return true
+end
+
+-- A story save loaded (Sunshine's save generation changed): the world was rebuilt, so the door's handle and pin are
+-- gone, and a trip, a swap or a fade caught by the load would leave the screen dark and you without control (the
+-- door stuck shut and the phone dead after loading with Rafi's open, 2026-12-21). Everything Rafi holds starts over.
+local last_gen: any = nil
+local gen_t = 0
+local function after_load()
+	if shop then pcall(close, "save loaded") end
+	if swap then
+		G.model_done(swap.model)
+		swap = nil
+	end
+	fade.alpha, fade.target, fade.go, fade.after, fade.hold = 0, 0, nil, nil, 0
+	door.obj, door.h, door.pin, door.open, door.armed = nil, nil, nil, false, true
+	door.look_t, door.check_t, door.tries, door.looks, door.cleared = 0, nil, 0, 0, false
+	set_player_control(true)
+	set_hud(true)
+	pcall(G.N, "STREAMING::CLEAR_FOCUS", "->")
+	view = nil
+	say("a save was loaded: Rafi's starts over (door, trip, swap)")
+end
+
 local function tick_bay(dt: number)
 	info_t += dt
 	local v = G.current_vehicle()
 	if info_t >= INFO_EVERY_S then
 		info_t = 0
 		info = garage(nil)
+		if info and info.gen ~= last_gen then
+			if last_gen ~= nil and info.gen ~= nil then after_load() end
+			last_gen = info.gen
+		end
 	end
 	if not (v and info and info.open) then view = nil; return end
 	local x, y, z = G.pos(v)
-	if G.dist(x, y, z, info.x, info.y, info.z) > info.radius then view = nil; return end
-	local ok, speed = pcall(G.N, "ENTITY::GET_ENTITY_SPEED", "h->f32", v)
-	if not ok or type(speed) ~= "number" or speed > STOP_SPEED then view = nil; return end
-	view = { prompt = true }
-	if pressed("DPAD_RIGHT", 0x47) and fade.alpha == 0 then
+	-- the back door, when the bay is still at it (Field Tools can move the bay elsewhere): no button
+	local d = info.door
+	local by_door = d ~= nil and G.dist(info.x, info.y, info.z, d.x, d.y, d.z) < 12
+	local go = false
+	if by_door then
+		view = nil
+		if not door.cleared then
+			-- once after loading: a game drive-in left running from before (the 2026-12-21 run) is stopped near the shop
+			door.cleared = true
+			if G.dist(x, y, z, d.x, d.y, d.z) < 80 then stop_game_drive(v); say("back door: cleared the game's drive near the shop") end
+		end
+		-- not while the screen's dark: on the trip the car's far off on the roof, and the door would roll down and up again
+		-- round a visit. It stays up through Rafi's, and rolls down once you've driven off.
+		if fade.alpha == 0 then go = tick_door(dt, d, v, x, y, z, info.x, info.y) end
+	else
+		if G.dist(x, y, z, info.x, info.y, info.z) > info.radius then view = nil; return end
+		local ok, speed = pcall(G.N, "ENTITY::GET_ENTITY_SPEED", "h->f32", v)
+		if not ok or type(speed) ~= "number" or speed > STOP_SPEED then view = nil; return end
+		view = { prompt = true }
+		go = pressed("DPAD_RIGHT", 0x47) and fade.alpha == 0
+	end
+	if go then
+		if by_door then
+			say("back door: in you go")
+			stop_car(v)
+			stop_game_drive(v)
+		end
 		start_scan(v)
 		local len = G.dims(G.model(v))
 		local kind = G.model_type(G.model(v))
@@ -1397,11 +2029,46 @@ local function tick_bay(dt: number)
 	end
 end
 
+-- Unloaded with the shop open (a reinstall mid-visit, 2026-12-21), the close on unload didn't run: the player
+-- was left without control, the HUD off and Rafi's camera on. The next load puts that back, once.
+local recovered = false
+local function recover_open_shop()
+	recovered = true
+	local ok, was = pcall(vise.storage.get, "shop_open")
+	if not (ok and type(was) == "table") then return end
+	pcall(vise.storage.set, "shop_open", false)
+	pcall(G.N, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", false, false, 0, true, false, 0)
+	pcall(G.N, "STREAMING::CLEAR_FOCUS", "->")
+	set_hud(true)
+	set_player_control(true)
+	local car = if type(was.car) == "string" then was.car else nil
+	if car and G.exists(car) then
+		pcall(G.N, "VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", car, false)
+		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", car, false)
+		pcall(G.N, "VEHICLE::SET_VEHICLE_DOORS_LOCKED", "h,i32->", car, 1)
+	end
+	say("the shop was left open by the last unload: control, HUD and camera put back")
+end
+
 vise.on_tick(function(dt: number)
+	if not recovered then pcall(recover_open_shop) end
 	flush_log()
 	if not vise.native.available() then return end
 	tick_scan()
 	tick_fade(dt)
+	gen_t = (gen_t or 0) + dt
+	if (shop or swap or fade.alpha > 0) and gen_t >= 1.0 then
+		gen_t = 0
+		local g = garage(nil)
+		if g and g.gen ~= nil and last_gen ~= nil and g.gen ~= last_gen then
+			last_gen = g.gen
+			after_load()
+		end
+	end
+	if swap then
+		local sok, serr = pcall(tick_swap, dt)
+		if not sok then pcall(swap_fail, "error: " .. tostring(serr)) end
+	end
 	local jok, jerr = pcall(tick_jam, dt)
 	if not jok then say("jammer failed: " .. tostring(jerr)) end
 	if toast then
@@ -1435,6 +2102,7 @@ local function font_set(h: number): any
 end
 
 local ACCENT = { 0.96, 0.65, 0.14 } -- Sunshine's orange
+local STANDOUT = { 0.878, 0.271, 0.482 } -- standouts: the Sunshine app's pink (#E0457B), never the highlight's orange
 
 local function text(x: number, y: number, s: string, r: number, g: number, b: number, a: number, f: number?)
 	vise.ui.draw_text(x, y, s, r, g, b, a, f)
@@ -1501,6 +2169,10 @@ vise.ui.on_hud(function()
 		if sel then vise.ui.draw_rect(x, y, w, row_h, 0.95, 0.95, 0.95, 0.95, 0)
 		else vise.ui.draw_rect(x, y, w, row_h, 0, 0, 0, 0.72, 0) end
 		local c = if sel then 0.05 else 0.95
+		if row.standout then
+			-- a standout: Vice pink down the row's edge (the Sunshine app frames them the same colour)
+			vise.ui.draw_rect(x, y, H * 0.005, row_h, STANDOUT[1], STANDOUT[2], STANDOUT[3], 1, 0)
+		end
 		local _, rh = vise.ui.measure_text(row.text, F.row)
 		local ty = y + (row_h - rh) / 2
 		local left = x + pad
@@ -1513,7 +2185,11 @@ vise.ui.on_hud(function()
 		left += H * 0.022
 		local right = row.right or ""
 		local rw = if right ~= "" then vise.ui.measure_text(right, F.small) else 0
-		text(left, ty, fit(row.text, w - (left - x) - rw - pad * 3, F.row), c, c, c, 1, F.row)
+		if row.standout and not sel then
+			text(left, ty, fit(row.text, w - (left - x) - rw - pad * 3, F.row), STANDOUT[1], STANDOUT[2], STANDOUT[3], 1, F.row)
+		else
+			text(left, ty, fit(row.text, w - (left - x) - rw - pad * 3, F.row), c, c, c, 1, F.row)
+		end
 		if right ~= "" then
 			local _, sh = vise.ui.measure_text(right, F.small)
 			text_right(x + w - pad, y + (row_h - sh) / 2, fit(right, w * 0.45, F.small), c, c, c, 0.85, F.small)

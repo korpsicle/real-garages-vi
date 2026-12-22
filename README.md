@@ -48,7 +48,12 @@ right (G on a keyboard), and he takes the car up to the roof of the car park nea
 Orbit and zoom the camera, preview any part on any car, and buy parts for a car that's registered (with Sunshine
 or the game). Parts are priced by slot and the car's class, never over $10,000 each. Rafi keeps a book per car,
 and **Back to Factory Look** gives back everything spent on it, for when a paint or a preset look has made a mess.
-Also: repairs, preset looks, and the parts the game's shop lists leave out (a Mule's truck beds).
+Also: repairs, and the parts the game's shop lists leave out (a Mule's truck beds).
+
+**Presets** are the game's own factory versions of each model, standouts first (the Valiant Tempesta, the Enforcer
+Coquette, the Peppermint Stanier...): preview any of them, buy one and the car takes its name. Police and other
+builds on a model's second kit can't go on a car that already exists, so for those Rafi swaps in a fresh car
+built the way the game builds them, on the same papers, in a few seconds.
 
 <table>
   <tr>
@@ -67,7 +72,7 @@ Also: repairs, preset looks, and the parts the game's shop lists leave out (a Mu
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.12.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.13.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -90,7 +95,8 @@ Version 0.12.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.m
 3. Copy what's in its `scripts` folder into the game's VISE `scripts` folder (the one with `phone_kit` in it),
    keeping the folders, and replace any files it asks about. Copy the two files in its `plugins` folder into VISE's
    `plugins` folder: `rgvi-loadout.asi` puts the game's Loadout in your Sunshine cars' trunks, and `rgvi-jammer.asi`
-   is Rafi's tracker jammer. The rest of the mod works without them.
+   is Rafi's tracker jammer. `rgvi-loadout.asi` also builds Rafi's fresh cars for police and other second-kit
+   presets; without it Rafi can't build those and gives your money back. The rest of the mod works without them.
 4. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
 
 From a copy of this repo instead: `powershell -File tools/install.ps1 -Scripts <game>\scripts`.
@@ -143,6 +149,8 @@ that the game ignores; reinstall and everything is back as you left it. Without 
 - **Some of Rafi's extra parts won't fit:** parts from a model's other factory versions show in slots the shop
   list leaves empty; the game refuses some of them, and those are marked WON'T FIT once previewed (until the
   scripts reload). Some of those slots have rough names, straight from the game's files.
+- **Police and military builds are police cars to the police:** the game tags them, so getting in or driving one
+  past a cop can bring a wanted level, even on Sunshine's books. Left that way on purpose.
 - **Rafi's menu font** is Windows' Bahnschrift when the install script found it; otherwise the overlay's default.
 - **Armed aircraft are priced by model,** not by what a particular one carries: every Valkyrie costs the same,
   missiles or miniguns. A Buzzard costs the armed price only if the one you're in has weapons.
@@ -171,6 +179,15 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.13.0:** presets and standouts at Rafi's. A Presets page lists each model's factory versions, standouts
+  first with a pink stripe (the Sunshine app marks standout cars the same way); buy one and the car takes its name,
+  Back to Factory Look clears it. Police and other builds on a model's second kit (the Valiant Tempesta, Enforcer
+  Coquette, Alpha Bison, police Riots, Patriots, Staniers...) come as a fresh car the game builds from the preset,
+  whole, with working lights; the old car goes and the papers move over. Back to Factory Look on a car built that
+  way (one spawned by another mod too) also comes as a fresh factory car, instead of losing its body. Rafi's back
+  roller door opens for you like a Pay 'n' Spray's; the radio works in the shop; Rafi's cars and Sunshine's
+  deliveries are yours to the game (no keys, no hotwiring, not reported stolen); a build's tracker comes off. The
+  save is smaller (the Spending list keeps lots by id). The plugin `rgvi-loadout.asi` does the building.
 - **0.12.0:** the game's own trunk Loadout in Sunshine cars. Every Sunshine car's trunk gets the gear crate and
   "Loadout": swap guns and clothes there, with the lean-in-and-grab animation, as at a car registered the game's
   way. Motorcycles get gun swaps at the back, no crate. Each car keeps its own trunk storage, and nothing goes into

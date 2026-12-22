@@ -15,7 +15,7 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $stage 'scripts') | Out-Null
 Copy-Item -Path (Join-Path $root 'mod\scripts\*') -Destination (Join-Path $stage 'scripts') -Recurse
 Remove-Item (Join-Path $stage 'scripts\lib\real_garages_dev.luau') -ErrorAction SilentlyContinue
-# The plugins: Rafi's tracker jammer (0.11.0) and the trunk Loadout (0.12.0). Build them first with plugin\build.cmd
+# The plugins: Rafi's tracker jammer (0.11.0) and the trunk Loadout and new-car builds (0.12.0, 0.13.0). Build them first with plugin\build.cmd
 New-Item -ItemType Directory -Force (Join-Path $stage 'plugins') | Out-Null
 foreach ($p in @(@('rgvi-jammer.asi', 'rgvi_jammer.cpp'), @('rgvi-loadout.asi', 'rgvi_loadout.cpp'))) {
 	$asi = Join-Path $root "plugin\build\$($p[0])"

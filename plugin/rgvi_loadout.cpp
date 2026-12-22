@@ -11,7 +11,23 @@
 //   rgvi.loadout        in   {"cars":["<32 hex>",..],"bikes":["<32 hex>",..]}: script handles (16 bytes each, as hex)
 //                            of Sunshine vehicles. Cars get all three bits, bikes the Loadout and swap bits (no crate).
 //   rgvi.loadout.hello  in   any: answered with rgvi.loadout.ready
-//   rgvi.loadout.ready  out  {"version":"..","on":true|false}
+//   rgvi.loadout.ready  out  {"version":"..","on":true|false,"parts":true|false}
+//   rgvi.create.preset  in   {"preset":"XXXXXXXX","x":..,"y":..,"z":..,"h":radians}: the game builds a car from the
+//                            preset, as its own world spawns do (its create, request byte +0x46): a build on another
+//                            mod kit than the model's comes out whole (1.5.0)
+//   rgvi.create.done    out  {"result":1|0|-1,"status":n,"preset":"XXXXXXXX"}
+//   rgvi.car.preset     in   {"car":"<32 hex>"}: the preset the car was last built with (1.7.0)
+//   rgvi.car.preset.done out {"car":"<32 hex>","preset":"XXXXXXXX"} (00000000 when none or unknown)
+//   rgvi.delete         in   {"car":"<32 hex>"}: removes a car no script holds (the ones the preset create makes: no
+//                            delete native takes on those) (1.9.0)
+//   rgvi.deleted        out  {"car":"<32 hex>","result":n}
+//   rgvi.untag          in   {"car":"<32 hex>","tag":"XXXXXXXX","on":false|true}: a vehicle tag off or on (1.6.0;
+//                            unused: the law tag stays as the game has it)
+//   rgvi.untagged       out  {"result":1|0|-1}
+//
+// 2.0.0 dropped the 1.1-1.4 part experiments (add, keep, merge, dump): the preset create made them unneeded.
+// The mod component reader is Kerosene's (MIT, (c) 2026 ACDevkit and the Kerosene contributors,
+// src/vehmods.cpp, research/vehicles/NOTES.md "the body is a part"), same build 1.0.2.1.
 #include <vise.hpp>
 
 #include <windows.h>
@@ -25,7 +41,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "1.0.0";
+constexpr const char* kVersion = "2.0.0";
 
 // fn 0x1407BA630: entity from a script handle (16 bytes), or null; checks the entity class itself.
 constexpr uint64_t kEntityFromHandleRva = 0x007BA630;
@@ -42,13 +58,79 @@ constexpr uint32_t kSwapBit = 0x2000;     // word +0x18
 constexpr uint32_t kCrateBit = 0x8;       // word +0x18
 constexpr uint8_t kVehicleType = 2;       // entity +0x30
 
+// fn 0x144E68150: the CVehicleModComponent of an ECS id (the ECS accessor Kerosene calls compC1E), or null.
+constexpr uint64_t kModComponentRva = 0x04E68150;
+constexpr uint8_t kModComponentStart[] = {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x04, 0x00};
+// The game's vehicle create (fn 0x144ABE250, the sibling of what VEHICLE::CREATE_VEHICLE ends in, and what VISE::_CREATE_VEHICLE
+// calls: VISE's profile hooks.vehicle_create). Its request is the script's 0x60-byte block plus room for parts.
+// The byte at +0x46 says the first field is a PRESET hash, not a model: the game finds the preset, its kit and the
+// kit's model, and builds the car with it, as its own world spawns do (script native.zscript f_d151, the world
+// script's f_14d628; fn 0x144AB91F0 reads it). A build on another kit then comes out whole (1.5.0).
+// A vehicle's tags (1.6.0): a bitset at +0x680 of its vehicle component (fn 0x144DB6340 from the ECS id at entity
+// +0x9C); a tag's bit is its index in the tag registry (global 0x148566280; fn 0x1432EBD00 finds it), as fn
+// 0x1401A2A90 reads it. Police and military presets give tag 79FBB0C5, the law-enforcement one
+// (VEHICLE::_IS_LAW_ENFORCEMENT_VEHICLE -> fn 0x14506C670): with it, getting in is a car theft to the police.
+constexpr uint64_t kVehCompRva = 0x04DB6340;
+constexpr uint8_t kVehCompStart[] = {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x04, 0x00};
+constexpr uint64_t kTagIndexRva = 0x032EBD00;
+constexpr uint8_t kTagIndexStart[] = {0xB8, 0xFF, 0xFF, 0xFF, 0xFF, 0x85, 0xC9, 0x74, 0x19, 0x41, 0x89, 0xCA};
+constexpr uint64_t kTagTestRva = 0x01A2A90; // checked only: its global load proves the registry's address
+constexpr uint8_t kTagTestStart[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x05};
+constexpr uint64_t kTagRegistryRva = 0x08566280;
+using VehCompFn = uint64_t(uint32_t);
+using TagIndexFn = uint64_t(uint32_t, uint64_t, uint32_t, uint32_t);
+VehCompFn* g_vehcomp = nullptr;
+TagIndexFn* g_tagindex = nullptr;
+// The game's entity removal behind VEHICLE::DELETE_VEHICLE (fn 0x144AB70F0 -> 0x141D291E0): it removes the entity
+// only when the script asking is the one that owns it (the owner component's script == the current one), and
+// does nothing otherwise. A car the game builds for a create request is owned by whoever sent the request (the
+// create's callback, fn 0x144AB8FC0): for the preset create that is this plugin, so neither Sunshine nor Rafi could
+// delete those (2026-12-21: each old car stayed). The plugin removes them itself, from the same place (1.8.0).
+constexpr uint64_t kRemoveRva = 0x01D291E0;
+constexpr uint8_t kRemoveStart[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x89, 0xD3, 0x48, 0x89, 0xCE};
+using RemoveFn = void(void*, uint8_t);
+RemoveFn* g_remove = nullptr;
+constexpr uint64_t kCreateRva = 0x04ABE250; // VISE's hooks.vehicle_create submit; the script native's own (0x144AB82C0) takes the script block
+constexpr uint8_t kCreateStart[] = {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x68, 0x08, 0x00, 0x00};
+struct alignas(16) CreateRequest {
+    uint64_t model = 0;          // +0x00 the model, or with preset_flag the preset hash
+    uint32_t random_type = 0;    // +0x08
+    uint32_t r0 = 0;
+    void* variation = nullptr;   // +0x10
+    uint32_t variation_hash = 0; // +0x18
+    int32_t region = -1;         // +0x1C
+    float pos[4]{};              // +0x20
+    float heading = 0;           // +0x30 radians
+    float ground_offset = 0;     // +0x34
+    uint8_t flags[0x18]{};       // +0x38 (+0x3A, +0x45 as the game's plain requests; +0x46: model is a preset)
+    float tuning = 0;            // +0x50
+    float placement_radius = 3;  // +0x54
+    uint64_t r1 = 0;             // +0x58
+    uint32_t mod_capacity = 9;   // +0x60
+    uint32_t mod_count = 0;
+    uint32_t* mods = nullptr;    // +0x68
+    uint32_t inline_mods[9]{};   // +0x70
+    uint32_t r2[3]{};
+    float rotation[4]{};         // +0xA0
+    uint32_t script_hash = 0;    // +0xB0
+    int32_t source_index = -1;   // +0xB4
+    float extra_tuning = 0;
+    uint32_t r3 = 0;
+};
+static_assert(sizeof(CreateRequest) == 0xC0, "the game's create request is 0xC0 bytes");
+using CreateFn = uint32_t(CreateRequest*, const void*, int32_t*);
+CreateFn* g_create = nullptr;
 using EntityFromHandleFn = void*(const void* handle16);
+using ModComponentFn = uint64_t(uint32_t ecs);
 using LockComponentFn = uint8_t*(uint32_t ecs);
 
 vise::Host g_api(nullptr);
 EntityFromHandleFn* g_entity = nullptr;
 LockComponentFn* g_lock = nullptr;
 bool g_on = false;
+ModComponentFn* g_mods = nullptr;
+uintptr_t g_base = 0;
+bool g_parts = false; // the mod component reader is there (the car's preset)
 bool g_checked = false; // the game image was found and its bytes compared (g_on says how that went)
 int g_last_count = -1;
 
@@ -122,10 +204,42 @@ void resolve()
         g_entity = reinterpret_cast<EntityFromHandleFn*>(base + kEntityFromHandleRva);
         g_lock = reinterpret_cast<LockComponentFn*>(base + kLockComponentRva);
         g_on = true;
-        log("rgvi-loadout 1.0.0: Sunshine cars get the trunk Loadout");
+        log("rgvi-loadout 2.0.0: Sunshine cars get the trunk Loadout");
     } else {
         g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle records aren't where this build expects them "
                                  "(another game version?); Loadout on Sunshine cars is off");
+    }
+    g_base = base;
+    if (matches(base + kVehCompRva, kVehCompStart, sizeof kVehCompStart) &&
+        matches(base + kTagIndexRva, kTagIndexStart, sizeof kTagIndexStart) &&
+        matches(base + kTagTestRva, kTagTestStart, sizeof kTagTestStart) &&
+        *reinterpret_cast<const int32_t*>(base + kTagTestRva + 8) == int32_t(kTagRegistryRva - (kTagTestRva + 12))) {
+        g_vehcomp = reinterpret_cast<VehCompFn*>(base + kVehCompRva);
+        g_tagindex = reinterpret_cast<TagIndexFn*>(base + kTagIndexRva);
+    } else {
+        g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle tags aren't where this build expects them");
+    }
+    if (matches(base + kRemoveRva, kRemoveStart, sizeof kRemoveStart)) g_remove = reinterpret_cast<RemoveFn*>(base + kRemoveRva);
+    else g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's entity removal isn't where this build expects it");
+    if (matches(base + kCreateRva, kCreateStart, sizeof kCreateStart)) g_create = reinterpret_cast<CreateFn*>(base + kCreateRva);
+    else g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle create isn't where this build expects it");
+    if (g_entity && matches(base + kModComponentRva, kModComponentStart, sizeof kModComponentStart)) {
+        g_mods = reinterpret_cast<ModComponentFn*>(base + kModComponentRva);
+        g_parts = true;
+    } else {
+        g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's mod records aren't where this build expects them; Rafi can't "
+                                 "tell a car's build");
+    }
+}
+
+uint64_t mod_component(const uint8_t handle[16])
+{
+    __try {
+        auto* e = static_cast<uint8_t*>(g_entity(handle));
+        if (!e || e[0x30] != kVehicleType) return 0;
+        return g_mods(*reinterpret_cast<uint32_t*>(e + 0x9C));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
     }
 }
 
@@ -147,8 +261,246 @@ void VISE_CALL on_hello(void*, vise_str_view_t, vise_str_view_t)
 {
     resolve();
     g_api.emit_event("rgvi.loadout.ready",
-                     std::string("{\"version\":\"") + kVersion + "\",\"on\":" + (g_on ? "true" : "false") + "}",
+                     std::string("{\"version\":\"") + kVersion + "\",\"on\":" + (g_on ? "true" : "false") +
+                         ",\"parts\":" + (g_parts ? "true" : "false") + "}",
                      VISE_EVENT_EMIT_DEFERRED);
+}
+
+bool parse_hex(std::string_view hex, uint8_t* out, size_t bytes)
+{
+    if (hex.size() != bytes * 2) return false;
+    for (size_t b = 0; b < bytes; ++b) {
+        const int hi = hexval(hex[2 * b]), lo = hexval(hex[2 * b + 1]);
+        if (hi < 0 || lo < 0) return false;
+        out[b] = static_cast<uint8_t>(hi * 16 + lo);
+    }
+    return true;
+}
+
+bool pointer_like(uint64_t p) { return p >= 0x10000ull && (p >> 47) == 0; }
+
+uint32_t hash_at(std::string_view j, const char* key)
+{
+    const std::string k = std::string("\"") + key + "\"";
+    size_t at = j.find(k);
+    at = at == std::string_view::npos ? at : j.find('"', at + k.size());
+    const size_t q = at == std::string_view::npos ? at : j.find('"', at + 1);
+    uint8_t b[4];
+    if (q == std::string_view::npos || !parse_hex(j.substr(at + 1, q - at - 1), b, 4)) return 0;
+    return (uint32_t(b[0]) << 24) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 8) | b[3];
+}
+
+double num_at(std::string_view j, const char* key, bool* ok)
+{
+    const std::string k = std::string("\"") + key + "\":";
+    const size_t at = j.find(k);
+    if (at == std::string_view::npos) { *ok = false; return 0; }
+    const std::string s(j.substr(at + k.size(), 32));
+    char* end = nullptr;
+    const double v = std::strtod(s.c_str(), &end);
+    if (end == s.c_str()) *ok = false;
+    return v;
+}
+
+int create_guarded(CreateRequest* r, int32_t* status)
+{
+    alignas(16) uintptr_t callbacks[12]{};
+    __try {
+        return int(g_create(r, callbacks, status));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_create = nullptr;
+        return -2;
+    }
+}
+
+// rgvi.create.preset {"preset":"XXXXXXXX","x":..,"y":..,"z":..,"h":radians}: a car built from a preset as the game
+// builds the ones it spawns (its kit's model must be loaded). Out: rgvi.create.done {"result":1|0|-1,"status":n}:
+// 1 taken (it appears on a later tick, near the spot), 0 busy (again later), -1 refused or unavailable.
+void VISE_CALL on_create(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    resolve();
+    const std::string_view j(payload.data ? payload.data : "", payload.data ? payload.len : 0);
+    bool ok = true;
+    const uint32_t preset = hash_at(j, "preset");
+    const double x = num_at(j, "x", &ok), y = num_at(j, "y", &ok), z = num_at(j, "z", &ok), h = num_at(j, "h", &ok);
+    int result = -1;
+    int32_t status = 0;
+    int id = -1;
+    if (g_create && preset && ok) {
+        CreateRequest r;
+        r.model = preset;
+        r.pos[0] = float(x); r.pos[1] = float(y); r.pos[2] = float(z);
+        r.heading = float(h);
+        r.flags[0x3A - 0x38] = 1;
+        r.flags[0x45 - 0x38] = 1;
+        r.flags[0x46 - 0x38] = 1;
+        r.mods = r.inline_mods;
+        id = create_guarded(&r, &status);
+        if (status == 5 && id != -1) result = 1;
+        else if (status == 1 && id == -1) result = 0;
+    }
+    char line[160];
+    std::snprintf(line, sizeof line, "rgvi-loadout: create from preset %08X: result %d (status %d, id %d)%s", preset, result,
+                  int(status), id, g_create ? "" : " (the create isn't available)");
+    log(line);
+    std::snprintf(line, sizeof line, "{\"result\":%d,\"status\":%d,\"preset\":\"%08X\"}", result, int(status), preset);
+    g_api.emit_event("rgvi.create.done", line, VISE_EVENT_EMIT_DEFERRED);
+}
+
+// -1 unavailable, 0 the car hasn't got it, 1 taken off
+int untag(const uint8_t handle[16], uint32_t tag, bool put_on)
+{
+    if (!g_entity || !g_vehcomp || !g_tagindex) return -1;
+    __try {
+        auto* e = static_cast<uint8_t*>(g_entity(handle));
+        if (!e || e[0x30] != kVehicleType) return -1;
+        const uint64_t comp = g_vehcomp(*reinterpret_cast<uint32_t*>(e + 0x9C));
+        const uint64_t reg = *reinterpret_cast<const uint64_t*>(g_base + kTagRegistryRva);
+        if (!pointer_like(comp) || !pointer_like(reg)) return -1;
+        const uint64_t a = *reinterpret_cast<const uint64_t*>(reg + 0x10);
+        if (!pointer_like(a)) return -1;
+        const uint64_t idx = g_tagindex(*reinterpret_cast<const uint32_t*>(a + 0x14), *reinterpret_cast<const uint64_t*>(a + 0x18),
+                                        *reinterpret_cast<const uint32_t*>(reg + 0x3C), tag);
+        const uint32_t i = uint32_t(idx);
+        if (i == 0xFFFFFFFFu || i > 4096) return 0;
+        auto* word = reinterpret_cast<uint32_t*>(comp + 0x680 + (i >> 5) * 4);
+        const uint32_t bit = 1u << (i & 31);
+        if (put_on) {
+            if (*word & bit) return 0;
+            *word |= bit;
+            return 1;
+        }
+        if (!(*word & bit)) return 0;
+        *word &= ~bit;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_vehcomp = nullptr;
+        return -1;
+    }
+}
+
+uint32_t read_u32(uint64_t base, uint32_t off)
+{
+    if (!base) return 0;
+    __try {
+        return *reinterpret_cast<const uint32_t*>(base + off);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+// -1 unavailable, 0 not a vehicle, 1 asked the game to remove it
+// The removal's own check, read out (0x141D291E0): the entity's extension list (+0x10) gives the script-owner
+// extension (the id at the rip-relative load at +0x11); its owner (vtable +0x38 on ext+8) must equal the running
+// script's handler (0x140A54D90). With no owner extension at all the game removes nothing, silently: the preset
+// create leaves its cars that way (1.9.0). Those, and only those, go through the two steps the routine runs once its
+// check passes (0x140B82DB0, then 0x1409EA7E0): no script holds them, so none is left with a stale reference.
+using ExtFindFn = void*(void*, int);
+using CurFn = void*();
+using StepFn = void(void*);
+using Step2Fn = void(void*, uint8_t);
+int remove_car(const uint8_t handle[16])
+{
+    if (!g_entity || !g_remove) return -1;
+    const auto r = reinterpret_cast<const uint8_t*>(g_remove);
+    const auto rel = [&](int at) { return r + at + 4 + *reinterpret_cast<const int32_t*>(r + at); };
+    // 8b 15 at +0x11, <rel> at +0x13: the owner extension id; e8 <rel> at +0x1B / +0x36 / +0x43 / +0x55: find, cur, step1, step2
+    if (r[0x11] != 0x8B || r[0x12] != 0x15 || r[0x1A] != 0xE8 || r[0x35] != 0xE8 || r[0x42] != 0xE8 || r[0x54] != 0xE9)
+        return -1;
+    const int ext_id = *reinterpret_cast<const int32_t*>(rel(0x13));
+    auto* find = reinterpret_cast<ExtFindFn*>(const_cast<uint8_t*>(rel(0x1B)));
+    auto* cur_fn = reinterpret_cast<CurFn*>(const_cast<uint8_t*>(rel(0x36)));
+    auto* step1 = reinterpret_cast<StepFn*>(const_cast<uint8_t*>(rel(0x43)));
+    auto* step2 = reinterpret_cast<Step2Fn*>(const_cast<uint8_t*>(rel(0x55)));
+    char line[200];
+    __try {
+        auto* e = static_cast<uint8_t*>(g_entity(handle));
+        if (!e || e[0x30] != kVehicleType) return 0;
+        void* ext = find(e + 0x10, ext_id);
+        void* owner = nullptr;
+        if (ext) {
+            auto* obj = static_cast<uint8_t*>(ext) + 8;
+            auto fn = reinterpret_cast<void* (*)(void*)>((*reinterpret_cast<void***>(obj))[0x38 / 8]);
+            owner = fn(obj);
+        }
+        void* cur = cur_fn();
+        std::snprintf(line, sizeof line, "rgvi-loadout: delete: owner extension %s, owner %p, running script %p", ext ? "yes" : "none", owner, cur);
+        log(line);
+        if (ext && owner == cur) { g_remove(e, 0); return 1; }
+        if (!ext) { step1(e); step2(e, 0); return 2; }
+        return 3;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_remove = nullptr;
+        return -1;
+    }
+}
+
+// rgvi.delete {"car":"<32 hex>"}: a car this plugin had the game build (only those: the game removes only what the
+// asker owns) -> rgvi.deleted {"car":"..","result":1|0|-1}. Never the car the player is in: the caller checks.
+void VISE_CALL on_delete(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    resolve();
+    const std::string_view j(payload.data ? payload.data : "", payload.data ? payload.len : 0);
+    uint8_t handle[16]{};
+    size_t at = j.find("\"car\"");
+    at = at == std::string_view::npos ? at : j.find('"', at + 5);
+    const size_t q = at == std::string_view::npos ? at : j.find('"', at + 1);
+    int result = -1;
+    std::string car;
+    if (q != std::string_view::npos && parse_hex(j.substr(at + 1, q - at - 1), handle, 16)) {
+        car = std::string(j.substr(at + 1, q - at - 1));
+        result = remove_car(handle);
+    }
+    char line[160];
+    std::snprintf(line, sizeof line, "rgvi-loadout: delete: %s", result == 1 ? "asked the game" : result == 2 ? "removed (nobody held it)" : result == 3 ? "another script holds it: left" : result == 0 ? "not a vehicle" : "unavailable");
+    log(line);
+    std::snprintf(line, sizeof line, "{\"car\":\"%s\",\"result\":%d}", car.c_str(), result);
+    g_api.emit_event("rgvi.deleted", line, VISE_EVENT_EMIT_DEFERRED);
+}
+
+// rgvi.car.preset {"car":"<32 hex>"} -> rgvi.car.preset.done {"car":"<32 hex>","preset":"XXXXXXXX"}: the preset the car
+// was last built with, as the game keeps it (the mod component's +0x2E4, which the preset apply fn 0x143815BE0
+// compares and sets); 00000000 when none or unknown (1.7.0)
+void VISE_CALL on_car_preset(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    resolve();
+    const std::string_view j(payload.data ? payload.data : "", payload.data ? payload.len : 0);
+    uint8_t handle[16]{};
+    size_t at = j.find("\"car\"");
+    at = at == std::string_view::npos ? at : j.find('"', at + 5);
+    const size_t q = at == std::string_view::npos ? at : j.find('"', at + 1);
+    uint32_t preset = 0;
+    std::string car;
+    if (q != std::string_view::npos && parse_hex(j.substr(at + 1, q - at - 1), handle, 16) && g_parts) {
+        car = std::string(j.substr(at + 1, q - at - 1));
+        preset = read_u32(mod_component(handle), 0x2E4);
+    }
+    char line[160];
+    std::snprintf(line, sizeof line, "{\"car\":\"%s\",\"preset\":\"%08X\"}", car.c_str(), preset);
+    g_api.emit_event("rgvi.car.preset.done", line, VISE_EVENT_EMIT_DEFERRED);
+}
+
+// rgvi.untag {"car":"<32 hex>","tag":"XXXXXXXX","on":false|true} -> rgvi.untagged {"result":1|0|-1}: the tag taken
+// off, or with "on":true put back (only for the moment the player gets in: what else reads the tag, sirens clearing
+// traffic perhaps, isn't known)
+void VISE_CALL on_untag(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    resolve();
+    const std::string_view j(payload.data ? payload.data : "", payload.data ? payload.len : 0);
+    uint8_t handle[16]{};
+    size_t at = j.find("\"car\"");
+    at = at == std::string_view::npos ? at : j.find('"', at + 5);
+    const size_t q = at == std::string_view::npos ? at : j.find('"', at + 1);
+    const uint32_t tag = hash_at(j, "tag");
+    int result = -1;
+    const bool on = j.find("\"on\":true") != std::string_view::npos;
+    if (q != std::string_view::npos && tag && parse_hex(j.substr(at + 1, q - at - 1), handle, 16)) result = untag(handle, tag, on);
+    char line[96];
+    std::snprintf(line, sizeof line, "rgvi-loadout: tag %08X: %s", tag,
+                  result == 1 ? (on ? "put back" : "taken off") : result == 0 ? (on ? "already on" : "not on it") : "unavailable");
+    log(line);
+    std::snprintf(line, sizeof line, "{\"result\":%d,\"tag\":\"%08X\"}", result, tag);
+    g_api.emit_event("rgvi.untagged", line, VISE_EVENT_EMIT_DEFERRED);
 }
 
 bool matches(uintptr_t at, const uint8_t* bytes, size_t n)
@@ -177,7 +529,11 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     vise_handle_t h{};
     api.subscribe_event("rgvi.loadout", &on_cars, nullptr, &h);
     api.subscribe_event("rgvi.loadout.hello", &on_hello, nullptr, &h);
+    api.subscribe_event("rgvi.create.preset", &on_create, nullptr, &h);
+    api.subscribe_event("rgvi.untag", &on_untag, nullptr, &h);
+    api.subscribe_event("rgvi.car.preset", &on_car_preset, nullptr, &h);
+    api.subscribe_event("rgvi.delete", &on_delete, nullptr, &h);
     on_hello(nullptr, {}, {});
-    api.log(VISE_LOG_INFO, "rgvi-loadout 1.0.0 loaded");
+    api.log(VISE_LOG_INFO, "rgvi-loadout 2.0.0 loaded");
     return VISE_OK;
 }

@@ -140,6 +140,11 @@ function G.claim(h: string) -- a mission car: the game won't clear it while we n
 	pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", h, true, true)
 end
 
+-- no longer ours, left as it is (frozen stays frozen): the game may clean it up
+function G.forget(h: string)
+	pcall(N, "ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", buf(h))
+end
+
 function G.release(h: string) -- an ordinary game car again: the game may keep it or clean it up
 	pcall(N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, false) -- never left frozen (a car collected from far is)
 	pcall(N, "ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", buf(h))
@@ -160,8 +165,14 @@ function G.remove_own(h: string)
 	pcall(N, "VEHICLE::DELETE_VEHICLE", "buf->", buf(h))
 end
 
+-- Yours, as the game makes a car it brings out for you: not stolen, no keys to clone, no hotwiring, owned by the
+-- player. Rafi's fresh cars had all of it; Sunshine's deliveries had only "not stolen", and getting into one was
+-- reported as a car theft (Stanier G2, 2026-12-21).
 function G.not_stolen(h: string)
 	pcall(N, "VEHICLE::SET_VEHICLE_IS_STOLEN", "h,b->", h, false)
+	pcall(N, "VEHICLE::_SET_VEHICLE_NEEDS_KEYS", "h,b->", h, false)
+	pcall(N, "VEHICLE::SET_VEHICLE_NEEDS_TO_BE_HOTWIRED", "h,b->", h, false)
+	pcall(N, "VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER", "h,b->", h, true)
 end
 
 -- Moves a car (the real one, never a copy) to a spot. Frozen there, because the ground may not be loaded yet;

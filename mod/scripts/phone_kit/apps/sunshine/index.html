@@ -67,6 +67,8 @@
   .row .chev { color: var(--muted); }
   .row .chev svg { width: 18px; height: 18px; }
   .row.static { border-style: dashed; background: transparent; }
+  /* a standout (Valiant Tempesta, Drifter Elegy...): framed in pink; the orange focus ring still goes round it */
+  .row.standout { border: 2.5px solid var(--pink); box-shadow: inset 0 0 0 1px rgba(224,69,123,.25); }
   .row.info { cursor: default; }
   .dot { position: absolute; left: 8px; top: 8px; width: 11px; height: 11px; border-radius: 50%; background: #E5322D;
     border: 2px solid var(--card); }
@@ -284,7 +286,7 @@
       <button class="row" id="to-tools"><span class="ic"><span data-svg="info"></span></span>
         <div class="tx"><div class="t" id="tools-t">About</div><div class="d" id="tools-d">Activity, version</div></div><span class="chev" data-svg="chev"></span></button>
     </div>
-    <div class="about" id="about">korpsicle/real-garages-vi v0.12.0</div>
+    <div class="about" id="about">korpsicle/real-garages-vi v0.13.0</div>
   </section>
 
   <!-- Lots for sale -->
@@ -417,7 +419,7 @@
 <div class="toast" id="toast" hidden></div>
 
 <script>
-  const VERSION = '0.12.0'; // keep in step with the repo's VERSION file
+  const VERSION = '0.13.0'; // keep in step with the repo's VERSION file
   const $ = (id) => document.getElementById(id);
   const dollars = (n) => '$' + Number(n).toLocaleString('en-US');
   const why = (e) => (e && e.message ? e.message : String(e));
@@ -702,6 +704,7 @@
       setText(el.querySelector('.t'), c.title);
       setText(el.querySelector('.d'), carLine(c));
       chipOn(el, stateOf(c), stateName(c));
+      el.classList.toggle('standout', !!c.standout);
     });
     setText($('car-count'), s.cars.length ? String(s.cars.length) : '');
     show($('cars-empty'), s.cars.length === 0);

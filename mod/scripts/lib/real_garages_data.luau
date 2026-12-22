@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.12.0", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.13.0", -- keep in step with the repo's VERSION file and the app's footer
 
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,
@@ -41,6 +41,9 @@ return {
 	--   bay: the door { x, y, z, heading }; radius: metres from it that count; inside: where the car is worked on
 	garage = { name = "Rafi's Garage", bay = { -1157.54, -89.45, 1.10, 3.17 }, radius = 6,
 		inside = { -1080.22, -337.98, 28.68, 5.02 }, inside_max = 8.0,
+		-- Euroform's back door: a real roller door (the map's prop_am_door_roller_02a_4m5x4mxm5, 4.5 m wide), straight
+		-- ahead of the bay. It rolls up as you come, and driving up to it takes you in (0.13.0, no button).
+		door = { x = -1157.79, y = -93.91, z = 0.95, model = "prop_am_door_roller_02a_4m5x4mxm5" },
 		-- Rafi's own price list (2026-12-19; the game's part prices aren't readable). A part costs its slot's base
 		-- (the first `slots` entry whose word is in the slot's name, else `default`), times the car's class, plus
 		-- `step` for each place further down the slot's list (fancier parts sit lower), and never more than `cap`.
@@ -48,6 +51,7 @@ return {
 		prices = {
 			cap = 10000, default = 750, step = 0.08, step_max = 1.6, repair = 300,
 			tracker = 1500, -- Remove Tracker: out for good (near Rafi's it's only jammed)
+			preset = 4000, standout = 6000, -- a whole preset build, and a named one (a standout), times the class
 			slots = {
 				{ "race prep", 6000 }, { "engine", 2500 }, { "turbo", 3000 }, { "transmission", 2000 },
 				{ "suspension", 1500 }, { "brake caliper", 400 }, { "brake", 1500 }, { "exhaust", 1000 },

@@ -120,6 +120,32 @@ local function title(model: string): string
 	return if m then m[2] else "Vehicle " .. string.sub(model, -6)
 end
 
+-- Versions (0.13.0): every model preset in the game (real_garages_versions, from the game files), the named ones being
+-- the standouts (Valiant Tempesta, Drifter Elegy...). A car is called by the version it was last made into, at Rafi's
+-- or as it was found (a stolen standout is known by its fingerprint: parts no other preset of its model has). Parts
+-- bought on top keep the name; Rafi's Back to Factory Look clears it.
+local Versions = require("real_garages_versionlist")
+local function versions_of(model: string): Versions.Model?
+	local m = info(model)
+	return if m then Versions.get(string.lower(m[1])) else nil
+end
+
+local function version_name(model: string, ver: number?): string?
+	if not ver then return nil end
+	local v = versions_of(model)
+	return if v then v.n[ver] else nil
+end
+
+local function car_title(c: Core.Car): string
+	return version_name(c.model, c.ver) or title(c.model)
+end
+
+-- The standout a car's parts say it is (items: its look), or nil. Every fingerprint part must be on (a standout keeps
+-- its own livery, trim and parts until someone changes them).
+local function standout_of(model: string, items: { number }): number?
+	return Versions.standout_of(versions_of(model), items)
+end
+
 -- What a model is (land, water, heli, plane): the game's answer first (a Cargobob is filed under Emergency &
 -- Military but it's a helicopter), else its category. Asked once a session per model.
 local kinds: { [string]: string } = {}
@@ -388,6 +414,17 @@ local last_gen: number? = nil -- the generation seen last, kept across a moment 
 -- Marv's messages: when each due one arrives (seconds on `clock`), and no two within MSG_GAP_S of each other.
 local MSG_GAP_S = 12
 local clock, msg_check_t, next_msg_t = 0, 0, 0
+
+-- the standout the car you're in is, asked at most every few seconds per car (it reads every slot)
+local found_ver: { [string]: { t: number, ver: number? } } = {}
+local function standout_seen(h: string): number?
+	local hit = found_ver[h]
+	local now = clock
+	if hit and now - hit.t < 5 then return hit.ver end
+	local ver = standout_of(G.model(h), G.read_look(h))
+	found_ver[h] = { t = now, ver = ver }
+	return ver
+end
 local pending: { [string]: number } = {}
 
 local function sync()
@@ -454,6 +491,10 @@ local function tick_paint(dt: number)
 			if (took == #p.items and extra == 0) or p.t > 5 then
 				vise.log(string.format("[real-garages] %s: %d of %d parts took%s (%d tries, %.1f s)", p.what, took,
 					#p.items, if extra > 0 then string.format(", %d extra", extra) else "", p.tries, p.t))
+				-- whether the game counts it as a law car (taking one is a crime): to tell an unmarked standout from a
+				-- Sunshine fault (Peppermint Stanier, 2026-12-21)
+				local lok, law = pcall(G.N, "VEHICLE::_IS_LAW_ENFORCEMENT_VEHICLE", "h->b", p.h)
+				if lok and law == true then vise.log(string.format("[real-garages] %s: the game counts it as a law car (getting in is a car theft)", p.what)) end
 				table.remove(painting, i)
 			end
 		end
@@ -496,7 +537,7 @@ local function tick_spawn(dt: number)
 	if job.phase == "load" then
 		if not G.model_loaded(job.model) then
 			if job.t > MODEL_WAIT_S then
-				say(title(c.model) .. ": the model didn't load; not shown on the lot this time")
+				say(car_title(c) .. ": the model didn't load; not shown on the lot this time")
 				r.stopped = true; G.model_done(job.model); job = nil
 			end
 			return
@@ -504,7 +545,7 @@ local function tick_spawn(dt: number)
 		local how, why = G.create(job.model, job.x, job.y, job.z + 0.5, job.h)
 		if how == "wait" then return end
 		if how == "refused" then
-			say(title(c.model) .. ": the game refused to create it (" .. tostring(why) .. ")")
+			say(car_title(c) .. ": the game refused to create it (" .. tostring(why) .. ")")
 			r.stopped = true; G.model_done(job.model); job = nil
 			return
 		end
@@ -519,8 +560,15 @@ local function tick_spawn(dt: number)
 			G.not_stolen(v)
 			if boat then G.anchor(v, true) end
 			G.model_done(job.model)
+			-- a version on another mod kit than the model's own (Valiant Tempesta: the police kit): only a freshly
+			-- made car takes the kit change, so the preset goes on first, then the look
+			local vs = if c.ver then versions_of(c.model) else nil
+			if vs and c.ver and vs.k[c.ver] then
+				local pok, perr = pcall(G.N, "VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH", "h,u32->", v, c.ver)
+				say(string.format("%s: its version's kit put on first (%s)", car_title(c), if pok then "ok" else tostring(perr)))
+			end
 			local items = if c.look then looks.get(c.look) else nil
-			if items and #items > 0 then paint(v, items, title(c.model) .. (if deliver then " delivered" else " on its slot")) end
+			if items and #items > 0 then paint(v, items, car_title(c) .. (if deliver then " delivered" else " on its slot")) end
 			job = nil
 			if deliver then
 				r.made = v -- ours: when it's put away later, it gets the vehicle delete (the gentle one doesn't take)
@@ -537,7 +585,7 @@ local function tick_spawn(dt: number)
 				drop_delivery("the car was made but not found", "Delivery called off. Try again.")
 				return
 			end
-			say(title(c.model) .. ": created, but not found on its slot")
+			say(car_title(c) .. ": created, but not found on its slot")
 			r.stopped = true; G.model_done(job.model); job = nil
 		end
 	end
@@ -556,7 +604,7 @@ slot_clear = function(c: Core.Car, r: Run, s: { number }, inside: string?, d: nu
 		local key = "you"
 		if r.blocked ~= key then
 			r.blocked = key
-			say(string.format("%s: you're on slot %d; it's shown once you've moved off", title(c.model), c.slot))
+			say(string.format("%s: you're on slot %d; it's shown once you've moved off", car_title(c), c.slot))
 		end
 		return false
 	end
@@ -580,7 +628,7 @@ slot_clear = function(c: Core.Car, r: Run, s: { number }, inside: string?, d: nu
 	local key = tostring(v) .. why
 	if r.blocked ~= key then
 		r.blocked = key
-		say(string.format("%s: slot %d is taken by a %s; it %s", title(c.model), c.slot, what, why))
+		say(string.format("%s: slot %d is taken by a %s; it %s", car_title(c), c.slot, what, why))
 	end
 	return false
 end
@@ -603,7 +651,7 @@ local function tick_heal(c: Core.Car, r: Run, dt: number)
 		local part = if hl.step == 1 then "engine" else "body"
 		heal_broken[part] = true
 		r.heal = nil
-		say(string.format("%s: putting its %s health back wrecked it; not done again this session", title(c.model), part))
+		say(string.format("%s: putting its %s health back wrecked it; not done again this session", car_title(c), part))
 		return
 	end
 	hl.step += 1
@@ -615,11 +663,11 @@ local function tick_heal(c: Core.Car, r: Run, dt: number)
 		if heal_broken.body or not c.body or c.body >= 99 then return end
 		pcall(G.N, "VEHICLE::SET_VEHICLE_BODY_HEALTH", "h,f32->", h, math.max(30, c.body) / 100)
 		local _, b = G.health(h)
-		say(string.format("%s: body health %d%% put back (reads %s)", title(c.model), c.body, tostring(b)))
+		say(string.format("%s: body health %d%% put back (reads %s)", car_title(c), c.body, tostring(b)))
 	else
 		r.heal = nil
 		local e, b = G.health(h)
-		say(string.format("%s: health back on, still whole (reads %s/%s)", title(c.model), tostring(e), tostring(b)))
+		say(string.format("%s: health back on, still whole (reads %s/%s)", car_title(c), tostring(e), tostring(b)))
 	end
 end
 
@@ -631,7 +679,7 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 		r.car, r.copy, r.other, r.look_t = inside, nil, false, 0
 		c.state = "out"
 		commit(state :: Core.State)
-		say(title(c.model) .. " taken out of the lot")
+		say(car_title(c) .. " taken out of the lot")
 		return
 	end
 	local s = slot_of(c)
@@ -667,11 +715,11 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 				-- (2026-12-18, even on a car the script just made). Harmless: it's kept and picked up again here.
 				local why = if G.game_registered(r.verify.h) then "it's registered with the state too; the game keeps it"
 					elseif G.last_vehicle() == r.verify.h then "it's your last car" else "the delete didn't take; it's kept here"
-				say(title(c.model) .. ": you left; it stays on the slot (" .. why .. ") until the game clears it"
+				say(car_title(c) .. ": you left; it stays on the slot (" .. why .. ") until the game clears it"
 					.. string.format(" [%d tries, %s]", r.verify.tries or 1, if r.made == r.verify.h then "ours: the vehicle delete" else "not made by us"))
 			else
 				r.copy = nil
-				say(title(c.model) .. ": you left; put away until you're back" ..
+				say(car_title(c) .. ": you left; put away until you're back" ..
 					(if (r.verify.tries or 1) > 1 then string.format(" (took %d tries%s)", r.verify.tries,
 						if r.verify.own then ", the vehicle delete" else "") else ""))
 			end
@@ -684,13 +732,13 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 		if r.heal and r.heal.step > 0 then
 			local part = if r.heal.step == 1 then "engine" else "body"
 			heal_broken[part] = true
-			say(string.format("%s: putting its %s health back wrecked it; not done again this session", title(c.model), part))
+			say(string.format("%s: putting its %s health back wrecked it; not done again this session", car_title(c), part))
 			r.heal = nil
 		end
 		if r.made == r.copy and r.born and clock - r.born < 20 then
 			-- wrecked moments after we made it: it came out wrong (under something, in the ground), so it's not on
 			-- the books as damaged; removed, and not tried again this session
-			say(title(c.model) .. " came out wrong on its slot (wrecked straight away); removed, not counted as damage")
+			say(car_title(c) .. " came out wrong on its slot (wrecked straight away); removed, not counted as damage")
 			G.remove_own(r.copy :: string)
 			r.copy, r.stopped, r.heal = nil, true, nil
 			return
@@ -699,7 +747,7 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 		-- its place (a delivery brings it back fixed, at the full repair cost or a free run).
 		c.eng, c.body = 0, 0
 		commit(state :: Core.State)
-		say(title(c.model) .. " was wrecked on its slot; fully damaged on the books, not shown again this session")
+		say(car_title(c) .. " was wrecked on its slot; fully damaged on the books, not shown again this session")
 		G.remove(r.copy :: string)
 		G.release(r.copy :: string)
 		r.copy, r.stopped = nil, true -- never a chain of new copies: a delivery brings it back, fixed
@@ -718,10 +766,10 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 					if (d > CLEAR_NEAR_M and not G.on_screen(o)) or d > CLEAR_FAR_M then
 						G.remove(o)
 						say(string.format("cleared a %s that turned up on top of the %s at %s", title(G.model(o)),
-							title(c.model), LOTS[c.lot].name))
+							car_title(c), LOTS[c.lot].name))
 					elseif r.blocked ~= "on" .. tostring(o) then
 						r.blocked = "on" .. tostring(o)
-						say(string.format("a %s turned up on top of the %s; cleared once you look away", title(G.model(o)), title(c.model)))
+						say(string.format("a %s turned up on top of the %s; cleared once you look away", title(G.model(o)), car_title(c)))
 					end
 				end
 			end
@@ -751,16 +799,16 @@ local function tick_parked(c: Core.Car, r: Run, inside: string?, px: number, py:
 				r.wreck = there
 				if c.eng ~= 0 or c.body ~= 0 then c.eng, c.body = 0, 0; commit(state :: Core.State) end
 				G.remove(there)
-				say(title(c.model) .. ": a wreck of it was on its slot; fully damaged on the books, removing it")
+				say(car_title(c) .. ": a wreck of it was on its slot; fully damaged on the books, removing it")
 			elseif not r.wreck_logged then
 				r.wreck_logged = true
-				say(title(c.model) .. ": the game keeps the wreck; the slot waits until it's cleared")
+				say(car_title(c) .. ": the game keeps the wreck; the slot waits until it's cleared")
 			end
 		elseif there and there ~= inside and not claimed(there, c.id) then
 			r.copy = there
 			G.claim(there)
 			G.settle(there, boat) -- it may have been frozen there by a collection before a script reload
-			say(title(c.model) .. ": still on its slot")
+			say(car_title(c) .. ": still on its slot")
 		elseif slot_clear(c, r, s, inside, d) then
 			G.request_model(c.model)
 			-- a boat goes on the water's surface as the game has it now
@@ -777,7 +825,7 @@ local function go_home(c: Core.Car, r: Run, why: string)
 	c.state = "parked"
 	r.car, r.other = nil, false
 	commit(state :: Core.State)
-	say(title(c.model) .. " is back at " .. (if LOTS[c.lot] then LOTS[c.lot].name else c.lot) .. why)
+	say(car_title(c) .. " is back at " .. (if LOTS[c.lot] then LOTS[c.lot].name else c.lot) .. why)
 end
 
 local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
@@ -793,7 +841,7 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 			if v and not claimed(v, c.id) and not G.game_registered(v) then
 				r.car = v
 				if inside and inside ~= v then r.other = true end
-				say(title(c.model) .. ": found where you left it")
+				say(car_title(c) .. ": found where you left it")
 			end
 		end
 		local last = G.last_vehicle()
@@ -809,7 +857,7 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 			G.release(inside)
 			r.held = nil
 			drop_blip(r)
-			say(title(c.model) .. " picked up")
+			say(car_title(c) .. " picked up")
 		elseif not G.exists(r.car) then
 			r.held = nil
 			drop_blip(r)
@@ -830,7 +878,7 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 				if update_look(c, inside) then commit(state :: Core.State) end
 			end
 		else
-			if not r.other then say(title(c.model) .. ": you're using another vehicle; Sunshine collects it once you're a quarter mile away") end
+			if not r.other then say(car_title(c) .. ": you're using another vehicle; Sunshine collects it once you're a quarter mile away") end
 			r.other = true
 		end
 	end
@@ -850,7 +898,7 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 			local far = G.dist(px, py, pz, cx, cy, cz) > COLLECT_M
 			if far and seen and not r.seen_logged then
 				r.seen_logged = true
-				say(title(c.model) .. ": far away but the game says it's on screen; waiting until it isn't")
+				say(car_title(c) .. ": far away but the game says it's on screen; waiting until it isn't")
 			end
 			local s = slot_of(c)
 			if far and not seen and s then
@@ -862,7 +910,7 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 					go_home(c, r, " (collected where you left it)")
 				else
 					r.collect_wait = COLLECT_RETRY_S
-					say(title(c.model) .. ": couldn't move it back to its slot; trying again in 30 s")
+					say(car_title(c) .. ": couldn't move it back to its slot; trying again in 30 s")
 				end
 				return
 			end
@@ -896,7 +944,7 @@ local function tick_out(c: Core.Car, r: Run, inside: string?, dt: number)
 			update_look(c, h)
 			note_health(c, h)
 			commit(state :: Core.State)
-			say(string.format("%s %s at %s, %s (engine %d%%, body %d%%)", title(c.model),
+			say(string.format("%s %s at %s, %s (engine %d%%, body %d%%)", car_title(c),
 				if boat then "tied up" elseif is_air(c.model) then "put away" else "parked",
 				lot.name, space_name(lot, best), c.eng or 100, c.body or 100))
 		end
@@ -983,7 +1031,7 @@ drop_delivery = function(why: string, line: string?)
 	delivery = nil
 	if not dv then return end
 	local c = state and Core.car(state :: Core.State, dv.id)
-	local what = if c then title(c.model) else "the vehicle"
+	local what = if c then car_title(c) else "the vehicle"
 	if dv.paid and dv.paid > 0 then
 		G.refund(dv.paid)
 		if state then
@@ -1017,10 +1065,10 @@ finish_delivery = function(c: Core.Car, r: Run, v: string)
 	local x, y, z = G.pos(v)
 	drop_blip(r)
 	r.blip = G.blip_add(Data.delivery.blip_style, x, y, z)
-	say(string.format("%s delivered (%s%s)", title(c.model), if r.blip then "marked on the map" else "no map marker",
+	say(string.format("%s delivered (%s%s)", car_title(c), if r.blip then "marked on the map" else "no map marker",
 		if fixed then ", repaired" else ""))
 	-- short: the game cuts a notice's line at about 40 characters (the map marker says where it is)
-	local name = Core.short_title(title(c.model))
+	local name = Core.short_title(car_title(c))
 	sunshine(if dv and dv.free then Data.driver.name .. " brought your " .. name .. "." else "Your " .. name .. " is here.")
 end
 
@@ -1062,7 +1110,7 @@ local function tick_delivery(dt: number, inside: string?)
 	if dv.track and not dv.said then
 		dv.said = true
 		vise.log(string.format("[real-garages] %s: no proper road near you; brought beside a track, %.0f m away",
-			title(c.model), G.dist(px, py, pz, x :: number, y :: number, z :: number)))
+			car_title(c), G.dist(px, py, pz, x :: number, y :: number, z :: number)))
 	end
 	local v = nil
 	if c.state == "parked" and G.exists(r.copy) then v = r.copy
@@ -1317,7 +1365,8 @@ local function current_offer(s: Core.State, rafi: string?): any
 	local v = rafi or G.current_vehicle()
 	if not v then return nil end
 	local model = G.model(v)
-	local o: any = { title = title(model), category = if info(model) then (info(model) :: any)[3] else "Unknown" }
+	local o: any = { title = version_name(model, standout_seen(v)) or title(model),
+		category = if info(model) then (info(model) :: any)[3] else "Unknown" }
 	for id, r in R do
 		if r.car == v or r.copy == v then
 			o.registered = id
@@ -1422,6 +1471,20 @@ local function pack(v: any): { string }
 	return out
 end
 
+
+-- What a Spending entry is for, as shown: since 2026-12-21 the save keeps a lot's id, and "-" for the LLC and the
+-- driver, instead of their names (the worst-case save was over our size target); older saves keep the full names.
+local function spend_what(t: any): string
+	if t.kind == "lot" then
+		for _, lot in Data.lots do if lot.id == t.what then return lot.name end end
+	elseif t.what == "-" and t.kind == "llc" then
+		return "Sunshine Storage & Registry LLC"
+	elseif t.what == "-" and t.kind == "driver" then
+		return Data.driver.name .. ", driver & mechanic"
+	end
+	return t.what
+end
+
 local function status(): any
 	if not state then return { open = false, why = closed, version = VERSION } end
 	local s = state :: Core.State
@@ -1478,7 +1541,8 @@ local function status(): any
 		local coming = if delivery and delivery.id == c.id then math.max(0, math.ceil(delivery.eta - delivery.t)) else nil
 		local sl = slot_of(c)
 		table.insert(cars, {
-			id = c.id, title = title(c.model), category = if info(c.model) then (info(c.model) :: any)[3] else "",
+			id = c.id, title = car_title(c), category = if info(c.model) then (info(c.model) :: any)[3] else "",
+			standout = version_name(c.model, c.ver) ~= nil,
 			where = where, parked = c.state == "parked", state = st, away = away, coming = coming,
 			lot = c.lot, lot_name = if lot then lot.name else c.lot, slot = c.slot, space = space_name(lot, c.slot),
 			boat = is_boat(c.model), air = is_air(c.model), kind = kind_of(c.model),
@@ -1526,7 +1590,7 @@ spending = function(s: Core.State): any
 	local recent = {}
 	for i = #s.tx, 1, -1 do
 		local t = s.tx[i]
-		table.insert(recent, { kind = t.kind, amount = t.amount, what = t.what, ago = math.max(0, s.day - t.day) })
+		table.insert(recent, { kind = t.kind, amount = t.amount, what = spend_what(t), ago = math.max(0, s.day - t.day) })
 	end
 	return { total = total, kinds = kinds, recent = recent }
 end
@@ -1550,13 +1614,14 @@ local function register_car(s: Core.State, v: string, lot: any, slot: number, o:
 	t.next += 1
 	table.insert(t.cars, car)
 	update_look(car, v)
-	Core.charge(t, "reg", o.fee, title(car.model), car.id)
+	car.ver = standout_of(car.model, G.read_look(v)) -- a standout keeps its name on the books
+	Core.charge(t, "reg", o.fee, car_title(car), car.id)
 	local ok, why = pay_for(s, t, o.fee)
 	if not ok then return false, why end
 	local r = run(car.id)
 	r.car, r.other, r.look_t = v, false, 0
 	G.not_stolen(v)
-	say(string.format("%s registered at %s (slot %d) for $%d%s", title(car.model), lot.name, car.slot, o.fee,
+	say(string.format("%s registered at %s (slot %d) for $%d%s", car_title(car), lot.name, car.slot, o.fee,
 		if o.off_books then " (off the books; model " .. tostring(o.model) .. ")"
 			elseif o.estimate then " (estimated; model " .. tostring(o.model) .. ")" else ""))
 	return true, nil
@@ -1608,7 +1673,7 @@ local function handle(c: any): (boolean, any)
 		if s.llc then return false, "Your LLC is already formed." end
 		local t = Core.copy(s)
 		t.llc = true
-		Core.charge(t, "llc", Data.llc_fee, "Sunshine Storage & Registry LLC")
+		Core.charge(t, "llc", Data.llc_fee, "-") -- the name comes from the kind (spend_what): fewer bytes in the save
 		local ok, why = pay_for(s, t, Data.llc_fee)
 		if not ok then return false, why end
 		say("Sunshine Storage & Registry LLC formed")
@@ -1619,7 +1684,7 @@ local function handle(c: any): (boolean, any)
 		if s.lots[lot.id] then return false, "You already own " .. lot.name .. "." end
 		local t = Core.copy(s)
 		t.lots[lot.id] = true
-		Core.charge(t, "lot", lot.price, lot.name)
+		Core.charge(t, "lot", lot.price, lot.id) -- the lot's id; its name is looked up when shown
 		local ok, why = pay_for(s, t, lot.price)
 		if not ok then return false, why end
 		say("bought " .. lot.name)
@@ -1666,7 +1731,7 @@ local function handle(c: any): (boolean, any)
 			if not ok then return false, why end
 		elseif q.total > 0 then
 			local t = Core.copy(s)
-			local what = title(car.model)
+			local what = car_title(car)
 			Core.charge(t, "delivery", q.delivery, what, car.id)
 			Core.charge(t, "repair", q.repair, what, car.id)
 			local ok, why = pay_for(s, t, q.total)
@@ -1680,7 +1745,7 @@ local function handle(c: any): (boolean, any)
 		table.insert(rings, reach.max_m)
 		delivery = { id = car.id, t = 0, eta = Data.delivery.eta_s, phase = "wait", ring = 1, rings = rings, tries = 0,
 			paid = if q.free then 0 else q.total, free = q.free, fee_delivery = q.delivery, fee_repair = q.repair }
-		say(string.format("%s requested for delivery (%s)", title(car.model),
+		say(string.format("%s requested for delivery (%s)", car_title(car),
 			if q.free then "a free run" else string.format("$%d: $%d delivery, %.1f mi, $%d repairs", q.total, q.delivery, q.miles, q.repair)))
 	elseif fn == "ssr.hire_driver" then
 		if s.driver then return false, Data.driver.name .. " already works for you." end
@@ -1689,7 +1754,7 @@ local function handle(c: any): (boolean, any)
 		if not owns then return false, "Marv only puts staff on a company that owns land." end
 		local t = Core.copy(s)
 		t.driver, t.runs = true, 0
-		Core.charge(t, "driver", Data.driver.price, Data.driver.name .. ", driver & mechanic")
+		Core.charge(t, "driver", Data.driver.price, "-")
 		local ok, why = pay_for(s, t, Data.driver.price)
 		if not ok then return false, why end
 		say(Data.driver.name .. " hired: driver & mechanic")
@@ -1722,7 +1787,7 @@ local function handle(c: any): (boolean, any)
 		if not x then return false, "There's no telling where it is." end
 		local ok = pcall(G.N, "HUD::_SET_NEW_WAYPOINT_AT_COORD", "f32,f32,f32,i32->", x, y, z, 0)
 		if not ok then return false, "The map wouldn't take the destination." end
-		say(title(car.model) .. ": map destination set")
+		say(car_title(car) .. ": map destination set")
 	elseif fn == "ssr.gps_lot" then
 		local lot = LOTS[tostring(c.args and c.args[1])]
 		if not lot then return false, "No such property." end
@@ -1749,7 +1814,7 @@ local function handle(c: any): (boolean, any)
 			R[car.id] = nil
 		end
 		remember_pos(car.id, nil)
-		say(title(car.model) .. "'s registration cancelled")
+		say(car_title(car) .. "'s registration cancelled")
 	elseif fn == "ssr.read_all" then
 		local t = Core.copy(s)
 		local any = false
@@ -1901,6 +1966,20 @@ local function handle(c: any): (boolean, any)
 			if okid then hex32(true, inv) else "err " .. tostring(inv),
 			read("INVENTORY::_INVENTORY_CAN_VEHICLE_HAVE_INVENTORY", "h->b", car), owner,
 			hex32(pcall(G.N, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED", "h->i32", me))))
+		-- the build (2026-12-21, for the Valiant Tempesta's missing body): every part the game lists, and what each slot
+		-- holds (the body slot D418625E first), to copy a working car of a build Rafi can't make whole yet
+		local parts = {}
+		for _, x in G.parts_on(car) or {} do table.insert(parts, string.format("%08X", x)) end
+		table.insert(lines, string.format("  %d parts: %s", #parts, table.concat(parts, " ")))
+		local slots = { string.format("D418625E=%08X", G.part_in(car, 0xD418625E)) }
+		for _, sl in G.slots_of(car) do
+			local p = G.part_in(car, sl)
+			if p ~= 0 and sl ~= 0xD418625E then table.insert(slots, string.format("%08X=%08X", sl, p)) end
+		end
+		table.insert(lines, "  slots: " .. table.concat(slots, " "))
+		local vs = versions_of(G.model(car))
+		table.insert(lines, "  standout: " .. tostring(version_name(G.model(car), standout_of(G.model(car), G.read_look(car)) or 0) or "none")
+			.. (if vs then "" else " (no presets known)"))
 		for _, l in lines do vise.log("[real-garages] lab " .. l) end
 		say("inspected the " .. title(G.model(car)) .. " (see the log)")
 	elseif fn == "ssr.dev_owned" then
@@ -2404,18 +2483,82 @@ end
 pcall(vise.exports.provide, "real_garages.garage", function(h: string?)
 	local b = garage_bay()
 	local out: any = { name = Data.garage.name, x = b[1], y = b[2], z = b[3], heading = b[4], radius = garage_radius(),
-		dev = DEV, open = gen ~= nil, inside = Data.garage.inside, inside_max = Data.garage.inside_max }
+		dev = DEV, open = gen ~= nil, inside = Data.garage.inside, inside_max = Data.garage.inside_max,
+		door = Data.garage.door, gen = gen }
 	if h and G.exists(h) then
 		out.title = title(G.model(h))
+		out.base_title = out.title
 		local mi = info(G.model(h))
 		out.model_name = if mi then string.lower(mi[1]) else nil
 		out.class = if mi then mi[3] else nil
 		for id, r in R do
 			if r.car == h or r.copy == h then out.sunshine = id end
 		end
+		local c = if out.sunshine and state then Core.car(state :: Core.State, out.sunshine) else nil
+		if c then
+			out.ver = c.ver
+			out.title = car_title(c)
+		else
+			local ver = standout_seen(h)
+			if ver then out.found_ver, out.title = ver, version_name(G.model(h), ver) or out.title end
+		end
 		out.game = G.game_registered(h)
 	end
 	return out
+end)
+
+-- Rafi's Presets (0.13.0): h was made into version ver (0 or nil: Back to Factory Look, no version). Its name goes on
+-- the books with it. Returns the car's name now, or nil when h isn't one of ours.
+pcall(vise.exports.provide, "real_garages.set_version", function(h: string, ver: number?)
+	if not state or not h then return nil end
+	local s = state :: Core.State
+	for _, c in s.cars do
+		local r = R[c.id]
+		if r and (r.car == h or r.copy == h) then
+			local new = if ver and ver ~= 0 then ver else nil
+			if c.ver ~= new then
+				c.ver = new
+				commit(s)
+				say(string.format("%s: version %s", car_title(c), if new then string.format("%08X", new) else "cleared"))
+			end
+			return car_title(c)
+		end
+	end
+	return nil
+end)
+
+-- Rafi's fresh-car swap (0.13.0): a build on another mod kit (Valiant Tempesta) only takes on a newly made car, so
+-- Rafi makes one, seats you in it and asks here to move the books over: old's record is new's now (same lot, same
+-- space). True when old was one of ours.
+pcall(vise.exports.provide, "real_garages.swap_car", function(old: string, new: string)
+	if not state or not old or not new then return false end
+	for id, r in R do
+		if r.car == old or r.copy == old then
+			if r.car == old then r.car = new end
+			if r.copy == old then r.copy = new end
+			if r.made == old then r.made = nil end
+			r.other, r.look_t = false, 0
+			local c = Core.car(state :: Core.State, id)
+			say((if c then car_title(c) else tostring(id)) .. ": swapped for a fresh car at Rafi's")
+			return true
+		end
+	end
+	return false
+end)
+
+-- Rafi's swap, the fallback: an old car Rafi's delete and the plugin's (which removes only cars no script holds)
+-- both left is deleted by Sunshine, which may hold it. Off its books first (swap_car did that), never the car you're in.
+pcall(vise.exports.provide, "real_garages.drop_car", function(h: string)
+	if not h or not G.exists(h) then return true end
+	if h == G.current_vehicle() then say("drop_car: not the car you're in"); return false end
+	for id, r in R do
+		if r.car == h or r.copy == h then say("drop_car: still on the books (" .. tostring(id) .. ")"); return false end
+	end
+	pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, false)
+	pcall(G.N, "ENTITY::DETACH_ENTITY", "h,b,b->", h, false, false)
+	G.remove(h)
+	if G.exists(h) then G.remove_own(h) end
+	return not G.exists(h)
 end)
 
 -- Registering at Rafi's (0.11.0). offer: what Marv would charge for h and the lots it could go to. register: puts h
@@ -2467,7 +2610,7 @@ pcall(vise.exports.provide, "real_garages.garage_hold", function(h: string?, ski
 			if r and r.car == was and G.exists(was) then
 				if update_look(c, was) then
 					commit(state :: Core.State)
-					say(title(c.model) .. ": Rafi's work kept")
+					say(car_title(c) .. ": Rafi's work kept")
 				end
 				r.look_t = LOOK_EVERY_S - 1.5 -- and again shortly: the game fits parts a little after it's asked
 			end
@@ -2567,6 +2710,10 @@ local function tick_loadout(dt: number)
 	if #cars + #bikes_out > 0 then vise.events.emit("rgvi.loadout", { cars = cars, bikes = bikes_out }) end
 end
 
+-- Police and military builds tag the car law enforcement (79FBB0C5, from the preset): police who see you in one
+-- go after you, on your books or not. Left as the game has it (the user's call, 2026-12-21: a police car the game
+-- never lets you own is a workaround already). rgvi-loadout 1.6.0 can take the tag off (rgvi.untag) if that changes.
+
 vise.on_tick(function(dt: number)
 	if not vise.native.available() then return end
 	pcall(tick_trunk_copy, dt)
@@ -2610,6 +2757,9 @@ vise.log("[real-garages] v" .. VERSION .. " loaded" .. (if #missing > 0 then "; 
 -- On reload or unload: delete the cars we made, hand back the game's, so nothing is left as a "mission" car.
 vise.on_unload(function()
 	pcall(vise.exports.revoke, "real_garages.garage")
+	pcall(vise.exports.revoke, "real_garages.set_version")
+	pcall(vise.exports.revoke, "real_garages.swap_car")
+	pcall(vise.exports.revoke, "real_garages.drop_car")
 	pcall(vise.exports.revoke, "real_garages.garage_hold")
 	pcall(forget_world)
 	pcall(generators_back_on)

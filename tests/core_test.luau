@@ -8,6 +8,8 @@ local Data = require("../mod/scripts/lib/real_garages_data")
 local Models = require("../mod/scripts/lib/real_garages_models")
 local Fees = require("../mod/scripts/lib/real_garages_fees")
 local Messages = require("../mod/scripts/lib/real_garages_messages")
+local Versions = require("../mod/scripts/lib/real_garages_versionlist")
+local VersionData = require("../mod/scripts/lib/real_garages_versions")
 
 local failed, passed = 0, 0
 local function check(cond: boolean, what: string)
@@ -51,6 +53,27 @@ do
 	check(Core.decode("RGVI 1\ncar x 0x1 airstrip 1 p -") == nil, "bad car record refused")
 end
 
+-- a car's version (0.13.0): the preset it was made into, after the health; older ledgers have none
+do
+	local s = Core.new()
+	table.insert(s.cars, { id = 1, model = "0xC5DFEB180225A12A", lot = "airstrip", slot = 1, state = "parked", ver = 0x1F500350 })
+	table.insert(s.cars, { id = 2, model = "0xC5DFEB180225A12A", lot = "airstrip", slot = 2, state = "out", look = "0a1b2c3d",
+		eng = 40, body = 90, ver = 0x0000ABCD })
+	table.insert(s.cars, { id = 3, model = "0xC5DFEB180225A12A", lot = "airstrip", slot = 3, state = "out" })
+	s.next = 4
+	local text = Core.encode(s)
+	check(string.find(text, "car 1 0xC5DFEB180225A12A airstrip 1 p - - 1F500350", 1, true) ~= nil, "version written after the health")
+	local t = Core.decode(text) :: Core.State
+	check(t.cars[1].ver == 0x1F500350 and t.cars[2].ver == 0xABCD and t.cars[3].ver == nil, "versions read back")
+	check(t.cars[2].eng == 40 and t.cars[2].body == 90, "health still read with a version after it")
+	check(Core.encode(t) == text, "version round trip is exact")
+	check(Core.copy(t).cars[1].ver == 0x1F500350, "version copied")
+	local old = Core.decode("RGVI 1\ncar 4 0xC5DFEB180225A12A airstrip 1 p 0a1b2c3d 50/60") :: Core.State
+	check(old.cars[1].ver == nil and old.cars[1].eng == 50, "a 0.12 car line has no version")
+	local junk = Core.decode("RGVI 1\ncar 4 0xC5DFEB180225A12A airstrip 1 p - - nothex!!") :: Core.State
+	check(junk ~= nil and junk.cars[1].ver == nil, "a bad version is ignored, the car kept")
+end
+
 -- the ledger fits: 60 cars stay inside the blob
 do
 	local s = Core.new()
@@ -74,22 +97,26 @@ do
 		for i = 1, #lot.slots do
 			spaces += 1
 			table.insert(s.cars, { id = 1000 + spaces, model = "0xE2DB600C92AC9F01", lot = lot.id, slot = i,
-				state = "out", look = "0a1b2c3d", eng = 37, body = 54 })
+				state = "out", look = "0a1b2c3d", eng = 37, body = 54, ver = 0x1F500350 }) -- every one a standout
 			s.cost[1000 + spaces] = 999999
 		end
 		if #lot.name > #longest then longest = lot.name end
 	end
 	s.next = 9999
-	for _, id in { "intro", "llc", "first_lot", "first_car", "five_cars", "driver", "driver_hired", "armed_fighter", "armed_attack", "armed_gunship" } do
-		Core.add_msg(s, id, "r", "Ocean Beach Parking, Level 2")
-	end
+	-- the parameters Marv's messages really carry: a lot's id (first_lot), a car's name (first_car, armed_*), else none
+	local LONG_CAR = "Enforcer Coquette Standout X" -- longer than any car name the game has
+	local longest_id = ""
+	for _, lot in Data.lots do if #lot.id > #longest_id then longest_id = lot.id end end
+	for _, id in { "intro", "llc", "five_cars", "driver", "driver_hired" } do Core.add_msg(s, id, "r", nil) end
+	Core.add_msg(s, "first_lot", "r", longest_id)
+	for _, id in { "first_car", "armed_fighter", "armed_attack", "armed_gunship" } do Core.add_msg(s, id, "r", LONG_CAR) end
 	for _, lot in Data.lots do
 		Core.add_msg(s, "full_" .. lot.id, "r", nil)
 		Core.add_msg(s, "listed_" .. lot.id, "s", nil)
 	end
 	for _, k in { "llc", "lot", "reg", "delivery", "repair", "driver" } do s.paid[k] = 99999999 end
 	for i = 1, Core.TX_KEEP do
-		Core.charge(s, "delivery", -99999, longest, nil)
+		Core.charge(s, "delivery", -99999, LONG_CAR, nil) -- a car's name: lots are kept by id (spend_what)
 		s.paid.delivery = 99999999
 	end
 	local ok, n = Core.fits(s)
@@ -108,7 +135,7 @@ do
 	local s2 = Core.copy(s)
 	check(Core.make_room(s2) == 0 and #s2.tx == Core.TX_KEEP, "under the limit nothing is dropped")
 	-- and how many spaces there's room for: each more car (with its cost) is about this much
-	local one = #string.format("car %d 0xE2DB600C92AC9F01 oceanbeach 12 o 0a1b2c3d 37/54\ncost %d 999999\n", 1999, 1999)
+	local one = #string.format("car %d 0xE2DB600C92AC9F01 oceanbeach 12 o 0a1b2c3d 37/54 1F500350\ncost %d 999999\n", 1999, 1999)
 	print(string.format("  worst case %d bytes for %d spaces; room for about %d more spaces", n, spaces,
 		math.floor((Core.MAX_BYTES - n) / one)))
 end
@@ -413,6 +440,35 @@ do
 	check(Messages.render({ id = "gone", read = "u" }, ctx) == nil, "an unknown message isn't shown")
 	local l = Messages.render({ id = "listed_a", read = "u" }, ctx)
 	check(l ~= nil and string.find(l.text, "Lot A. Nice. Details", 1, true) ~= nil, "a listing carries the lot's blurb")
+end
+
+
+-- versions (0.13.0): every preset of a model, the standouts named, a second kit marked, fingerprints known
+do
+	Versions.load(VersionData)
+	local t = Versions.get("tempesta") :: Versions.Model
+	check(t ~= nil and #t.p >= 20, "tempesta has its presets")
+	check(t.n[0x1F500350] == "Valiant Tempesta" and t.n[0x6A3806D9] == "Gold Rush Tempesta"
+		and t.n[0x144530D7] == "Raul's Tempesta" and t.n[0x352265CC] == "Mojito Tempesta", "the four Tempesta standouts named")
+	local first4 = {}
+	for i = 1, 4 do first4[t.p[i]] = true end
+	check(first4[0x1F500350] and first4[0x6A3806D9] and first4[0x144530D7] and first4[0x352265CC], "standouts listed first")
+	check(t.k[0x1F500350] == 0xBADBDC96 and t.k[0x6A3806D9] == nil, "the Valiant is on the police kit, Gold Rush on the own kit")
+	check(Versions.standout_of(t, { 0x11111111, 0xBCAE8FE5, 0xD892273A, 0xF61E7BB8 }) == 0x1F500350, "a Valiant known by its parts")
+	check(Versions.standout_of(t, { 0xBCAE8FE5, 0xD892273A }) == nil, "two of three parts isn't enough")
+	check(Versions.standout_of(t, {}) == nil and Versions.standout_of(nil, { 1 }) == nil, "no parts, no model: no standout")
+	check(Versions.get("no_such_model") == nil and Versions.get(nil) == nil, "unknown model has no presets")
+	local named, models = 0, 0
+	for name in VersionData do
+		local m = Versions.get(name) :: Versions.Model
+		models += 1
+		for _ in m.n do named += 1 end
+		for p in m.f do check(m.n[p] ~= nil, "fingerprints only for named versions (" .. name .. ")") end
+	end
+	check(models > 300 and named >= 200, string.format("%d models, %d named versions", models, named))
+	local p = Versions.parse("0000000A,0000000B;0000000B=000000FF;0000000A=00000001.00000002;0000000A;0000000A=Odd; Name|0000000B=Plain")
+	check(#p.p == 2 and p.k[0xB] == 0xFF and #p.f[0xA] == 2 and p.s[0xA] and p.n[0xA] == "Odd; Name" and p.n[0xB] == "Plain",
+		"parse: every field, a ';' in a name kept")
 end
 
 print(string.format("%d passed, %d failed", passed, failed))
