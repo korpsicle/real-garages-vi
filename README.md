@@ -56,7 +56,7 @@ or the game). Parts are priced by slot and the car's class, never over $10,000 e
 and **Back to Factory Look** gives back everything spent on it, for when a paint or a preset look has made a mess.
 Also: repairs, and the parts the game's shop lists leave out (a Mule's truck beds).
 
-**Settings** (from the next release) are in `real-garages-vi.ini`, in VISE's `plugins` folder, for players who don't mind the balance. Both are off
+**Settings** are in `real-garages-vi.ini`, in VISE's `plugins` folder, for players who don't mind the balance. Both are off
 (`no`); change one to `yes` and restart the game:
 - `armored_vehicles`: Rafi also sells body armor in four levels ($60,000 to $150,000), and bulletproof tires and
   bulletproof glass ($150,000 each). Motorcycles only take the tires. No shop in the game sells these, and they're strong.
@@ -92,7 +92,7 @@ Version 0.17.1. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.m
 
 - GTA VI **1.0.2.1** on PC. Other builds aren't supported (the game call the mod uses for money is checked for
   this build only).
-- [VISE](https://github.com/letilav0/VISE) 0.6.0 or later, the scripting runtime. 0.9.8 or later is best: it puts Marv in
+- [VISE](https://github.com/letilav0/VISE) 0.7.0 or later, the scripting runtime: older ones refuse the mod's plugins. 0.9.8 or later is best: it puts Marv in
   the phone's Messages.
 - Microsoft Edge WebView2, which draws the Sunshine app. It's part of Windows 11, and almost always there on Windows 10.
 
@@ -151,8 +151,9 @@ that the game ignores; reinstall and everything is back as you left it. Without 
 - **Rafi won't take you in, and says he can't show his menu.** Update VISE. If that doesn't help, add `frame_gen_compat = off` under
   `[vise]` in `vise.ini` and restart the game; frame generation is then off.
 - **No Sunshine app on the phone,** but Marv's notices show: `rgvi-phone.asi` or the `rgvi-phone` folder isn't in VISE's
-  `plugins` folder (see Install). Sunshine says so with a notice about a minute after a save loads. If they're there, check
-  that your antivirus didn't remove `rgvi-phone-host.exe`.
+  `plugins` folder (see Install), or your VISE is older than 0.7.0. A notice says `rgvi-phone.asi` is missing about a minute
+  after a save loads, whichever it is. Check that `rgvi-phone-host.exe` is in the `rgvi-phone` folder too: launchers only list
+  the `.asi` files. If it's all there, please report it with `vise.log` and `real_garages_phone.log`.
 - **The phone freezing with the app open** is fixed in 0.17.0 as far as we've seen. If it still happens, close and reopen the
   phone, or reload the save, and please report it with `vise.log` and `real_garages_phone.log`.
 - **Tried with a keyboard and a standard XInput controller.** The app takes its buttons from the game, so others should work; if one
