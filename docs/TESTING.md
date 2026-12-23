@@ -10,7 +10,7 @@ Needs the Luau command-line tools (`luau.exe`, `luau-analyze.exe`) from
 
 ```
 luau tests/core_test.luau
-luau-analyze mod/scripts/lib/real_garages_core.luau mod/scripts/lib/real_garages_messages.luau mod/scripts/lib/real_garages_looks.luau
+luau-analyze mod/scripts/lib/real_garages_core.luau mod/scripts/lib/real_garages_messages.luau mod/scripts/lib/real_garages_looks.luau mod/scripts/lib/real_garages_buttons.luau
 ```
 
 The first must end `N passed, 0 failed`. The second must report no type errors (style warnings in the tests are
@@ -25,6 +25,7 @@ fine). What they cover:
 - **Prices:** registration fees (the scanner's own, the site's list, estimates, off the books at 3x for work
   vehicles only, boats and aircraft by length), delivery ($20 + $30 a mile), repairs (damage x 5% of the fee), Rafi's free runs.
 - **Spending:** totals by kind and by car, refunds, the list keeping the newest 12, a cancelled car.
+- **The phone's buttons:** one press each, from the keyboard, a pad or both.
 - **Car looks** pack and unpack; **Marv's messages** arrive when they should.
 
 Also, after installing: the game must log `[real-garages] v<version> loaded; all game calls found` in
@@ -52,6 +53,7 @@ and after each step glance at the app and at `vise.log`.
 8. **Cancel a registration.** The car stays in the world as an ordinary car; the app forgets it.
 9. **Phone.** Open and close Sunshine several times, on foot and driving. Scroll with the d-pad and the right
    stick; Jason's head stays still. Nothing hides under the header. The phone keeps working afterwards.
+   Then with the keyboard (arrows, Enter, Backspace): one press moves one row, Buy asks first, Cancel closes the sheet.
 10. **Saves.** Save, register one more car, then load the save: the car you registered after it is gone from the app
     and the money is back. Marv's messages also match the save.
 11. **Marina** (0.7.0). Buy Peacock Bay, Pier 2. In a boat in a slip, the app offers "Boat, N ft" at $500 a foot
@@ -133,5 +135,10 @@ and after each step glance at the app and at `vise.log`.
     Messages show the same ones. Save, load: the texts are still there, and one from after the save is gone.
 32. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Marv in
     the phone's Messages or Contacts, no stray markers. Put the mod back: everything is as it was.
+33. **The phone host** (0.17.0). On its own, without phone-kit: one Sunshine tile, the app opens, `real_garages_phone.log` has
+    no errors. With phone-kit and another app of its: both open one after the other, B leaves each, one Sunshine tile. With the
+    app open: crash a car, get out of one, get hit; the app stays or closes, and the phone opens again. Hold Enter on a lot: it
+    isn't bought. Backspace, Esc and the key bound to Back (R by default) each go back one screen; a key newly bound to the d-pad or A works too, one step a press.
+    The same keys in Rafi's menu, held arrows scrolling. Over 0.16.0's files: with phone-kit in, one tile, lots and vehicles as before.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

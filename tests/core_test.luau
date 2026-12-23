@@ -14,6 +14,7 @@ Marv.load(MarvTexts)
 local Versions = require("../mod/scripts/lib/real_garages_versionlist")
 local VersionData = require("../mod/scripts/lib/real_garages_versions")
 local Extras = require("../mod/scripts/lib/real_garages_extras")
+local Buttons = require("../mod/scripts/lib/real_garages_buttons")
 
 local failed, passed = 0, 0
 local function check(cond: boolean, what: string)
@@ -747,6 +748,40 @@ do
 	check(Extras.mule == "ET;" and string.sub(Extras.patriot3, 1, 2) == "E;" and string.sub(Extras.raiden, 1, 2) == "E;",
 		"extras: engine and gearbox stages where the shop has none, no gearbox on an electric car")
 	check(Extras.bmx == nil and Extras.marquis == nil, "extras: no engines on pedal bikes or boats")
+end
+
+-- the phone's buttons: one press each, whatever sends it (GitHub issue 4)
+do
+	-- plays what the keyboard and the pad hold, tick by tick (30 a second): "k" the key, "p" the pad, "b" both, "." neither
+	local function play(id: string, ticks: string, at_open: boolean?): string
+		local bt = Buttons.new()
+		local now = "."
+		local function held(b: any) return b.id == id and now ~= "." end
+		if at_open then now = string.sub(ticks, 1, 1); bt:reset(held) end
+		local out = ""
+		for i = 1, #ticks do
+			now = string.sub(ticks, i, i)
+			for _, p in bt:step(100 + i / 30, held) do out ..= if p.r then "r" else p.b end
+		end
+		return out
+	end
+	check(play("a", "..kkk...") == "a" and play("a", "..ppp...") == "a", "buttons: a key or a pad button is one press")
+	check(play("a", "..bbb...") == "a", "buttons: both at once is one press")
+	check(play("a", "..kbbp..") == "a" and play("a", "..pbbk..") == "a", "buttons: one a tick behind the other is one press")
+	check(play("a", "..k.p...") == "a", "buttons: a tick of neither between them is still one press")
+	check(play("down", "..kk...kk...") == "downdown", "buttons: two quick presses are two")
+	check(play("a", string.rep("b", 60)) == "a", "buttons: a held Enter doesn't repeat")
+	check(string.match(play("down", string.rep("b", 30)), "^downr+$") ~= nil, "buttons: a held arrow repeats")
+	check(play("a", "bbb..", true) == "" and play("a", "bbb...bb", true) == "a", "buttons: the press that opened the app isn't passed on")
+	check(#Buttons.new({ Buttons.LIST[1] }):step(1, function() return true end) == 1, "buttons: a menu can take only some")
+	local seen = {}
+	for _, b in Buttons.LIST do
+		for _, vk in b.keys do check(not seen[vk], "buttons: key used twice"); seen[vk] = true end
+	end
+	check(seen[0x26] and seen[0x28] and seen[0x0D] and seen[0x08], "buttons: arrows, Enter and Backspace")
+	for _, b in Buttons.LIST do
+		check(#b.actions == (if b.id == "x" or b.id == "y" then 0 else 3), "buttons: " .. b.id .. " follows the game's own actions")
+	end
 end
 
 print(string.format("%d passed, %d failed", passed, failed))

@@ -1,5 +1,5 @@
 -- Real Garages VI (VISE Luau). Sunshine Storage & Registry: form the LLC, buy a lot, register vehicles there, and
--- they stay parked on its slots for real. Answers the Sunshine phone app (phone-kit) with "ssr.*" calls.
+-- they stay parked on its slots for real. Answers the Sunshine phone app (real_garages_phone.luau) with "ssr.*" calls.
 --
 -- Where things live (docs/DESIGN.md, "Save safety"):
 --   the ledger (LLC, lots, vehicles) -> the story save's VISE blob, so it reverts with the save (real_garages_core)
@@ -1233,7 +1233,7 @@ local function mark_style(model: string): number?
 	if kind == "water" then kind = "boat" end
 	if mark_styles[kind] == nil then
 		mark_styles[kind] = false
-		local ok, sprite, why = pcall(GameUI.map.sprite, "ssr_out_" .. kind, { image = "phone_kit/apps/sunshine/map_" .. kind .. ".png",
+		local ok, sprite, why = pcall(GameUI.map.sprite, "ssr_out_" .. kind, { image = "real_garages_phone/apps/sunshine/map_" .. kind .. ".png",
 			shape = "circle", fit = "cover", rim_color = 0xFFFFFF })
 		if ok and type(sprite) == "number" then
 			local sok, style, swhy = pcall(GameUI.map.style, "ssr_out_" .. kind, { parent = Data.blips.parent, sprite = sprite })
@@ -1274,7 +1274,7 @@ local pics: { [string]: string | boolean } = {}
 local function picture(pic: string): string?
 	if type(vise.gameui) ~= "table" or not vise.gameui.available() then return nil end
 	if pics[pic] == nil then
-		local key, why = vise.gameui.picture_load("phone_kit/apps/sunshine/" .. pic .. ".png", "ssr_" .. pic)
+		local key, why = vise.gameui.picture_load("real_garages_phone/apps/sunshine/" .. pic .. ".png", "ssr_" .. pic)
 		pics[pic] = if type(key) == "string" then key else false
 		if not pics[pic] then vise.log("[real-garages] picture " .. pic .. " didn't load: " .. tostring(why)) end
 	end
@@ -1799,7 +1799,7 @@ local lot_styles: { [string]: number }? = nil
 local function make_lot_styles(): { [string]: number }
 	local out = {}
 	local sprite, swhy = nil, nil
-	local oks, a, b = pcall(GameUI.map.sprite, "ssr_lot", { image = "phone_kit/apps/sunshine/sunshine.png" })
+	local oks, a, b = pcall(GameUI.map.sprite, "ssr_lot", { image = "real_garages_phone/apps/sunshine/sunshine.png" })
 	if oks then sprite, swhy = a, b else swhy = a end
 	if not sprite then say("map icon: the Sunshine logo couldn't be made (" .. tostring(swhy) .. "); using the house icon") end
 	local looks = {
@@ -2050,10 +2050,10 @@ end
 
 -- A reply VISE won't take (too big) must not stop the script: the app gets the reason instead.
 local function reply(id, ok, v)
-	local sent, err = pcall(vise.events.emit, "phone_kit.reply", { id = id, ok = ok, v = v })
+	local sent, err = pcall(vise.events.emit, "rgvi_phone.reply", { id = id, ok = ok, v = v })
 	if not sent then
 		say("couldn't answer the app: " .. tostring(err))
-		pcall(vise.events.emit, "phone_kit.reply", { id = id, ok = false, v = "Sunshine couldn't answer: " .. tostring(err) })
+		pcall(vise.events.emit, "rgvi_phone.reply", { id = id, ok = false, v = "Sunshine couldn't answer: " .. tostring(err) })
 	end
 end
 
@@ -2605,7 +2605,7 @@ local function handle(c: any): (boolean, any)
 	return true, status()
 end
 
-vise.events.on("phone_kit.call", function(c)
+vise.events.on("rgvi_phone.call", function(c)
 	if type(c.fn) ~= "string" or string.sub(c.fn, 1, 4) ~= "ssr." then return end
 	-- dev calls only from the dev app, and only those
 	local dev = string.sub(c.fn, 1, 8) == "ssr.dev_"
@@ -2614,12 +2614,12 @@ vise.events.on("phone_kit.call", function(c)
 	table.insert(queued, c)
 end)
 
--- The right stick scrolls the app, as it does the phone's own apps (phone-kit passes only the d-pad and buttons).
+-- The right stick scrolls the app, as it does the phone's own apps (the phone runtime passes only the d-pad and buttons).
 -- Sent at most every 50 ms; the page scrolls by the amount, in CSS pixels.
 local STICK_DEAD = 0.2 -- the speed is the page's (STICK_PX_S in index.html)
 local scroll_acc, scroll_t = 0.0, 0.0
 
--- The camera's look controls (JOAAT32 of their names, like phone-kit's list), off while Sunshine is on screen so the
+-- The camera's look controls (JOAAT32 of their names, like BLOCK in real_garages_phone), off while Sunshine is on screen so the
 -- right stick scrolls the page instead of turning Jason's head.
 local function joaat(name: string): number
 	local h = 0
@@ -2662,19 +2662,18 @@ local function tick_stick(dt: number)
 	speed = math.floor(speed * 100 + 0.5) / 100
 	scroll_t += dt
 	if speed ~= scroll_acc or (speed ~= 0 and scroll_t >= 0.15) then
-		vise.events.emit("phone_kit.to_page", { name = "ssr.stick", v = speed })
+		vise.events.emit("rgvi_phone.to_page", { name = "ssr.stick", v = speed })
 		scroll_acc, scroll_t = speed, 0
 	end
 end
 
--- phone-kit check: Sunshine lives on phone-kit, whose plugin runs a web host that lists the apps and puts their
--- tiles on the phone. With the plugin missing (scripts copied without it: issue 2026-12-18) the scripts load, Marv's
--- notices show, and no app appears. Once a save is loaded we ask the host for its app list (phone-kit takes a second
--- list without adding tiles twice); no answer in PK_WAIT_S means no host: one notice a session, and the log says
--- what to install. The number of apps on the phone doesn't matter.
+-- Phone host check: Sunshine's page runs in our phone host, which plugins/rgvi-phone.asi starts; it lists the apps and their
+-- tiles go on the phone. With the plugin missing (only the scripts copied) the scripts load, Marv's notices show, and no
+-- app appears. Once a save is loaded we ask the host for its app list (a second list adds no tiles twice); no answer in
+-- PK_WAIT_S means no host: one notice a session, and the log says what to install.
 local PK_WAIT_S = 45
 local pk = { asked = false, t = 0, answered = false, listed = false, warned = false }
-vise.events.on("phone_kit.host", function(msg)
+vise.events.on("rgvi_phone.host", function(msg)
 	if type(msg) ~= "table" or msg.t ~= "apps" then return end
 	local was = pk.answered
 	pk.answered = true
@@ -2683,9 +2682,19 @@ vise.events.on("phone_kit.host", function(msg)
 		for _, a in msg.list do if type(a) == "table" and a.id == "sunshine" then pk.listed = true end end
 	end
 	if not was then
-		vise.log("[real-garages] phone-kit's host answered" .. (if pk.listed then "; Sunshine is on its list"
-			else "; Sunshine is NOT on its list (is scripts\\phone_kit\\apps\\sunshine there?)"))
+		vise.log("[real-garages] the phone host answered" .. (if pk.listed then "; Sunshine is on its list"
+			else "; Sunshine is NOT on its list (is scripts\\real_garages_phone\\apps\\sunshine there?)"))
 	end
+end)
+
+-- Updated from 0.16.0 or older with phone-kit still installed: our old app folder is on phone-kit's list, and its tile opens a
+-- Sunshine nobody answers. The zip replaces that app's app.json with one phone-kit skips
+-- (mod/scripts/phone_kit); this is for when it wasn't copied: the player is told once a session.
+local old_app = { found = false, said = false }
+vise.events.on("phone_kit.host", function(msg)
+	if type(msg) ~= "table" or msg.t ~= "apps" or type(msg.list) ~= "table" then return end
+	old_app.found = false
+	for _, a in msg.list do if type(a) == "table" and a.id == "sunshine" then old_app.found = true end end
 end)
 
 -- At a lot's entrance (a long pier's gate) a short notice says where its spaces are (lot.entrance_note), once a
@@ -2708,19 +2717,25 @@ local function tick_gates(dt: number)
 	end
 end
 
-local function tick_phone_kit(dt: number)
+local function tick_phone_host(dt: number)
+	if old_app.found and not old_app.said then
+		old_app.said = true
+		say("an old Sunshine is still in phone-kit's folder: copy the zip's whole scripts folder, or delete "
+			.. "scripts\\phone_kit\\apps\\sunshine (only that folder); until then there are two tiles and one does nothing")
+		sunshine("Two Sunshine apps? Delete only the folder scripts\\phone_kit\\apps\\sunshine")
+	end
 	if pk.answered or pk.warned then return end
 	if not pk.asked then
 		pk.asked = true
-		pcall(vise.events.emit, "phone_kit.to_host", { t = "hello" })
+		pcall(vise.events.emit, "rgvi_phone.to_host", { t = "hello" })
 		return
 	end
 	pk.t += dt
 	if pk.t < PK_WAIT_S then return end
 	pk.warned = true
-	say("phone-kit's app host never answered: install phone-kit with its plugin (plugins\\phone-kit.asi and its "
-		.. "PhoneKit folder), not just its scripts; see the README")
-	sunshine("No app: phone-kit's plugin is missing.")
+	say("the phone host never answered: copy the zip's plugins folder too (plugins\\rgvi-phone.asi and the rgvi-phone "
+		.. "folder), not just its scripts; see the README")
+	sunshine("No app: rgvi-phone.asi is missing.")
 end
 
 -- Rafi's Garage ---------------------------------------------------------------------------------------------
@@ -2985,7 +3000,7 @@ vise.on_tick(function(dt: number)
 	end
 	if gen == nil then return end
 	pcall(G.settle, dt)
-	pcall(tick_phone_kit, dt)
+	pcall(tick_phone_host, dt)
 	pcall(tick_gates, dt)
 	clock += dt
 	world_dt += dt

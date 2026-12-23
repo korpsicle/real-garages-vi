@@ -30,3 +30,6 @@ local/
 
 # Release builds
 dist/
+
+# Rust build output (phone/host)
+target/

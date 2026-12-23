@@ -35,7 +35,7 @@
   ];
   const out = document.getElementById('out'), box = document.getElementById('tools');
   const tell = (text, bad) => { out.textContent = text; out.classList.toggle('bad', !!bad); };
-  // one page: B always leaves (phone-kit's own B goes to a blank page in any app but the session's first)
+  // one page: B always leaves
   addEventListener('phone-back', (e) => { e.preventDefault(); phone.close(); });
   const why = (e) => (e && e.message ? e.message : String(e));
   phone.call('ssr.dev_tools').then((on) => {

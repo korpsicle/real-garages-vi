@@ -1,4 +1,4 @@
-"""Draws the map markers' pictures (phone_kit/apps/sunshine/map_*.png) from the app's own vehicle drawings.
+"""Draws the map markers' pictures (real_garages_phone/apps/sunshine/map_*.png) from the app's own vehicle drawings.
 
     python tools/gen_markers.py
 
@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-APP = ROOT / "mod/scripts/phone_kit/apps/sunshine"
+APP = ROOT / "mod/scripts/real_garages_phone/apps/sunshine"
 EDGE = next(p for p in (pathlib.Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe"
                         for v in ("ProgramFiles(x86)", "ProgramFiles")) if p.exists())
 # the app's motorcycle is seen from the front: at map size it doesn't read as one, so the marker has its own, from the side

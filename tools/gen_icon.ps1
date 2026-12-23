@@ -1,6 +1,6 @@
 # Draws the Sunshine app icon (the sunset logo the app's header uses) to
-# mod/scripts/phone_kit/apps/sunshine/icon.png. Windows PowerShell or pwsh on Windows.
-param([string]$Out = (Join-Path $PSScriptRoot '..\mod\scripts\phone_kit\apps\sunshine\icon.png'), [int]$Size = 128)
+# mod/scripts/real_garages_phone/apps/sunshine/icon.png. Windows PowerShell or pwsh on Windows.
+param([string]$Out = (Join-Path $PSScriptRoot '..\mod\scripts\real_garages_phone\apps\sunshine\icon.png'), [int]$Size = 128)
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap $Size, $Size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -30,13 +30,13 @@ foreach ($s in @(@(17.2, 1.4), @(20.6, 1.8), @(24.2, 2.2))) {
 $g.ResetClip()
 $g.Dispose()
 $bmp.Save((Resolve-Path -LiteralPath (Split-Path $Out)).Path + '\' + (Split-Path $Out -Leaf), [System.Drawing.Imaging.ImageFormat]::Png)
-# the same logo for the game's notice cards (phone-kit already holds icon.png for the home screen tile)
+# the same logo for the game's notice cards (the phone runtime already holds icon.png for the home screen tile)
 $bmp.Save((Resolve-Path -LiteralPath (Split-Path $Out)).Path + '\sunshine.png', [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp.Dispose()
 Write-Host "wrote $Out (and sunshine.png)"
 
 # Marv Tolliver's picture (the app's inbox and the game's notice card): Tolliver & Associates' monogram,
-# gold on green, to mod/scripts/phone_kit/apps/sunshine/marv.png.
+# gold on green, to mod/scripts/real_garages_phone/apps/sunshine/marv.png.
 $MarvOut = Join-Path (Split-Path $Out) 'marv.png' # next to -Out, like sunshine.png, so a test run elsewhere can't touch the repo
 $bmp = New-Object System.Drawing.Bitmap $Size, $Size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
 $g = [System.Drawing.Graphics]::FromImage($bmp)

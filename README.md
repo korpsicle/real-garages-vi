@@ -86,7 +86,7 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.16.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.17.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -94,26 +94,25 @@ Version 0.16.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.m
   this build only).
 - [VISE](https://github.com/letilav0/VISE) 0.6.0 or later, the scripting runtime. 0.9.8 or later is best: it puts Marv in
   the phone's Messages.
-- [phone-kit](https://github.com/dazacode/phone-kit) 0.3.0 or later, which puts the Sunshine app on the in-game phone.
+- Microsoft Edge WebView2, which draws the Sunshine app. It's part of Windows 11, and almost always there on Windows 10.
+
+You don't need phone-kit any more. If you have it for other phone apps, keep it: they work side by side.
 
 ## Install
 
-1. Install phone-kit **in full**. You don't need Keystone. From
-   [phone-kit's latest release](https://github.com/dazacode/phone-kit/releases/latest), download
-   `dazacode.phone-kit-<version>.zip` under Assets, **not** "Source code (zip)", which has no plugin. Copy both
-   halves of its `dazacode.phone-kit` folder into VISE: `scripts` into VISE's `scripts` folder, and `plugins`
-   (`phone-kit.asi` and the `PhoneKit` folder with `phone-kit-host.exe`) into VISE's `plugins` folder. The scripts
-   alone load but put no app on the phone; Sunshine tells you if phone-kit's plugin isn't running. If you already
-   use [Keystone](https://github.com/dazacode/keystone), unzip the same zip into the game's `mods` folder instead,
-   as phone-kit says.
-2. Download `real-garages-vi-<version>.zip` from the releases.
-3. Copy what's in its `scripts` folder into the game's VISE `scripts` folder (the one with `phone_kit` in it),
-   keeping the folders, and replace any files it asks about. Copy the three files in its `plugins` folder into VISE's
-   `plugins` folder (updating? keep your own `real-garages-vi.ini` if you changed it): `rgvi-loadout.asi` puts the game's Loadout in your Sunshine cars' trunks, and `rgvi-jammer.asi`
-   is Rafi's tracker jammer. `rgvi-loadout.asi` also builds Rafi's fresh cars for police and other second-kit
-   presets; without it Rafi can't build those and gives your money back, and
-   the game may put a copy beside a vehicle you left. The rest of the mod works without them.
-4. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
+1. Download `real-garages-vi-<version>.zip` from the releases.
+2. Copy what's in its `scripts` folder into the game's VISE `scripts` folder, keeping the folders, and replace any files it
+   asks about.
+3. Copy everything in its `plugins` folder into VISE's `plugins` folder (updating? keep your own `real-garages-vi.ini` if you
+   changed it):
+   - `rgvi-phone.asi` and the `rgvi-phone` folder put the Sunshine app on the phone. Without them there's no app.
+   - `rgvi-loadout.asi` puts the game's Loadout in your Sunshine cars' trunks, and builds Rafi's fresh cars for police and
+     other second-kit presets. Without it Rafi can't build those and gives your money back, and the game may put a copy
+     beside a vehicle you left.
+   - `rgvi-jammer.asi` is Rafi's tracker jammer.
+4. Updating from 0.16.0 or older? Step 2 also switches off the old Sunshine app in phone-kit's folder: say yes to replacing
+   its `app.json`. Your other phone-kit apps aren't touched.
+5. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
 
 From a copy of this repo instead: `powershell -File tools/install.ps1 -Scripts <game>\scripts`.
 
@@ -121,12 +120,15 @@ From a copy of this repo instead: `powershell -File tools/install.ps1 -Scripts <
 
 Delete these from the `scripts` folder:
 
-- `real_garages.luau` and `real_garages_garage.luau`
+- `real_garages.luau`, `real_garages_garage.luau` and `real_garages_phone.luau`
 - `lib\real_garages_*.luau`
-- `phone_kit\apps\sunshine\`
-- `rgvi-jammer.asi`, `rgvi-loadout.asi` and `real-garages-vi.ini` from the `plugins` folder
+- the `real_garages_phone` folder, and `phone_kit\apps\sunshine` (only that folder: the rest of `phone_kit` is phone-kit's)
+- `rgvi-jammer.asi`, `rgvi-loadout.asi`, `rgvi-phone.asi`, the `rgvi-phone` folder and `real-garages-vi.ini` from the `plugins` folder
 - `.data\real_garages.json` (your cars' paint and parts) and `.data\real_garages_garage.json` (Rafi's book),
   only if you won't reinstall
+
+Two harmless leftovers you can delete too: `real_garages_phone.log`, beside `vise.log`, and the phone app's browser data in
+`%LOCALAPPDATA%\real-garages-vi`.
 
 The mod never writes to the game's own data. Your story saves keep a small record of your company, lots and cars
 that the game ignores; reinstall and everything is back as you left it. Without the mod:
@@ -145,14 +147,13 @@ that the game ignores; reinstall and everything is back as you left it. Without 
   Loadout isn't affected: it's yours, not the car's.
 - **Some trucks have no trunk or Loadout,** such as pickups with an open bed: without a rear door that opens, there's
   nothing for the game to use.
-- **No Sunshine app on the phone,** but Marv's notices show: phone-kit's plugin isn't installed (see Install,
-  step 1; check you have `phone-kit.asi` from the release zip, not "Source code (zip)"). Sunshine says so with a
-  notice about a minute after a save loads.
-
-- **The phone can freeze or crash with the app open,** especially if Jason puts the phone away suddenly (a crash,
-  getting into a car). That's a phone-kit bug, not this mod's. Close and reopen the phone; if it stays stuck,
-  reload the save. A fix is waiting on a phone-kit release
-  ([phone-kit#2](https://github.com/dazacode/phone-kit/pull/2)).
+- **No Sunshine app on the phone,** but Marv's notices show: `rgvi-phone.asi` or the `rgvi-phone` folder isn't in VISE's
+  `plugins` folder (see Install). Sunshine says so with a notice about a minute after a save loads. If they're there, check
+  that your antivirus didn't remove `rgvi-phone-host.exe`.
+- **The phone freezing with the app open** is fixed in 0.17.0 as far as we've seen. If it still happens, close and reopen the
+  phone, or reload the save, and please report it with `vise.log` and `real_garages_phone.log`.
+- **Tried with a keyboard and a standard XInput controller.** The app takes its buttons from the game, so others should work; if one
+  doesn't, please report it with `vise.log`, which says how each button reached the app.
 - **Engine damage isn't kept on a parked car,** only body damage: setting a car's engine health makes the game set
   it on fire. Engine damage still counts toward the repair bill.
 - **Spending isn't in the bank's history.** The game's history is part of your save, so Sunshine keeps its own
@@ -190,7 +191,14 @@ Lots that make it in are credited in the release notes.
 - Vehicle models, mod slots, part names, kit presets and factory-look parts: [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT; see
   [third_party/LICENSE-Kerosene.txt](third_party/LICENSE-Kerosene.txt)).
 - Registration fees: [gta6bible.com/vehicles](https://gta6bible.com/vehicles/), checked against the game's scanner.
-- Built on [VISE](https://github.com/letilav0/VISE) and [phone-kit](https://github.com/dazacode/phone-kit).
+- **The phone app is built on [phone-kit](https://github.com/dazacode/phone-kit) by dazacode** (MIT or Apache-2.0). We ship a changed
+  copy of it: [third_party/phone-kit](third_party/phone-kit) says what's from phone-kit and what we changed. To make your own
+  phone app, use phone-kit itself.
+- Reading buttons through the game's menu actions follows Swoy's [pull request](https://github.com/dazacode/phone-kit/pull/7) to phone-kit.
+  Putting a picture on the handset was worked out by vise-trailer (bagelshootingvertigo) and
+  [Palmshift](https://github.com/Piixell/Palmshift) (Piixell).
+- Built on [VISE](https://github.com/letilav0/VISE) by letilav0 (MIT; see [third_party/LICENSE-VISE.txt](third_party/LICENSE-VISE.txt)).
+- The Rust libraries in the phone host, with their licences: [third_party/phone-host-crates.md](third_party/phone-host-crates.md).
 
 No game files, art or fonts are included. The app's logos are drawn by `tools/gen_icon.ps1`.
 
@@ -200,10 +208,15 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
   run before a release: see [docs/TESTING.md](docs/TESTING.md).
 - `tools/install.ps1 -Dev` also installs a dev tools app (`dev/scripts`), for marking spots and placing a lot's spaces. Which tools
   it shows is set in `dev/scripts/lib/real_garages_dev.luau`.
-- `tools/package.ps1` builds the release zip.
+- `plugin/build.cmd` builds the plugins and the phone host (`phone/host`, Rust); `tools/package.ps1` then makes the release zip.
 
 ## Changes
 
+- **0.17.0:** one download. phone-kit is no longer needed: the mod brings its own phone app host, and the two work side by side if
+  you use phone-kit for something else. One press on a keyboard is one step, where some setups got two (rows skipped, a
+  purchase confirming itself). The phone recovers when Jason loses it in a crash with the app open. The app and Rafi's menu
+  follow the keys you've bound in the game, R for Back included. Updating switches off the old Sunshine app in phone-kit's
+  folder. Copy the `plugins` folder too: `rgvi-phone.asi` and the `rgvi-phone` folder are new.
 - **0.16.0:** Marv has opinions. He writes about what you register, with 110 new texts: police cars, tanks, work trucks, farm
   machines, boats, aircraft, cars by their year, and many of the game's named one-of-a-kind vehicles. He hears about it when
   Rafi rebuilds a car or takes a tracker out, and he notices when the company grows. Odd vehicles always get a text, ordinary

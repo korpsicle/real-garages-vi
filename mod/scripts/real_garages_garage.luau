@@ -17,6 +17,8 @@ local G = require("real_garages_game")
 local Data = require("real_garages_data")
 local Core = require("real_garages_core")
 local Marv = require("real_garages_marv")
+local Buttons = require("real_garages_buttons")
+local Input = require("real_garages_input")
 
 local TAG = "[rafi] "
 -- VISE drops log lines past 16 in one tick: lines wait here and go out a few a tick (on_tick flushes them)
@@ -32,7 +34,6 @@ local INFO_EVERY_S = 0.5 -- how often the bay and the car's papers are asked for
 local PREVIEW_DELAY_S = 0.12 -- a part goes on the car once the highlight rests this long (scrolling stays smooth)
 local ROTATE_DEG_S, PITCH_DEG_S, ZOOM_M_S = 110, 55, 4.0
 local PITCH_MIN, PITCH_MAX = 3, 65 -- degrees above the car
-local REPEAT_FIRST_S, REPEAT_S = 0.35, 0.075 -- held d-pad: first repeat, then every
 local ROWS_SHOWN = 11
 local HIDE_GROUPS = { Advanced = true } -- rental, taxi ads, wear...: not things a mechanic sells
 local GROUP_ORDER = { "Performance", "Presets", "Armor", "Body", "Wheels & Tires", "Paint & Wraps", "Lights", "Windows & Interior",
@@ -411,10 +412,11 @@ local function tick_jam(dt: number)
 end
 
 local function block_controls()
-	-- groups 0 and 2, as VISE's own menu does
+	-- groups 0 and 2, as VISE's own menu does. Last argument false: true also blocks the "related" controls, and then the
+	-- menu actions never answer the menu's own reads (docs/research/controls.md)
 	for _, c in BLOCK do
-		pcall(G.N, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, c, true)
-		pcall(G.N, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 2, c, true)
+		pcall(G.N, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, c, false)
+		pcall(G.N, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 2, c, false)
 	end
 end
 
@@ -1114,7 +1116,6 @@ local function open(car: string)
 		yaw = math.deg(G.heading(car)) + 40, pitch = 14, dist = math.clamp(len * 1.15, 3.5, 14),
 		min_d = math.clamp(len * 0.6, 2.2, 8), max_d = math.clamp(len * 2.2, 6, 25), cur_d = 0,
 		lift = (hgt or 1.5) * 0.35, preview_t = 0, preview_item = nil,
-		rep_t = 0, rep_dir = 0,
 	}
 	-- held by the handbrake, not frozen: a frozen car can't settle, and a suspension or Race Prep change only shows when
 	-- the car sits on its own weight (the player's controls are off meanwhile, so it doesn't drive off)
@@ -1532,9 +1533,19 @@ local function pressed(pad: string, vk: number): boolean
 	return vise.input.pad_just_pressed(pad) or vise.input.just_pressed(vk)
 end
 
-local function held(pad: string, vk: number): boolean
-	return vise.input.pad_is_down(pad) or vise.input.is_key_down(vk)
+-- The menu's buttons, read as the phone app reads its own (real_garages_input). Not Esc: the game's pause menu takes it here.
+local MENU_BUTTONS = {}
+for _, b in Buttons.LIST do
+	if b.id == "up" or b.id == "down" or b.id == "a" then
+		table.insert(MENU_BUTTONS, b)
+	elseif b.id == "b" then
+		local back = table.clone(b)
+		back.keys = { 0x08 }
+		table.insert(MENU_BUTTONS, back)
+	end
 end
+-- never blocked again by the reader: block_controls does it right after the read
+local menu_held = Input.reader(G.N, TAG, function() return false end)
 
 -- Leaving: black, the shop closes (the car goes back to the door), and the screen comes back.
 local function leave()
@@ -1555,6 +1566,13 @@ local function tick_shop(dt: number)
 	if not G.exists(s.car) or G.current_vehicle() ~= s.car then
 		close("left the car")
 		return
+	end
+	local got: { [string]: boolean } = {}
+	if not s.buttons then
+		s.buttons = Buttons.new(MENU_BUTTONS)
+		s.buttons:reset(menu_held) -- what is held as the shop opens is no press
+	elseif not s.leaving then
+		for _, press in s.buttons:step(vise.time.clock(), menu_held) do got[press.b] = true end
 	end
 	block_controls()
 	if s.leaving then return end
@@ -1588,26 +1606,11 @@ local function tick_shop(dt: number)
 	s.dist = math.clamp(s.dist - zoom * ZOOM_M_S * dt, s.min_d, s.max_d)
 	cam_place(s, false)
 
-	-- menu: d-pad (or keyboard up/down) moves, held repeats; A / Enter picks; B / Backspace goes back
+	-- menu: d-pad (or keyboard up/down) moves, held repeats; A / Enter picks; B / Backspace goes back; or whatever the player bound
 	local rows = rows_of(s)
 	local n = #rows
-	local dir = 0
-	if pressed("DPAD_UP", 0x26) then dir = -1 elseif pressed("DPAD_DOWN", 0x28) then dir = 1 end
-	if dir ~= 0 then
-		s.rep_dir, s.rep_t = dir, REPEAT_FIRST_S
-		move(s, dir, n)
-	elseif s.rep_dir ~= 0 then
-		local still = if s.rep_dir < 0 then held("DPAD_UP", 0x26) else held("DPAD_DOWN", 0x28)
-		if not still then
-			s.rep_dir = 0
-		else
-			s.rep_t -= dt
-			if s.rep_t <= 0 then
-				s.rep_t = REPEAT_S
-				move(s, s.rep_dir, n)
-			end
-		end
-	end
+	local dir = if got.up then -1 elseif got.down then 1 else 0
+	if dir ~= 0 then move(s, dir, n) end
 
 	if s.level == 3 and s.preview_t > 0 then
 		s.preview_t -= dt
@@ -1714,7 +1717,7 @@ local function tick_shop(dt: number)
 		pcall(probe_name, item_at(s, s.sel[3]))
 	end
 
-	if pressed("A", 0x0D) then
+	if got.a then
 		local entry = if s.level == 1 then root_of(s)[s.sel[1]] else nil
 		local extra = if entry and entry.kind ~= "group" then entry.kind else nil
 		if s.level == 4 then
@@ -1941,7 +1944,7 @@ local function tick_shop(dt: number)
 				say(string.format("bought %s: %s", slot.name, if item == 0 then "stock" else part_name(item)))
 			end
 		end
-	elseif pressed("B", 0x08) then
+	elseif got.b then
 		if s.level == 3 then
 			local slot: Slot = s.slot
 			s.touched[slot.hash] = slot

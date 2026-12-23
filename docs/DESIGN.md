@@ -46,16 +46,41 @@ Uninstalling the mod must leave every save exactly as playable as if the mod had
 Settled in M0 (research/m0-money-values-saves.md): the game's own phone texts stay in the save for good, so Marv never
 uses them (his conversation in Messages is VISE's, in memory). The save blob reverts with the save and is kept, unread, when the mod or VISE is gone.
 
-## Phone app: phone-kit
-The app is a [phone-kit](https://github.com/dazacode/phone-kit) app (MIT OR Apache-2.0, 0.3.0, VISE 0.5.2+, WebView2):
-a web page (HTML/CSS/JS) drawn on the handset's own screen, with a tile on the iFruit home screen, d-pad focus
-navigation and shadcn-vi components. Shipped as `scripts/phone_kit/apps/sunshine/` (`app.json`, `index.html`, icon).
-- The page asks the game through `phone.call(...)`; our own Luau script answers (`phone_kit.call` /
-  `phone_kit.reply`) and pushes updates (`phone_kit.to_page`). So the core's front door is Luau on VISE.
-- Built-ins: `money.get` (cash, bank), `notify(text)`, `clock`. `money.move` only moves cash to bank, so fees still
-  need a spend path (Kerosene's MIT wallet code, or Vice Life's wallet plugin as a separate install).
-- Budgets shared with other mods: 8 added tiles in all, 16 VISE pictures, WebView2 ~300-500 MB while an app is open.
-- Testable without the game: `phone-kit-host.exe --render <app> --demo --pad "down,a"` writes frames to disk.
+## Phone app: our own phone host
+The app is a web page (HTML/CSS/JS) drawn on the handset's own screen, with a tile on the iFruit home screen and d-pad focus
+navigation. It ran on [phone-kit](https://github.com/dazacode/phone-kit) until 0.16.0. Since then we carry a renamed copy of
+phone-kit 0.3.0 (MIT OR Apache-2.0, `third_party/phone-kit`), with our freeze fix (dazacode/phone-kit#2) in.
+- **Why our own** (user, 2026-12-22): phone-kit has had no commit since 2026-12-14 and no answer on its pull requests, we
+  couldn't fix the freeze or the input, and players had two mods to install. Renamed, because several mods share phone-kit's
+  files and the last one installed wins. Rejected: VISE's `phone_app` (drawn over the screen, not on the phone, and needs the
+  overlay on); drawing it all in Luau or in a plugin (works, as Palmshift and PumpDump do, but means rewriting the app).
+- **The parts,** kept apart so either end can be replaced if VISE learns to draw on the phone:
+  `phone/host` (Rust, WebView2: page to JPEG frames) -> `plugin/rgvi_phone.c` (starts it, carries the messages) ->
+  `real_garages_phone.luau` (the tile, the handset's screen, the buttons). The page's side is `real_garages_phone/sdk/phone.js`.
+- **Beside phone-kit:** nothing is shared. Events are `rgvi_phone.*`, the browser profile is
+  `%LOCALAPPDATA%\real-garages-vi\WebView2`, the log `real_garages_phone.log`, pages come from `https://app.rgvi-phone/`.
+- The page asks the game through `phone.call(...)`; our own Luau script answers (`rgvi_phone.call` /
+  `rgvi_phone.reply`) and pushes updates (`rgvi_phone.to_page`). The one built-in is `notify(text)`.
+- **One press, one message** (GitHub issue 4). In phone-kit the plugin sends keys and the script sends pad buttons, so where
+  something plays a pad from the keyboard, a press arrives twice: rows skipped, Buy confirming itself. Reproduced in game
+  with phone-kit and VISE's `vise-mnk` on, no controller plugged in (2026-12-22). Here only the script reads buttons: `lib/real_garages_buttons` takes a button as held while the
+  keyboard or the pad holds it, and only a change from neither to held is a press. Arrows repeat; A and B don't.
+- **Any compatibility layer** (user, 2026-12-22). Each button is read from the game's own menu actions first, as VISE's menus
+  do: whatever brings a pad or keyboard into the game ends there, with the player's own bindings, so the app never needs to
+  know the layer. Then VISE's pad, then fixed keys (arrows, Enter, Backspace, Esc) in case neither answers. The log says once
+  which source each button came through. The actions are blocked while the app is open and no native reads a blocked one, so
+  each is allowed, read and blocked again in one go (from phone-kit's PR #7, by Swoy). Tried on one layer so far. The game's own
+  on-screen hint for Back showed R whatever was bound; it isn't ours.
+  Rafi's menu reads up, down, A and B the same way, through the same file. Not its camera keys, nor G at his door.
+- While an app is open the script claims the phone's home screen with VISE's `overlay_set`, so other phone mods can tell.
+- **0.16.0's app folder in phone-kit's** would give a second, dead Sunshine tile. The zip carries an `app.json` for it without a
+  label, which phone-kit skips (user's idea, 2026-12-23; tried on phone-kit 0.3.0's host): updating switches the old app off,
+  nothing is deleted, other apps stay. If that file wasn't copied, the mod hears phone-kit's app list and tells the player.
+- Left out of phone-kit's: text fields and typing, raw mode, file access, moving money, the clock.
+- Budgets shared with other mods: 32 added tiles (8 before VISE 0.6.0), 16 VISE pictures. Memory measured with phone-kit's
+  host (2026-12-22): about 80 MB in use, 200 MB reserved, from the first time an app is opened until the game ends.
+- Testable without the game: `rgvi-phone-host.exe --vise <folder>` takes the script's JSON lines on stdin
+  (`{"t":"open","app":"sunshine"}`, `pad`, `reply`); `--render <app> --demo --pad "down,a"` writes frames to disk.
 - **Marv writes about what you do** (0.16.0, user's idea and approved texts, 2026-12-22). Something you register, the most
   particular text first: a named standout, the model, a police or military vehicle, one that's damaged, its model year (76 models state
   one), its type. Standouts and odd vehicles always get one while he has a new one; ordinary cars the first time, then one in
@@ -125,7 +150,7 @@ A garage system that feels like part of the game:
 5. **Vehicle kinds from day one:** `land`, `water`, `air`. A lot lists the kinds it takes; each slot has a kind.
 
 ## Layers
-VISE Luau scripts plus a phone-kit app (decided in M1), and since 0.11.0 two small C++ plugins for the few things no
+VISE Luau scripts plus a web page on the phone (decided in M1), and since 0.11.0 two small C++ plugins for the few things no
 native can do. The rest of the mod works without the plugins. `mod/scripts/` is laid out like the game's `scripts/` folder;
 `tools/install.ps1 -Scripts <game>\scripts` copies it there (a running game reloads it), and the built plugins into the
 `plugins` folder beside it (the game must be closed).
@@ -146,7 +171,8 @@ native can do. The rest of the mod works without the plugins. `mod/scripts/` is 
 | `lib/real_garages_boats.luau`, `_aircraft` | Lengths measured in game, for prices by length. |
 | `lib/real_garages_fees.luau`, `_models`, `_modelparts_*`, `_partnames_*`, `_presets`, `_versions`, `_extras` | Generated by `tools/gen_*.py` (Kerosene's data, MIT; the game's own preset records). |
 | `lib/real_garages_slots.luau` | Every mod slot (from Kerosene, MIT). |
-| `phone_kit/apps/sunshine/` | The phone app. |
+| `real_garages_phone/apps/sunshine/` | The phone app. |
+| `real_garages_phone.luau`, `lib/real_garages_buttons.luau`, `lib/real_garages_input.luau` | The phone runtime (tile, handset screen); what a press is; where buttons are read. |
 
 | Plugin (`plugin/`) | Job |
 | --- | --- |
