@@ -86,7 +86,7 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.17.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.17.1. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -147,6 +147,9 @@ that the game ignores; reinstall and everything is back as you left it. Without 
   Loadout isn't affected: it's yours, not the car's.
 - **Some trucks have no trunk or Loadout,** such as pickups with an open bed: without a rear door that opens, there's
   nothing for the game to use.
+- **The minimap and compass stay on screen in Rafi's shop.** We haven't found a way to hide them there.
+- **Rafi won't take you in, and says he can't show his menu.** Update VISE. If that doesn't help, add `frame_gen_compat = off` under
+  `[vise]` in `vise.ini` and restart the game; frame generation is then off.
 - **No Sunshine app on the phone,** but Marv's notices show: `rgvi-phone.asi` or the `rgvi-phone` folder isn't in VISE's
   `plugins` folder (see Install). Sunshine says so with a notice about a minute after a save loads. If they're there, check
   that your antivirus didn't remove `rgvi-phone-host.exe`.
@@ -212,6 +215,12 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.17.1:** Rafi's menu always shows. With VISE 0.9.0 or later, frame generation on and no plugin like Kerosene, his shop could open with no
+  menu and no way out. The game itself now draws the menu, in its own font and button icons. The shop also works more like the
+  game's: the camera goes to the part you're browsing, the hood opens and you can rev on engine and transmission parts, and
+  holding B leaves from any page. Browsing lights turns it to night with your lights on, roof lights included. Visits no longer
+  move the clock ahead, which could cost you gains in the fitness app, and a visit after midnight no longer brings back the
+  driver's free runs.
 - **0.17.0:** one download. phone-kit is no longer needed: the mod brings its own phone app host, and the two work side by side if
   you use phone-kit for something else. One press on a keyboard is one step, where some setups got two (rows skipped, a
   purchase confirming itself). The phone recovers when Jason loses it in a crash with the app open. The app and Rafi's menu

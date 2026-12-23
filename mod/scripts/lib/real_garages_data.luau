@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.17.0", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.17.1", -- keep in step with the repo's VERSION file and the app's footer
 
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,

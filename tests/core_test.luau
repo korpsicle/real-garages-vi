@@ -15,6 +15,8 @@ local Versions = require("../mod/scripts/lib/real_garages_versionlist")
 local VersionData = require("../mod/scripts/lib/real_garages_versions")
 local Extras = require("../mod/scripts/lib/real_garages_extras")
 local Buttons = require("../mod/scripts/lib/real_garages_buttons")
+local Views = require("../mod/scripts/lib/real_garages_views")
+local SlotList = require("../mod/scripts/lib/real_garages_slots") :: any
 
 local failed, passed = 0, 0
 local function check(cond: boolean, what: string)
@@ -782,6 +784,39 @@ do
 	for _, b in Buttons.LIST do
 		check(#b.actions == (if b.id == "x" or b.id == "y" then 0 else 3), "buttons: " .. b.id .. " follows the game's own actions")
 	end
+end
+
+-- Rafi's camera: the right side of the car for the part
+do
+	local function is(group: string, name: string, want: string?)
+		check(Views.of(group, name) == (if want then Views.VIEWS[want] else nil), "views: " .. name)
+	end
+	is("Body", "Front Bumper", "front"); is("Body", "Rear Bumper", "rear"); is("Body", "Aero", "front"); is("Body", "Hood", "bonnet")
+	is("Body", "Spoiler", "boot"); is("Body", "Side Skirts", "side"); is("Body", "Roof", "roof"); is("Body", "Exhaust", "exhaust")
+	is("Wheels & Tires", "Rims", "wheel_front"); is("Wheels & Tires", "Rim Size (Rear)", "wheel_rear")
+	is("Performance", "Brakes", "wheel_front"); is("Performance", "Weight", nil); is("Paint & Wraps", "Primary Paint", nil)
+	is("Paint & Wraps", "Livery / Wrap", nil); is("Lights", "Headlights", "headlights"); is("Lights", "Tail Light Tint", "rear")
+	is("Windows & Interior", "Windscreen Tint", "windscreen"); is("Windows & Interior", "Seats", "interior")
+	is("Plates", "Plate Style", "plate"); is("Body", "Unnamed 1234: Carbon Canards", "front")
+	for _, r in SlotList do
+		local v = Views.of(r[2], r[3])
+		check(v == nil or (v.dist >= 1.4 and v.pitch >= 0), "views: " .. r[3])
+	end
+	for h = 0, 23 do
+		for _, night in { true, false } do
+			check((Views.shop_hour(h, night) or h) <= h, "shop hour: never later than " .. h)
+		end
+		local n = Views.shop_hour(h, true) or h
+		check(n >= 21 or n <= 1, "shop hour: dark for the lights at " .. h)
+	end
+	check(Views.shop_hour(15, false) == 12 and Views.shop_hour(9, false) == nil, "shop hour: noon in the afternoon, a morning stays")
+	-- a car facing +y, then turned a quarter to the left: its front goes from +y to -x
+	local mn, mx = { -1, -2, -0.5 }, { 1, 2, 1 }
+	local x, y = Views.place(Views.VIEWS.front, mn, mx, 0)
+	check(math.abs(x) < 0.01 and y > 1.5, "views: the front is ahead")
+	x, y = Views.place(Views.VIEWS.front, mn, mx, math.pi / 2)
+	check(x < -1.5 and math.abs(y) < 0.01, "views: the front turns with the car")
+	check(math.abs(Views.short_way(350, 10) - 370) < 0.01 and math.abs(Views.short_way(10, 350) + 10) < 0.01, "views: the short way round")
 end
 
 print(string.format("%d passed, %d failed", passed, failed))

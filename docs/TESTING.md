@@ -140,5 +140,22 @@ and after each step glance at the app and at `vise.log`.
     app open: crash a car, get out of one, get hit; the app stays or closes, and the phone opens again. Hold Enter on a lot: it
     isn't bought. Backspace, Esc and the key bound to Back (R by default) each go back one screen; a key newly bound to the d-pad or A works too, one step a press.
     The same keys in Rafi's menu, held arrows scrolling. Over 0.16.0's files: with phone-kit in, one tile, lots and vehicles as before.
+34. **Rafi's menu drawn by the game.** With frame generation around, no ViceHook plugin (Kerosene out), no `frame_gen_compat` in
+    vise.ini: `vise.log` says "Frame generation safe mode", and Rafi's door opens, the screen goes black for the trip and the
+    menu shows in the game's font with button icons. Every row, the long notices (Presets) and the hints at the bottom right are whole, no
+    flicker. Pause, press A and the d-pad there, come back: the menu is still there, on
+    the same row, nothing picked or bought. With Kerosene in: the same menu, once, not twice.
+    With VISE's `ui_kit_draw.luau` taken out: a notice at the door, it stays shut, and you keep control.
+35. **Revving at Rafi's.** Performance, Engine: the bonnet opens, the camera goes to the engine, the hint says Rev, and the right trigger
+    revs, more the further it's pressed. The car doesn't move and you can't get out. Back: the bonnet shuts, the camera goes back and the
+    triggers zoom again. Same on a car with its engine in the back (the boot opens), and on a motorcycle (nothing opens). Pause while revving,
+    and leave Rafi's: the engine idles, the car drives as usual, the bonnet is shut.
+36. **Rafi's camera and exit.** Bumpers, skirts, spoiler, hood, roof, rims (front and rear), brakes, exhaust, headlights, glass, seats, plates: the
+    camera glides to each and nothing hides it; back goes to the three-quarter view. Try a car, a van, a motorcycle and a long truck. Hold B
+    on the first page and inside a part: a line fills under the hint, then you're out, with nothing kept that wasn't bought. A tap doesn't leave.
+37. **Night for lights, lamps before daylight.** Come at 7:00 and at 3:00: the car is well lit but on Lights, no glare, on wheel and engine pages too. Rafi's, Lights: it turns to night and the headlights come on, and stays so from one light part to the next; Turn Signal
+    Tint blinks. A roof light bar lights up, previewed or fitted, is as it was on leaving, and the game's vehicle menu still switches it. Back on the first page it's noon and the lights are as they were. Leave from inside Lights with B held: the real time and
+    your own lights are back. After midnight with free runs used up, a visit doesn't bring the runs back.
+    No "gains lost" from the fitness app, in the shop or after leaving, visiting in the afternoon, in the morning and at night.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

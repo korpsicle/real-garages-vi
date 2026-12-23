@@ -1771,6 +1771,7 @@ end
 -- In-game days, for the driver's free runs: a new day when the clock runs back past midnight (by 12 hours or more,
 -- so a loaded save that's earlier in the day doesn't count; last_hour is cleared on load).
 local function tick_day()
+	if garage_hold then return end -- Rafi's shop sets the clock (noon, night for lights) and puts it back before letting go
 	local hr = G.clock_hour()
 	if not hr or not state then return end
 	if last_hour and (hr :: number) < (last_hour :: number) and (last_hour :: number) - (hr :: number) >= 12 then

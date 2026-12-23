@@ -279,6 +279,19 @@ end
 
 -- A model's size in metres: length (bow to stern, nose to tail), width (beam, wingspan, rotors?) and height; the
 -- game answers for models not loaded too. nil if it won't.
+-- The model's box, from its middle: { left, back, bottom }, { right, front, top }; nil when it can't be read.
+function G.box(model: string): ({ number }?, { number }?)
+	local mn, mx = buffer.create(32), buffer.create(32)
+	if not pcall(N, "MISC::GET_MODEL_DIMENSIONS", "u64,buf,buf->", model, mn, mx) then return nil end
+	local a, b = {}, {}
+	for i = 0, 2 do
+		a[i + 1], b[i + 1] = buffer.readf32(mn, i * 4), buffer.readf32(mx, i * 4)
+		local d = b[i + 1] - a[i + 1]
+		if not (d == d and d > 0 and d < 100) then return nil end
+	end
+	return a, b
+end
+
 function G.dims(model: string): (number?, number?, number?)
 	local mn, mx = buffer.create(32), buffer.create(32)
 	local ok = pcall(N, "MISC::GET_MODEL_DIMENSIONS", "u64,buf,buf->", model, mn, mx)

@@ -67,7 +67,16 @@ void start()
     g_tracer.clear_records(g_tracer.ctx);
     // each distinct call kept in the ordered events at most once a second, so the 4096-event ring covers the
     // action in order (the summary still counts every call)
-    g_tracer.set_flags(g_tracer.ctx, 0 /*named too*/, 1 /*game*/, 0 /*not mods*/, 1000);
+    // 0.10.0: traces\block.txt (a native's hash a line) leaves the busiest ones out, and then every call of the rest is
+    // kept: once a second hid calls of one native with different arguments
+    uint32_t blocked = 0;
+    if (FILE* f = std::fopen((traces_dir() + "\\block.txt").c_str(), "r")) {
+        unsigned long long h = 0;
+        while (std::fscanf(f, "%llx", &h) == 1)
+            if (g_tracer.add_block(g_tracer.ctx, h) == VISE_OK) ++blocked;
+        std::fclose(f);
+    }
+    g_tracer.set_flags(g_tracer.ctx, 0 /*named too*/, 1 /*game*/, 0 /*not mods*/, blocked ? 0 : 1000);
     g_tracer.set_enabled(g_tracer.ctx, 1);
     reset_native_log(g_run.load() + 1);
     g_tracing = true;
@@ -956,6 +965,16 @@ void VISE_CALL on_tick(void* /*user*/, double /*dt*/)
         static const std::string dir = traces_dir();
         if (DeleteFileA((dir + "\\trace.start").c_str())) start();
         if (DeleteFileA((dir + "\\trace.stop").c_str())) stop();
+        // traces\trace.roll there: one trace after another, cut every 4 s, as the event ring only holds 4096 calls
+        static ULONGLONG cut = 0;
+        static bool rolling = false;
+        const bool roll = GetFileAttributesA((dir + "\\trace.roll").c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (roll != rolling || (roll && GetTickCount64() - cut > 4000)) {
+            stop();
+            if (roll) start();
+            rolling = roll;
+            cut = GetTickCount64();
+        }
         {
             WIN32_FIND_DATAA fd;
             HANDLE h = FindFirstFileA((dir + "\\snap.*").c_str(), &fd);
@@ -1019,7 +1038,9 @@ void VISE_CALL on_tick(void* /*user*/, double /*dt*/)
             if (!g_image) { g_watch_toggle = true; return; } // not matched yet: try again next tick
             if (!g_create_tried) install_create_watch();
             if (g_create_file && !g_item_link_tramp) install_item_link_watch(); // after the pin in install_create_watch
-            if (!g_native_file) install_native_watch(); // 0.7.0: no longer needs the create watch (off under VISE 0.8.0)
+            // 0.10.0: only with traces\natives.on there: it writes to disk on every call and took a mod shop to 1 fps
+            if (!g_native_file && GetFileAttributesA((traces_dir() + "\\natives.on").c_str()) != INVALID_FILE_ATTRIBUTES)
+                install_native_watch();
             {
                 constexpr uintptr_t kSetupCreateRva = 0x04A80260; // VEHICLE::_CREATE_VEHICLE_FROM_SETUP_ASYNC handler
                 uint8_t b[48]{};

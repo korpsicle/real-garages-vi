@@ -72,6 +72,26 @@ phone-kit 0.3.0 (MIT OR Apache-2.0, `third_party/phone-kit`), with our freeze fi
   each is allowed, read and blocked again in one go (from phone-kit's PR #7, by Swoy). Tried on one layer so far. The game's own
   on-screen hint for Back showed R whatever was bound; it isn't ours.
   Rafi's menu reads up, down, A and B the same way, through the same file. Not its camera keys, nor G at his door.
+- **The bank balance at Rafi's has BuckMe's own icon** (2026-12-23), drawn from the player's game files, not a copy or a look-alike of ours.
+  The digits are in the game's bold menu font: its own money font is out of a script's reach (docs/research/controls.md).
+- **Rafi's camera goes to the part you're browsing** (2026-12-23): a side of the car per kind of part (`lib/real_garages_views`, by words in the
+  slot's name), placed by the model's own box and wheel bones, so it fits any vehicle. Backing out of a part goes back to the three-quarter
+  view. Paint, liveries and anything unknown leave the camera alone. The right stick takes over at any time.
+- **It's night while you browse Lights at Rafi's** (2026-12-23), with the headlights and roof lights on, and the hazards on Turn Signal Tint, so tints and
+  colours show; the rest of the shop stays at noon. **The clock is never set later than the real time**: the game's fitness app took the jump from noon
+  to 23:00 for hours gone by ("gains lost"). So night is 01:00, and a visit before noon keeps its own light,
+  with lamps round the car before 8:00 (drawn by the game, off on Lights). The clock is stopped the whole visit and the real time comes back on leaving (or on the
+  next load, if the script went down). The driver's free runs don't count days while Rafi has the car.
+- **B held for 0.9 s leaves Rafi's from any page** (2026-12-23), as in the game's shops; a tap is one page back, and nothing on the first page.
+- **You can rev at Rafi's on the engine's pages** (2026-12-23), as in the game's mod shops: the bonnet opens, the camera goes to the
+  engine and the right trigger revs. Elsewhere the triggers zoom. The player stays held by the game's own request, which also cuts the
+  throttle, so the script passes the trigger on to the car itself (docs/research/controls.md).
+- **Rafi's menu is drawn by the game** (2026-12-23), as script sprites through VISE's `ui_kit_draw`, in the game's font and button icons.
+  VISE's overlay, which drew it before, is off when VISE protects frame generation, and the shop then opened with no menu and no way out. The
+  overlay is the fallback for a VISE without the kit; with neither, Rafi keeps his door shut and says so. The game draws 400
+  script sprites a frame and each letter is one: 8 rows, and nothing but black during a trip. It looks like the game's mod shops
+  (sizes from screenshots, `LOOK` in the script): dark left side, grey parent over a white title, the fading white highlight, the bank
+  balance with its badge, button hints. The player is held by the game's own script state request, revoked on leaving. Not copied (user): their tabs, tiles and sub-variants on the d-pad; ours stays plain lists.
 - While an app is open the script claims the phone's home screen with VISE's `overlay_set`, so other phone mods can tell.
 - **0.16.0's app folder in phone-kit's** would give a second, dead Sunshine tile. The zip carries an `app.json` for it without a
   label, which phone-kit skips (user's idea, 2026-12-23; tried on phone-kit 0.3.0's host): updating switches the old app off,

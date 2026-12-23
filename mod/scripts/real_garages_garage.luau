@@ -18,6 +18,7 @@ local Data = require("real_garages_data")
 local Core = require("real_garages_core")
 local Marv = require("real_garages_marv")
 local Buttons = require("real_garages_buttons")
+local Views = require("real_garages_views")
 local Input = require("real_garages_input")
 
 local TAG = "[rafi] "
@@ -34,11 +35,10 @@ local INFO_EVERY_S = 0.5 -- how often the bay and the car's papers are asked for
 local PREVIEW_DELAY_S = 0.12 -- a part goes on the car once the highlight rests this long (scrolling stays smooth)
 local ROTATE_DEG_S, PITCH_DEG_S, ZOOM_M_S = 110, 55, 4.0
 local PITCH_MIN, PITCH_MAX = 3, 65 -- degrees above the car
-local ROWS_SHOWN = 11
+local ROWS_SHOWN = 8 -- the game draws 400 script sprites a frame, and every letter is one
 local HIDE_GROUPS = { Advanced = true } -- rental, taxi ads, wear...: not things a mechanic sells
 local GROUP_ORDER = { "Performance", "Presets", "Armor", "Body", "Wheels & Tires", "Paint & Wraps", "Lights", "Windows & Interior",
 	"Plates", "Police & Emergency" }
-local HUD_ENABLED = "0xE51744387071BD00" -- the game's HUD on/off ("b->"), VISE's verified hash (photo mode uses it)
 local CAM_HASH = vise.joaat("DEFAULT_SCRIPTED_CAMERA")
 local ROT_ORDER = 2
 
@@ -61,6 +61,8 @@ for _, n in { "INPUT_LOOK_LR", "INPUT_LOOK_UD", "INPUT_LOOK_UP_ONLY", "INPUT_LOO
 	"INPUT_FRONTEND_LEFT", "INPUT_FRONTEND_RIGHT", "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_CANCEL",
 	-- from VISE's own menu, which blocks these (B in a car opens the door or hits a ped: one of the melee/context ones)
 	"INPUT_FRONTEND_X", "INPUT_FRONTEND_Y", "INPUT_GAME_MENU_OPTION", "INPUT_GAME_MENU_TAB_LEFT",
+	-- D-pad down on the pad: brings up the HUD, with the money and the minimap (2026-12-23)
+	"INPUT_REVEAL_HUD", "INPUT_EXPAND_RADAR", "INPUT_SELECT_RADAR_MODE", "INPUT_REGULAR_RADAR", "INPUT_SIMPLE_RADAR",
 	"INPUT_GAME_MENU_TAB_RIGHT", "INPUT_HUD_SPECIAL", "INPUT_JUMP", "INPUT_SPRINT", "INPUT_ATTACK", "INPUT_AIM",
 	"INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY", "INPUT_RELOAD", "INPUT_OPEN_WHEEL_MENU", "INPUT_CONTEXT_Y",
 	"INPUT_COVER", "INPUT_VEH_MELEE_HOLD", "INPUT_VEH_MELEE_LEFT", "INPUT_VEH_MELEE_RIGHT", "INPUT_VEH_OPEN_DOOR" } do
@@ -423,7 +425,17 @@ end
 -- The player's own control off while the shop is open, as the game's cutscenes do: B is also the in-car open-door /
 -- hit-a-ped button, no control name we tried blocked it, and locked doors didn't stop it either (2026-12-19). The menu
 -- reads the pad itself, so it keeps working.
-local function set_player_control(on: boolean)
+-- And the game's own "player held" request, which its mod shop makes too (docs/research/controls.md): no driving, revving
+-- or getting out until it's revoked. `force` revokes one a script that went down may have left.
+local HELD = 0x22AA3641
+local held = false
+local function set_player_control(on: boolean, force: boolean?)
+	if on ~= not held or force then
+		local call = if on then "SCRIPT::_REVOKE_SCRIPT_STATE_REQUEST" else "SCRIPT::_INVOKE_SCRIPT_STATE_REQUEST"
+		local hok, herr = pcall(G.N, call, "u32->", HELD)
+		if hok or on then held = not on end
+		if not hok then say("holding the player " .. (if on then "off" else "on") .. " failed: " .. tostring(herr)) end
+	end
 	local ok, id = pcall(G.N, "PLAYER::PLAYER_ID", "->i32")
 	if not ok or type(id) ~= "number" then return end
 	local done, err = pcall(G.N, "PLAYER::SET_PLAYER_CONTROL", "i32,i32,i32->", id, if on then 1 else 0, 0)
@@ -433,13 +445,20 @@ end
 -- Showroom light while the shop is open (2026-12-19, until there's an interior bay): noon on a paused clock, and the
 -- car dry (wetness and puddles overridden); the clock goes back to the time it was and the overrides are cleared on
 -- leaving. The weather type is left alone (no rain stopping yet: SET_WEATHER_TYPE's arguments aren't known).
+local function shop_clock(s: any, night: boolean)
+	if not s.clock then return end
+	local h, m = Views.shop_hour(s.clock[1], night), 0
+	if not h then h, m = s.clock[1], s.clock[2] end
+	pcall(G.N, "CLOCK::SET_CLOCK_TIME", "i32,i32,i32,b->", h, m, 0, false)
+	say(string.format("clock: %02d:%02d shown, %02d:%02d really", h, m, s.clock[1], s.clock[2]))
+end
 local function showroom(s: any, on: boolean)
 	if on then
 		local okh, h = pcall(G.N, "CLOCK::GET_CLOCK_HOURS", "->i32")
 		local okm, m = pcall(G.N, "CLOCK::GET_CLOCK_MINUTES", "->i32")
 		if okh and okm and type(h) == "number" and type(m) == "number" then
 			s.clock = { h, m }
-			pcall(G.N, "CLOCK::SET_CLOCK_TIME", "i32,i32,i32,b->", 12, 0, 0, false)
+			shop_clock(s, false)
 			pcall(G.N, "CLOCK::PAUSE_CLOCK", "b->", true)
 		end
 		pcall(G.N, "MISC::_SET_WEATHER_WETNESS_OVERRIDE", "f32->", 0.0)
@@ -455,8 +474,67 @@ local function showroom(s: any, on: boolean)
 	end
 end
 
+-- Night while the Lights group is open, with the car's lights on, so tints and colours show; noon again on leaving it. The
+-- clock is stopped meanwhile, and showroom(s, false) puts the real time back. SET_VEHICLE_LIGHTS: 1 off, 2 on.
+-- Roof lights ("auxiliary" to the game) don't come on with the headlights, so they're switched on too: 0x18 on, 0x17 off
+-- (docs/research/controls.md). Asked for again now and then, as a part just fitted starts unlit.
+local Night = { HEADLIGHTS = 0xC6A2C4F2, ROOF = 0x3A6B40DB, ROOF_INPUT = 0x9CB9FA3D, AGAIN_S = 0.5 }
+function Night.roof(car: string, on: boolean)
+	pcall(G.N, "VEHICLE::_SET_VEHICLE_CONTROL_INPUT_INT", "h,u64,i32,i32->", car, Night.ROOF_INPUT, if on then 0x18 else 0x17, 0)
+end
+function Night.lights(car: string, on: boolean, hazards: boolean)
+	pcall(G.N, "VEHICLE::SET_VEHICLE_LIGHTS", "h,i32->", car, if on then 2 else 1)
+	pcall(G.N, "VEHICLE::_SET_VEHICLE_ALL_LIGHTS_ON", "h,b->", car, hazards) -- the hazards, whatever its name says
+end
+function Night.off(s: any)
+	local n = s.night
+	if not n then return end
+	s.night = nil
+	if G.exists(s.car) then
+		Night.lights(s.car, n.were_on, false)
+		Night.roof(s.car, n.roof_on)
+	end
+	shop_clock(s, false)
+end
+function Night.tick(s: any, dt: number)
+	if s.group ~= "Lights" or (s.level ~= 2 and s.level ~= 3) then return Night.off(s) end
+	local n = s.night
+	if not n then
+		local ok, on = pcall(G.N, "VEHICLE::_GET_LIGHTS_STATE", "h,u32->b", s.car, Night.HEADLIGHTS)
+		local rok, roof = pcall(G.N, "VEHICLE::_GET_LIGHTS_STATE", "h,u32->b", s.car, Night.ROOF)
+		n = { were_on = ok and on == true, roof_on = rok and roof == true, t = 0, hazards = false }
+		s.night = n
+		shop_clock(s, true)
+	end
+	local hazards = s.level == 3 and s.slot.name == "Turn Signal Tint"
+	n.t -= dt
+	if n.t > 0 and hazards == n.hazards then return end
+	-- the hazards only when they change: asking again could restart the blink
+	if hazards ~= n.hazards then Night.lights(s.car, true, hazards) else pcall(G.N, "VEHICLE::SET_VEHICLE_LIGHTS", "h,i32->", s.car, 2) end
+	Night.roof(s.car, true)
+	n.t, n.hazards = Night.AGAIN_S, hazards
+end
+
+-- Before daylight the clock can't go to noon (Views.shop_hour), so lamps light the car: four round it and one above, drawn by the
+-- game each frame. Off on Lights, which wants the dark. Brightness and distance: the user's pick, at 7:00 and at 3:00.
+local LAMPS = { TO = 8, POWER = 11259.00, AWAY = 4.0, told = false }
+function LAMPS.draw(s: any)
+	local hour = if s.clock then s.clock[1] else nil
+	if not hour or hour >= LAMPS.TO or s.night then return end
+	local x, y, z = G.pos(s.car)
+	local h = G.heading(s.car)
+	local function lamp(dx: number, dy: number, dz: number)
+		G.N("GRAPHICS::DRAW_LIGHT_WITH_RANGE", "v3,i32,i32,i32,f32,f32->", x + dx, y + dy, z + dz, 255, 244, 229, LAMPS.AWAY * 2.5, LAMPS.POWER)
+	end
+	for i = 0, 3 do
+		local a = h + math.rad(45 + 90 * i)
+		lamp(math.cos(a) * LAMPS.AWAY, math.sin(a) * LAMPS.AWAY, 2.2)
+	end
+	lamp(0, 0, 3.2)
+end
+
 local function set_hud(on: boolean)
-	pcall(G.N, HUD_ENABLED, "b->", on)
+	-- not 0xE51744387071BD00, which VISE's docs call the HUD switch: it blocks "identity discovery" (docs/research/controls.md)
 	pcall(G.N, "MAP::_SET_SHOW_MINIMAP_OVERRIDE", "b->", on)
 end
 
@@ -464,6 +542,19 @@ end
 local function cam_place(s: any, snap: boolean)
 	local cx, cy, cz = G.pos(s.car)
 	cz += s.lift
+	-- the engine page looks at the engine (Rev, below); the glide there and back is this one
+	local look, off = s.look, s.look_off or { 0, 0, 0 }
+	for i = 1, 3 do off[i] += ((if look then look[i] else 0) - off[i]) * 0.15 end
+	s.look_off = off
+	cx, cy, cz = cx + off[1], cy + off[2], cz + off[3]
+	if s.yaw_to then
+		s.yaw += (s.yaw_to - s.yaw) * 0.15
+		if math.abs(s.yaw_to - s.yaw) < 0.5 then s.yaw_to = nil end
+	end
+	if s.pitch_to then
+		s.pitch += (s.pitch_to - s.pitch) * 0.15
+		if math.abs(s.pitch_to - s.pitch) < 0.3 then s.pitch_to = nil end
+	end
 	local yaw, pitch = math.rad(s.yaw), math.rad(s.pitch)
 	if snap then s.cur_d = s.dist end
 	s.cur_d += (s.dist - s.cur_d) * 0.25
@@ -477,6 +568,106 @@ local function cam_place(s: any, snap: boolean)
 	pcall(G.N, "CAMERA::SET_CAM_COORD", "i32,v3,b->", s.cam, px, py, pz, false)
 	pcall(G.N, "CAMERA::SET_CAM_ROT", "i32,v3,i32,b->", s.cam, rx, 0.0, rz, ROT_ORDER, false)
 	pcall(G.N, "STREAMING::SET_FOCUS_POS_AND_VEL", "v3,v3->", cx, cy, cz, 0.0, 0.0, 0.0)
+end
+
+-- Revving on the engine's pages, as the game's mod shops let you (docs/research/controls.md): the bonnet open, the camera
+-- on the engine, and the right trigger fed to the engine by us, as the hold on the player (HELD) keeps it from the game.
+local Rev = {
+	-- the transmission revs too (the user, 2026-12-23)
+	THROTTLE = 0xEA0151DC, HANDBRAKE = 0x281E61A5, -- the car's own names for its inputs
+	DOORS = { { door = 4, bone = "bonnet" }, { door = 5, bone = "boot" } },
+	SLOTS = { ["Engine"] = true, ["Engine Tune"] = true, ["Induction"] = true, ["Air Intakes"] = true, ["Air Filter"] = true,
+		["Camshafts"] = true, ["Cooling"] = true, ["Cylinder Head"] = true, ["Performance Exhaust"] = true,
+		["Exhaust Manifold"] = true, ["Fuel System"] = true, ["Ignition"] = true, ["Intake Manifold"] = true, ["Pistons"] = true, ["Valves"] = true,
+		["Nitrous / Boost"] = true, ["Transmission"] = true, ["Engine Bay Colorway"] = true, ["Engine Bay Layout"] = true },
+}
+local function rev_call(name: string, sig: string, ...)
+	local ok, err = pcall(G.N, name, sig, ...)
+	if not ok and not Rev.told then
+		Rev.told = true
+		say("revving failed: " .. tostring(err))
+	end
+end
+-- The car's inputs taken over, as the game's shop does: without that and its own handbrake input held it drove off (2026-12-23).
+function Rev.take(car: string, on: boolean)
+	rev_call("VEHICLE::_SET_VEHICLE_OVERRIDE_CONTROL_INPUTS", "h,b->", car, on)
+end
+function Rev.throttle(car: string, value: number, handbrake: number)
+	rev_call("VEHICLE::_SET_VEHICLE_CONTROL_INPUT_FLOAT", "h,u64,f32,i32->", car, Rev.HANDBRAKE, handbrake, 0)
+	rev_call("VEHICLE::_SET_VEHICLE_CONTROL_INPUT_FLOAT", "h,u64,f32,i32->", car, Rev.THROTTLE, value, 0)
+end
+function Rev.release(car: string)
+	Rev.throttle(car, 0, 0)
+	Rev.take(car, false)
+end
+-- where a bone of the car is, from its middle: x, y, z and how far ahead of the middle; nil when it hasn't got it
+function Rev.bone(car: string, name: string): (number?, number?, number?, number?)
+	local ok, b = pcall(G.N, "ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME", "h,i32->i32", car, vise.joaat(name))
+	if not ok or type(b) ~= "number" or b < 0 then return nil end
+	local pok, x, y, z = pcall(G.N, "ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE", "h,i32->v3", car, b)
+	if not pok or type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then return nil end
+	local cx, cy, cz = G.pos(car)
+	local dx, dy, h = x - cx, y - cy, G.heading(car)
+	if math.abs(dx) + math.abs(dy) > 12 then return nil end
+	return dx, dy, z - cz, dx * -math.sin(h) + dy * math.cos(h)
+end
+-- The camera glides to a side of the car (yaw as in real_garages_views), looking at a place given from the car's middle.
+local function aim(s: any, look: { number }?, yaw: number, pitch: number, dist: number)
+	s.look = look
+	s.yaw_to = Views.short_way(s.yaw, math.deg(G.heading(s.car)) + yaw)
+	s.pitch_to, s.dist = pitch, dist
+end
+-- The view for the part being browsed, and back to the three-quarter view the shop opens with.
+local function aim_part(s: any, slot: Slot?)
+	local v = if slot then Views.of(slot.group, slot.name) else nil
+	if not v or not s.box_min then
+		if s.look then aim(s, nil, 40, 14, s.home_dist) end
+		return
+	end
+	local h = G.heading(s.car)
+	local x, y, z = Views.place(v, s.box_min, s.box_max, h)
+	if v.bone then
+		local bx, by, bz = Rev.bone(s.car, v.bone)
+		if bx and by and bz then x, y, z = bx, by, bz end
+	end
+	aim(s, { x, y, z - s.lift }, v.yaw, v.pitch, v.dist)
+end
+function Rev.start(s: any)
+	local rev: any = {}
+	s.rev = rev
+	if s.pinned then
+		s.pinned = false
+		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", s.car, false)
+	end
+	Rev.take(s.car, true)
+	local ex, ey, ez, ahead = Rev.bone(s.car, "engine")
+	if ex and ey and ez and ahead then
+		aim(s, { ex, ey, math.max(0, ez - s.lift) }, 25 + (if ahead < -0.3 then 180 else 0), 28, 3.0)
+	end
+	-- the door over the engine: the nearest of the two (a car with its engine in the back opens there)
+	local best, said = math.huge, {}
+	for _, d in Rev.DOORS do
+		local dok, has = pcall(G.N, "VEHICLE::_DOES_VEHICLE_HAVE_DOOR", "h,i32->b", s.car, d.door)
+		if dok and has == true then
+			local _, _, _, at = Rev.bone(s.car, d.bone)
+			local far = if at and ahead then math.abs(at - ahead) elseif d.door == 4 then 50 else 100
+			table.insert(said, string.format("%s %s", d.bone, if at then string.format("%.2f m", at) else "?"))
+			if far < best then best, rev.door = far, d.door end
+		end
+	end
+	if rev.door then
+		pcall(G.N, "VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", s.car, rev.door, false, false)
+	end
+	say(string.format("engine page: engine %s ahead of the middle, %s: door %s", if ahead then string.format("%.2f m", ahead) else "?",
+		table.concat(said, ", "), tostring(rev.door)))
+end
+function Rev.stop(s: any)
+	local rev = s.rev
+	if not rev then return end
+	s.rev = nil
+	if not G.exists(s.car) then return end
+	Rev.release(s.car)
+	if rev.door then pcall(G.N, "VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", s.car, rev.door, true) end
 end
 
 -- Opening and closing ---------------------------------------------------------------------------------------------
@@ -1117,6 +1308,8 @@ local function open(car: string)
 		min_d = math.clamp(len * 0.6, 2.2, 8), max_d = math.clamp(len * 2.2, 6, 25), cur_d = 0,
 		lift = (hgt or 1.5) * 0.35, preview_t = 0, preview_item = nil,
 	}
+	shop.home_dist = shop.dist
+	shop.box_min, shop.box_max = G.box(model)
 	-- held by the handbrake, not frozen: a frozen car can't settle, and a suspension or Race Prep change only shows when
 	-- the car sits on its own weight (the player's controls are off meanwhile, so it doesn't drive off)
 	pcall(G.N, "VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", car, true)
@@ -1134,7 +1327,7 @@ local function open(car: string)
 	cam_place(shop, true)
 	pcall(G.N, "CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, true)
 	pcall(G.N, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", true, true, 600, true, false, 0)
-	pcall(vise.storage.set, "shop_open", { car = car })
+	pcall(vise.storage.set, "shop_open", { car = car, clock = shop.clock })
 	-- the preset the game last built it with (rgvi-loadout 1.7.0): a car on another kit goes back to the factory on a
 	-- fresh car, or the factory preset strips its body (Kerosene's Police Riot, 2026-12-21)
 	pcall(vise.events.emit, "rgvi.car.preset", { car = (string.gsub(car, ".", function(ch) return string.format("%02x", string.byte(ch)) end)) })
@@ -1147,6 +1340,8 @@ local function close(why: string)
 	if not s then return end
 	shop = nil
 	pcall(vise.storage.set, "shop_open", false)
+	Rev.stop(s)
+	Night.off(s)
 	stop_game_drive(s.car)
 	local put_back = 0
 	if G.exists(s.car) then
@@ -1535,12 +1730,15 @@ end
 
 -- The menu's buttons, read as the phone app reads its own (real_garages_input). Not Esc: the game's pause menu takes it here.
 local MENU_BUTTONS = {}
+local BACK: any = nil
+local HOLD_EXIT_S = 0.9
 for _, b in Buttons.LIST do
 	if b.id == "up" or b.id == "down" or b.id == "a" then
 		table.insert(MENU_BUTTONS, b)
 	elseif b.id == "b" then
 		local back = table.clone(b)
 		back.keys = { 0x08 }
+		BACK = back
 		table.insert(MENU_BUTTONS, back)
 	end
 end
@@ -1567,6 +1765,18 @@ local function tick_shop(dt: number)
 		close("left the car")
 		return
 	end
+	-- the pause menu's buttons aren't ours: A there would pick, or buy, here. What is held on coming back is no press.
+	local pok, paused = pcall(G.N, "MISC::_GET_PAUSE_STATE_FLAGS", "->b")
+	paused = pok and paused == true
+	if paused ~= (s.paused or false) then
+		s.paused = paused
+		say(if paused then "paused" else "back from the pause")
+	end
+	if paused then
+		if s.rev then Rev.throttle(s.car, 0, 1) end
+		s.buttons, s.back_t = nil, nil
+		return
+	end
 	local got: { [string]: boolean } = {}
 	if not s.buttons then
 		s.buttons = Buttons.new(MENU_BUTTONS)
@@ -1576,10 +1786,22 @@ local function tick_shop(dt: number)
 	end
 	block_controls()
 	if s.leaving then return end
+	-- B held drives out from any page, as in the game's shops; a tap is still one page back. Not while a build is settling.
+	if got.b then s.back_t = 0 end
+	if s.back_t then
+		s.back_t = if menu_held(BACK) then s.back_t + dt else nil
+		if s.back_t and s.back_t >= HOLD_EXIT_S and not s.preset_settle then
+			s.back_t = nil
+			leave()
+			return
+		end
+	end
 	s.check_t -= dt
 	if s.check_t <= 0 then
 		s.check_t = INFO_EVERY_S
 		check_car(s)
+		local bok, bank = pcall(G.bank)
+		s.bank = if bok and type(bank) == "number" and bank >= 0 then money(bank) else nil
 	end
 	pcall(G.N, "VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", s.car, true)
 	run_sweeps(s.car, s.touched, dt)
@@ -1587,11 +1809,29 @@ local function tick_shop(dt: number)
 	-- camera: right stick turns and tilts, triggers zoom (keyboard: arrows turn, PageUp/PageDown zoom)
 	local rx, ry = vise.input.pad_axis("RX"), vise.input.pad_axis("RY")
 	if vise.input.is_key_down(0x25) then rx = -1 elseif vise.input.is_key_down(0x27) then rx = 1 end
+	if math.abs(rx) > 0.2 or math.abs(ry) > 0.2 then s.yaw_to, s.pitch_to = nil, nil end
 	s.yaw -= rx * ROTATE_DEG_S * dt
 	s.pitch = math.clamp(s.pitch - ry * PITCH_DEG_S * dt, PITCH_MIN, PITCH_MAX)
-	-- the triggers zoom, and the game still takes them as throttle and brake (player control off doesn't stop that): the
+	local browsing: Slot? = if s.level == 3 then s.slot else nil
+	if browsing ~= s.browsing then
+		s.browsing = browsing
+		Rev.stop(s)
+		if browsing and Rev.SLOTS[browsing.name] then Rev.start(s) else aim_part(s, browsing) end
+	end
+	Night.tick(s, dt)
+	local lit, why_not = pcall(LAMPS.draw, s)
+	if not lit and not LAMPS.told then
+		LAMPS.told = true
+		say("the lamps failed: " .. tostring(why_not))
+	end
+	-- the triggers zoom (on the engine's pages the right one revs), and the game still takes them as throttle and brake (player control off doesn't stop that): the
 	-- car is held still while one is pressed, and left to sit on its own weight otherwise
 	local lt, rt = vise.input.pad_axis("LT"), vise.input.pad_axis("RT")
+	if s.rev then
+		if vise.input.is_key_down(0x57) then rt = 1 end -- W
+		Rev.throttle(s.car, if rt > 0.05 then rt else 0, 1)
+		lt, rt = 0, 0
+	end
 	local pinned = lt > 0.05 or rt > 0.05
 	if pinned ~= (s.pinned or false) then
 		s.pinned = pinned
@@ -1603,7 +1843,7 @@ local function tick_shop(dt: number)
 	end
 	local zoom = rt - lt
 	if vise.input.is_key_down(0x21) then zoom = 1 elseif vise.input.is_key_down(0x22) then zoom = -1 end
-	s.dist = math.clamp(s.dist - zoom * ZOOM_M_S * dt, s.min_d, s.max_d)
+	s.dist = math.clamp(s.dist - zoom * ZOOM_M_S * dt, if s.look then 1.4 else s.min_d, s.max_d)
 	cam_place(s, false)
 
 	-- menu: d-pad (or keyboard up/down) moves, held repeats; A / Enter picks; B / Backspace goes back; or whatever the player bound
@@ -1967,12 +2207,16 @@ local function tick_shop(dt: number)
 		elseif s.level == 2 or s.level == 4 then
 			s.level = 1
 		end
-		-- on the first page B does nothing: Leave Rafi's is the only way out (backing out too far drove you out)
+		-- on the first page a tap of B does nothing (backing out too far drove you out): hold it, or pick Leave Rafi's
 	end
 
 	-- what the HUD draws this frame
 	local list, crumb = rows_of(s)
-	view = { title = "RAFI'S GARAGE", crumb = string.upper(crumb), rows = list, sel = s.sel[s.level],
+	-- the heading, as the game's shops have it: where you came from in grey, where you are in white
+	local parent, here = string.match(crumb, "^(.-)  >  (.+)$")
+	if s.level == 1 then parent, here = nil, "Rafi's Garage" elseif not parent then parent, here = "Rafi's Garage", crumb end
+	view = { title = string.upper(here), parent = if parent then string.upper(parent) else nil,
+		sub = if s.level == 1 then string.upper(crumb) else nil, bank = s.bank, rows = list, sel = s.sel[s.level],
 		top = s.top[s.level], keeps = s.keeps, level = s.level,
 		warn = if s.level == 5 and s.keeps then PRESET_WARN
 			elseif s.level == 3 and s.slot.no_stock then "No going back to stock here once changed: pick one you like."
@@ -2135,6 +2379,26 @@ local function after_load()
 	say("a save was loaded: Rafi's starts over (door, trip, swap)")
 end
 
+-- Can the menu be drawn at all? By the game itself (paint_ready, below), or else by VISE's overlay, which VISE leaves off
+-- to keep frame generation (0.9.8, with no ViceHook plugin such as Kerosene) while vise.ui.available() still says yes. The
+-- shop then opened with no menu and the player was stuck in it (2026-12-23). For the overlay: has the HUD callback run lately.
+local NO_DRAW_S = 2
+local since_draw = math.huge
+local paint_ready: () -> boolean = function() return false end
+local paint_starting: () -> boolean = function() return false end -- not had a frame to start in yet
+local told_no_menu = false
+local near_bay = false -- the painter gets ready (the font takes a few seconds)
+local function can_draw(): boolean return paint_ready() or since_draw < NO_DRAW_S end
+local function no_menu()
+	if told_no_menu then return end
+	told_no_menu = true
+	say("not opening: neither the game nor VISE's overlay is drawing for us (frame_gen_compat in vise.ini)")
+	-- the game's own notice: ours (note) needs one of the two
+	pcall(function()
+		vise.gameui.notice("tip", "", "Rafi's Garage can't show its menu. Update VISE, or set frame_gen_compat = off in vise.ini and restart.", nil, 10)
+	end)
+end
+
 local function tick_bay(dt: number)
 	info_t += dt
 	local v = G.current_vehicle()
@@ -2146,11 +2410,21 @@ local function tick_bay(dt: number)
 			last_gen = info.gen
 		end
 	end
+	near_bay = false
 	if not (v and info and info.open) then view = nil; return end
 	local x, y, z = G.pos(v)
 	-- the back door, when the bay is still at it (the dev tools can move the bay): no button
 	local d = info.door
 	local by_door = d ~= nil and G.dist(info.x, info.y, info.z, d.x, d.y, d.z) < 12
+	local away = if by_door then G.dist(x, y, z, d.x, d.y, d.z) else G.dist(x, y, z, info.x, info.y, info.z)
+	near_bay = away < 60
+	if away < 60 and fade.alpha == 0 and not can_draw() then
+		-- the door stays shut
+		view = nil
+		if paint_starting() then return end
+		if away < DOOR_OPEN_M then no_menu() elseif away > DOOR_CLOSE_M then told_no_menu = false end
+		return
+	end
 	local go = false
 	if by_door then
 		view = nil
@@ -2213,9 +2487,11 @@ local function recover_open_shop()
 	pcall(G.N, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", false, false, 0, true, false, 0)
 	pcall(G.N, "STREAMING::CLEAR_FOCUS", "->")
 	set_hud(true)
-	set_player_control(true)
+	set_player_control(true, true)
+	showroom({ clock = if type(was.clock) == "table" then was.clock else nil }, false) -- the clock was left stopped
 	local car = if type(was.car) == "string" then was.car else nil
 	if car and G.exists(car) then
+		Rev.release(car)
 		pcall(G.N, "VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", car, false)
 		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", car, false)
 		pcall(G.N, "VEHICLE::SET_VEHICLE_DOORS_LOCKED", "h,i32->", car, 1)
@@ -2223,9 +2499,12 @@ local function recover_open_shop()
 	say("the shop was left open by the last unload: control, HUD and camera put back")
 end
 
+local draw_native: (number) -> () -- below, with the rest of the drawing
+
 vise.on_tick(function(dt: number)
 	if not recovered then pcall(recover_open_shop) end
 	flush_log()
+	since_draw += dt
 	if not vise.native.available() then return end
 	pcall(G.settle, dt)
 	tick_scan()
@@ -2259,48 +2538,213 @@ vise.on_tick(function(dt: number)
 		local ok, err = pcall(tick_bay, dt)
 		if not ok then say("bay failed: " .. tostring(err)) end
 	end
+	draw_native(dt)
 end)
 
 -- Drawing ---------------------------------------------------------------------------------------------------------
--- The font: Windows' own Bahnschrift, copied next to the scripts by tools/install.ps1 (not shipped with the mod);
--- without it, the overlay's default font.
-local fonts: any = nil
-local function font_set(h: number): any
-	if fonts and fonts.h == h then return fonts end
-	local function load(px: number): number?
-		local ok, f = pcall(vise.ui.load_font, "fonts/rg_bahnschrift.ttf", math.clamp(math.floor(px), 8, 128))
-		return if ok then f else nil
-	end
-	fonts = { h = h, title = load(h * 0.046), row = load(h * 0.021), small = load(h * 0.017) }
-	return fonts
-end
-
+-- Two painters with the same calls. NATIVE: the game's own script sprites, through VISE's ui_kit_draw (0.9.x; not shipped
+-- with us), in the game's font and button icons, on the tick: it needs no overlay, so frame generation stays on.
+-- OVERLAY: VISE's overlay in its HUD callback, for a VISE without the kit. A font is a table: { size, face } or { id }.
 local ACCENT = { 0.96, 0.65, 0.14 } -- Sunshine's orange
+-- The game's mod shops, measured on 2576x1449 screenshots (2026-12-23), in units of a screen 1080 high
+local NAVY = { 0.125, 0.125, 0.173 } -- the dark side, and the words on the highlight
+local WHITE = { 0.976, 0.976, 0.976 }
+local LOOK = { x = 32, w = 488, text_x = 49, head_y = 33, head_step = 42, head_cap = 27, rows_y = 157, row_h = 62.5,
+	solid = 380, dark_w = 900, foot_pad = 14,
+	-- the balance: its right edge and the badge's middle, from the right of the screen; the middle of the line; badge size
+	money_right = 77, badge_right = 48, money_mid = 45, badge = 33, money_cap = 23 }
+-- BuckMe's own app icon, drawn from the player's game (docs/research/controls.md). Not there: the balance stands alone.
+local BUCKME: any = { name = "app_icon_payment", key = nil, held = false }
+function BUCKME.draw(W: number, H: number, x: number, y: number, size: number)
+	local g = vise.gameui
+	if BUCKME.failed or type(g) ~= "table" or type(g.texture_set) ~= "function" then return end
+	BUCKME.key = BUCKME.key or vise.mm3_64(BUCKME.name)
+	local ok, loaded, why = pcall(g.texture_set, BUCKME.key)
+	if ok and loaded ~= nil then BUCKME.held = true end
+	if ok and loaded then
+		ok, why = pcall(G.N, "GRAPHICS::_DRAW_SPRITE_WITH_UV", "u64,u64,f32,f32,f32,f32,f32,i32,i32,i32,i32,f32,f32,f32,f32->",
+			BUCKME.key, BUCKME.key, x / W, y / H, size / W, size / H, 0.0, 255, 255, 255, 255, 0.0, 0.0, 1.0, 1.0)
+	end
+	if not ok or (loaded == nil and why == "not_found") then
+		BUCKME.failed = true
+		say("BuckMe's icon isn't drawn: " .. tostring(if ok then why else (why or loaded)))
+	end
+end
+function BUCKME.release()
+	if not BUCKME.held then return end
+	BUCKME.held = false
+	pcall(vise.gameui.texture_set_release, BUCKME.key)
+end
 local STANDOUT = { 0.878, 0.271, 0.482 } -- standouts: the Sunshine app's pink (#E0457B), never the highlight's orange
 
-local function text(x: number, y: number, s: string, r: number, g: number, b: number, a: number, f: number?)
-	vise.ui.draw_text(x, y, s, r, g, b, a, f)
+
+local KEYS = { { { "btn_a" }, "Select" }, { { "btn_b" }, "Back" }, { { "btn_rs" }, "Turn" }, { { "btn_lt", "btn_rt" }, "Zoom" } }
+-- the hints for the page: B leaves from the first one, the right trigger revs on the engine's
+local REV_KEY, EXIT_KEY = { { "btn_rt" }, "Rev" }, { { "btn_b" }, "Hold to exit" }
+local function keys_now(): { any }
+	local s = shop
+	return { KEYS[1], if s and s.level == 1 then EXIT_KEY else KEYS[2], KEYS[3], if s and s.rev then REV_KEY else KEYS[4] }
 end
 
-local function text_right(xr: number, y: number, s: string, r: number, g: number, b: number, a: number, f: number?)
-	local w = vise.ui.measure_text(s, f)
-	vise.ui.draw_text(xr - w, y, s, r, g, b, a, f)
+local OVERLAY: any = {}
+do
+	-- The font: Windows' own Bahnschrift, copied next to the scripts by tools/install.ps1 (not shipped with the mod);
+	-- without it, the overlay's default font.
+	local fonts: any = nil
+	function OVERLAY.fonts(h: number): any
+		if fonts and fonts.h == h then return fonts end
+		local function load(px: number): any
+			local ok, f = pcall(vise.ui.load_font, "fonts/rg_bahnschrift.ttf", math.clamp(math.floor(px), 8, 128))
+			return { id = if ok then f else nil }
+		end
+		fonts = { h = h, title = load(h * 0.036), row = load(h * 0.023), small = load(h * 0.018), money = load(h * 0.030) }
+		return fonts
+	end
+	function OVERLAY.rect(...) vise.ui.draw_rect(...) end
+	function OVERLAY.line(...) vise.ui.draw_line(...) end
+	-- a colour going out to the right: the overlay has no such picture, so in steps
+	function OVERLAY.fade(x: number, y: number, w: number, h: number, r: number, g: number, b: number, a: number)
+		for i = 0, 23 do vise.ui.draw_rect(x + w * i / 24, y, w / 24, h, r, g, b, a * (1 - (i + 0.5) / 24), 0) end
+	end
+	function OVERLAY.money(W: number, u: number, s: string)
+		local f = OVERLAY.fonts(1080 * u).money
+		local w, h = OVERLAY.measure(s, f)
+		local x, y = W - LOOK.money_right * u - w, LOOK.money_mid * u - h / 2
+		OVERLAY.text(x + 2 * u, y + 2 * u, s, 0, 0, 0, 0.9, f)
+		OVERLAY.text(x, y, s, WHITE[1], WHITE[2], WHITE[3], 1, f)
+	end
+	function OVERLAY.tick(x: number, y: number, size: number)
+		vise.ui.draw_line(x + size * 0.15, y + size * 0.5, x + size * 0.4, y + size * 0.8, ACCENT[1], ACCENT[2], ACCENT[3], 1, 2.5)
+		vise.ui.draw_line(x + size * 0.4, y + size * 0.8, x + size * 0.9, y + size * 0.2, ACCENT[1], ACCENT[2], ACCENT[3], 1, 2.5)
+	end
+	function OVERLAY.text(x: number, y: number, s: string, r: number, g: number, b: number, a: number, f: any)
+		vise.ui.draw_text(x, y, s, r, g, b, a, f.id)
+	end
+	function OVERLAY.measure(s: string, f: any): (number, number) return vise.ui.measure_text(s, f.id) end
+	function OVERLAY.keys(W: number, H: number, pad: number)
+		local F = OVERLAY.fonts(H)
+		local keys = "A  Select     " .. (if shop and shop.level == 1 then "Hold B  Exit" else "B  Back") .. "     Right stick  Turn     " .. (if shop and shop.rev then "RT  Rev" else "LT / RT  Zoom")
+		local kw, kh = OVERLAY.measure(keys, F.small)
+		local kx, ky = W - kw - W * 0.03, H * 0.93
+		OVERLAY.rect(kx - pad, ky - pad * 0.6, kw + pad * 2, kh + pad * 1.2, 0, 0, 0, 0.6, 4)
+		OVERLAY.text(kx, ky, keys, 1, 1, 1, 0.9, F.small)
+	end
 end
 
-local function fit(s: string, max_w: number, f: number?): string
-	if vise.ui.measure_text(s, f) <= max_w then return s end
-	while #s > 1 and vise.ui.measure_text(s .. "...", f) > max_w do s = string.sub(s, 1, #s - 1) end
-	return s .. "..."
+local kit_ok, Kit: any = pcall(require, "ui_kit_draw")
+local NATIVE: any = nil
+if kit_ok and type(Kit) == "table" then
+	NATIVE = {}
+	local H = Kit.height()
+	pcall(function() Kit.GAME.max_per_frame = 390 end) -- the kit keeps to 360 of the game's 400; nobody else draws in the shop
+	local fonts: any = nil
+	-- sizes by the height of the capitals: they differ between the game's font and the kit's own
+	function NATIVE.fonts(_: number): any
+		if not fonts or fonts.source ~= Kit.font_source() then
+			local function font(cap: number, face: string): any return { size = Kit.cap_size(cap, face), face = face } end
+			fonts = { source = Kit.font_source(), title = font(LOOK.head_cap, "condensed"), row = font(17.6, "plain"),
+				small = font(14, "plain"), money = font(20, "heavy"), hint = font(17, "heavy") }
+		end
+		return fonts
+	end
+	local function color(r: number, g: number, b: number, a: number): { number } return { r * 255, g * 255, b * 255, a } end
+	function NATIVE.rect(x: number, y: number, w: number, h: number, r: number, g: number, b: number, a: number, _round: number?)
+		Kit.rect(x, y, w, h, color(r, g, b, a))
+	end
+	function NATIVE.line(x1: number, y1: number, x2: number, y2: number, r: number, g: number, b: number, a: number, thick: number)
+		Kit.line(x1, y1, x2, y2, thick, color(r, g, b, a))
+	end
+	function NATIVE.text(x: number, y: number, s: string, r: number, g: number, b: number, a: number, f: any)
+		Kit.text(s, x, y, { size = f.size, face = f.face, color = color(r, g, b, a) })
+	end
+	function NATIVE.measure(s: string, f: any): (number, number)
+		return Kit.measure(s, f.size, f.face), Kit.line_height(f.size, f.face)
+	end
+	function NATIVE.fade(x: number, y: number, w: number, h: number, r: number, g: number, b: number, a: number)
+		Kit.shape("fade_right", x, y, w, h, color(r, g, b, a))
+	end
+	-- the bank balance where the game's shops have it, BuckMe's icon beside it (the face: the user's pick of the kit's four)
+	function NATIVE.money(W: number, _u: number, s: string)
+		local size = Kit.cap_size(LOOK.money_cap, "bold")
+		local x, y = W - LOOK.money_right, LOOK.money_mid - LOOK.money_cap / 2
+		local function put(dx: number, dy: number, c: any)
+			Kit.text(s, x + dx, y + dy, { size = size, face = "bold", color = c, align = "right", capline = true })
+		end
+		put(1.5, 1.5, color(0, 0, 0, 0.8))
+		put(0, 0, color(WHITE[1], WHITE[2], WHITE[3], 1))
+		BUCKME.draw(W, H, W - LOOK.badge_right, LOOK.money_mid, LOOK.badge)
+	end
+	function NATIVE.tick(x: number, y: number, size: number)
+		Kit.shape("circle", x, y, size, size, color(WHITE[1], WHITE[2], WHITE[3], 1))
+		Kit.shape("check", x + size * 0.18, y + size * 0.18, size * 0.64, size * 0.64, color(NAVY[1], NAVY[2], NAVY[3], 1))
+	end
+	-- WORD (button), from the right edge, nothing behind them but a shadow
+	function NATIVE.keys(W: number, _H: number, _pad: number)
+		local f, size = NATIVE.fonts(H).hint, 31
+		local x, y = W - 40, 1022
+		local list = keys_now()
+		-- a full page of long names: the words go without their shadow, or the notice under the list loses its last letters
+		-- (396 pieces on a Shifter, 2026-12-23)
+		local shadow = Kit.count() <= 240
+		for i = #list, 1, -1 do
+			local k = list[i]
+			for j = #k[1], 1, -1 do
+				local bw, bh = Kit.button_size(k[1][j], size)
+				x -= bw
+				Kit.icon(k[1][j], x, y + (size - bh) / 2, bw, bh)
+				x -= if j > 1 then 5 else 11
+			end
+			local word = string.upper(k[2])
+			x -= Kit.measure(word, f.size, f.face)
+			local ty = y + (size - Kit.line_height(f.size, f.face)) / 2
+			if shadow then NATIVE.text(x + 1.5, ty + 1.5, word, 0, 0, 0, 0.8, f) end
+			NATIVE.text(x, ty, word, WHITE[1], WHITE[2], WHITE[3], 1, f)
+			if i == 2 and shop and shop.back_t and shop.back_t > 0.15 then
+				-- how far the hold is, under the hint
+				local full = Kit.measure(word, f.size, f.face) + 11 + size
+				Kit.rect(x, y + size + 5, full * math.clamp(shop.back_t / HOLD_EXIT_S, 0, 1), 3, color(WHITE[1], WHITE[2], WHITE[3], 1))
+			end
+			x -= 18
+		end
+	end
+	paint_ready = function() return Kit.backend() == "game" end
+	paint_starting = function() return Kit.backend() == nil end
+end
+
+local P: any = OVERLAY -- the painter in use while something is being drawn
+
+local function text(x: number, y: number, s: string, r: number, g: number, b: number, a: number, f: any)
+	P.text(x, y, s, r, g, b, a, f)
+end
+
+local function text_right(xr: number, y: number, s: string, r: number, g: number, b: number, a: number, f: any)
+	P.text(xr - P.measure(s, f), y, s, r, g, b, a, f)
+end
+
+-- s, cut to max_w. What was cut is kept: the same rows are drawn every frame, and measuring costs steps.
+local cuts: { [string]: string } = {}
+local cuts_n = 0
+local function forget_cuts() table.clear(cuts); cuts_n = 0 end
+local function fit(s: string, max_w: number, f: any): string
+	if P.measure(s, f) <= max_w then return s end
+	local key = string.format("%s|%d|%s", s, max_w, tostring(f))
+	if cuts[key] then return cuts[key] end
+	local cut = s
+	while #cut > 1 and P.measure(cut .. "...", f) > max_w do cut = string.sub(cut, 1, #cut - 1) end
+	if cuts_n > 200 then forget_cuts() end
+	cuts[key] = cut .. "..."
+	cuts_n += 1
+	return cuts[key]
 end
 
 -- A notice in as many lines as it needs, broken between words. The last one is kept: it's drawn every frame.
-local wrapped = { s = "", w = 0, f = nil :: number?, lines = {} :: { string } }
-local function wrap(s: string, max_w: number, f: number?): { string }
+local wrapped = { s = "", w = 0, f = nil :: any, lines = {} :: { string } }
+local function wrap(s: string, max_w: number, f: any): { string }
 	if wrapped.s == s and wrapped.w == max_w and wrapped.f == f then return wrapped.lines end
 	local lines, line = {}, ""
 	for word in string.gmatch(s, "%S+") do
 		local longer = if line == "" then word else line .. " " .. word
-		if line ~= "" and vise.ui.measure_text(longer, f) > max_w then
+		if line ~= "" and P.measure(longer, f) > max_w then
 			table.insert(lines, line)
 			line = word
 		else
@@ -2312,117 +2756,156 @@ local function wrap(s: string, max_w: number, f: number?): { string }
 	return lines
 end
 
-vise.ui.on_hud(function()
-	local W, H = vise.ui.viewport_size()
-	if not W or W <= 0 then return end
-	local F = font_set(H)
+local function draw_all(W: number, H: number)
+	-- the trip's black, over everything: nothing else is worth its sprites meanwhile
+	if fade.alpha > 0 then
+		P.rect(0, 0, W, H, 0, 0, 0, fade.alpha, 0)
+		return
+	end
+	local F = P.fonts(H)
 	local v = view
 
 	if toast then
 		local a = math.min(1, toast.t / 0.4)
-		local tw, th = vise.ui.measure_text(toast.text, F.row)
+		local tw, th = P.measure(toast.text, F.row)
 		local x, y = (W - tw) / 2, H * 0.08
-		vise.ui.draw_rect(x - H * 0.015, y - H * 0.008, tw + H * 0.03, th + H * 0.016, 0, 0, 0, 0.75 * a, 4)
+		P.rect(x - H * 0.015, y - H * 0.008, tw + H * 0.03, th + H * 0.016, NAVY[1], NAVY[2], NAVY[3], 0.9 * a, 4)
 		text(x, y, toast.text, 1, 1, 1, a, F.row)
 	end
 
 	if not v then return end
 	if v.prompt then
 		local s = "Rafi's Garage    [D-pad right]"
-		local tw, th = vise.ui.measure_text(s, F.row)
+		local tw, th = P.measure(s, F.row)
 		local x, y = (W - tw) / 2, H * 0.86
-		vise.ui.draw_rect(x - H * 0.02, y - H * 0.01, tw + H * 0.04, th + H * 0.02, 0, 0, 0, 0.7, 4)
-		vise.ui.draw_rect(x - H * 0.02, y - H * 0.01, H * 0.006, th + H * 0.02, ACCENT[1], ACCENT[2], ACCENT[3], 1, 0)
+		P.rect(x - H * 0.02, y - H * 0.01, tw + H * 0.04, th + H * 0.02, 0, 0, 0, 0.7, 4)
+		P.rect(x - H * 0.02, y - H * 0.01, H * 0.006, th + H * 0.02, ACCENT[1], ACCENT[2], ACCENT[3], 1, 0)
 		text(x, y, s, 1, 1, 1, 1, F.row)
 		return
 	end
 
-	-- the panel, top left like the game's own shops
-	local x, y, w = W * 0.04, H * 0.09, math.max(W * 0.24, H * 0.42)
-	local pad = H * 0.012
-	local head_h, crumb_h, row_h = H * 0.075, H * 0.038, H * 0.034
+	-- as the game's own mod shops: no box, a dark left side the scene shows through
+	local u = H / 1080
+	local x, w = LOOK.x * u, LOOK.w * u
+	local pad = 12 * u
+	P.rect(0, 0, LOOK.solid * u, H, NAVY[1], NAVY[2], NAVY[3], 0.86, 0)
+	P.fade(LOOK.solid * u, 0, (LOOK.dark_w - LOOK.solid) * u, H, NAVY[1], NAVY[2], NAVY[3], 0.86)
 
-	vise.ui.draw_rect(x, y, w, head_h, ACCENT[1], ACCENT[2], ACCENT[3], 0.95, 0)
-	local _, th = vise.ui.measure_text(v.title, F.title)
-	text(x + pad * 1.4, y + (head_h - th) / 2, v.title, 0.06, 0.06, 0.06, 1, F.title)
-	y += head_h
+	local hy = LOOK.head_y * u
+	if v.parent then
+		text(x, hy, v.parent .. " /", 0.6, 0.6, 0.62, 1, F.title)
+		text(x, hy + LOOK.head_step * u, fit(v.title, w * 1.3, F.title), WHITE[1], WHITE[2], WHITE[3], 1, F.title)
+	else
+		text(x, hy, v.title, WHITE[1], WHITE[2], WHITE[3], 1, F.title)
+		if v.sub then text(x, hy + LOOK.head_step * u, fit(v.sub, w * 1.3, F.title), 0.6, 0.6, 0.62, 1, F.title) end
+	end
+	if v.bank then
+		P.money(W, u, v.bank)
+	end
 
-	vise.ui.draw_rect(x, y, w, crumb_h, 0, 0, 0, 0.9, 0)
-	local count = string.format("%d / %d", v.sel, #v.rows)
-	local _, ch = vise.ui.measure_text(count, F.small)
-	local cw = vise.ui.measure_text(count, F.small)
-	text(x + pad, y + (crumb_h - ch) / 2, fit(v.crumb, w - cw - pad * 3, F.small), ACCENT[1], ACCENT[2], ACCENT[3], 1, F.small)
-	text_right(x + w - pad, y + (crumb_h - ch) / 2, count, 0.8, 0.8, 0.8, 1, F.small)
-	y += crumb_h
-
+	local y, row_h = LOOK.rows_y * u, LOOK.row_h * u
+	local line = math.max(1, 1.5 * u)
 	local last = math.min(#v.rows, v.top + ROWS_SHOWN - 1)
 	for i = v.top, last do
 		local row = v.rows[i]
 		local sel = i == v.sel
-		if sel then vise.ui.draw_rect(x, y, w, row_h, 0.95, 0.95, 0.95, 0.95, 0)
-		else vise.ui.draw_rect(x, y, w, row_h, 0, 0, 0, 0.72, 0) end
-		local c = if sel then 0.05 else 0.95
+		if sel then
+			-- white, going see-through to the right
+			P.rect(x, y, w, row_h, WHITE[1], WHITE[2], WHITE[3], 0.6, 0)
+			P.rect(x, y, w * 0.45, row_h, WHITE[1], WHITE[2], WHITE[3], 1, 0)
+			P.fade(x + w * 0.45, y, w * 0.55, row_h, WHITE[1], WHITE[2], WHITE[3], 1)
+		else
+			P.rect(x, y + row_h - line, w, line, 1, 1, 1, 0.16, 0)
+		end
 		if row.standout then
 			-- a standout: Vice pink down the row's edge (the Sunshine app frames them the same colour)
-			vise.ui.draw_rect(x, y, H * 0.005, row_h, STANDOUT[1], STANDOUT[2], STANDOUT[3], 1, 0)
+			P.rect(x, y, 5 * u, row_h - line, STANDOUT[1], STANDOUT[2], STANDOUT[3], 1, 0)
 		end
-		local _, rh = vise.ui.measure_text(row.text, F.row)
-		local ty = y + (row_h - rh) / 2
-		local left = x + pad
-		if row.tick then
-			-- the part on the car now: a small check, as the game's shops mark what's fitted
-			local cx, cy, s = left + H * 0.002, y + row_h / 2, H * 0.006
-			vise.ui.draw_line(cx, cy, cx + s * 0.8, cy + s, ACCENT[1], ACCENT[2], ACCENT[3], 1, 2.5)
-			vise.ui.draw_line(cx + s * 0.8, cy + s, cx + s * 2.2, cy - s, ACCENT[1], ACCENT[2], ACCENT[3], 1, 2.5)
-		end
-		left += H * 0.022
+		local c = if sel then NAVY else WHITE
+		local left = LOOK.text_x * u
 		local right = row.right or ""
-		local rw = if right ~= "" then vise.ui.measure_text(right, F.small) else 0
-		if row.standout and not sel then
-			text(left, ty, fit(row.text, w - (left - x) - rw - pad * 3, F.row), STANDOUT[1], STANDOUT[2], STANDOUT[3], 1, F.row)
-		else
-			text(left, ty, fit(row.text, w - (left - x) - rw - pad * 3, F.row), c, c, c, 1, F.row)
-		end
 		if right ~= "" then
-			local _, sh = vise.ui.measure_text(right, F.small)
-			text_right(x + w - pad, y + (row_h - sh) / 2, fit(right, w * 0.45, F.small), c, c, c, 0.85, F.small)
+			right = fit(right, w * 0.42, F.small)
+			local _, sh = P.measure(right, F.small)
+			text_right(x + w - pad, y + (row_h - sh) / 2, right, c[1], c[2], c[3], if sel then 1 else 0.75, F.small)
 		end
+		if row.tick then
+			-- the part on the car now
+			P.tick(left, y + (row_h - 24 * u) / 2, 24 * u)
+			left += 34 * u
+		end
+		local _, rh = P.measure(row.text, F.row)
+		if row.standout and not sel then c = STANDOUT end
+		local room = x + w - left - pad * 2 - (if right ~= "" then P.measure(right, F.small) else 0)
+		text(left, y + (row_h - rh) / 2, fit(row.text, room, F.row), c[1], c[2], c[3], 1, F.row)
 		y += row_h
 	end
 	if #v.rows > ROWS_SHOWN then
 		-- more above / below
-		vise.ui.draw_rect(x, y, w, H * 0.006, 0, 0, 0, 0.72, 0)
-		local frac = (v.top - 1) / math.max(1, #v.rows - ROWS_SHOWN)
-		vise.ui.draw_rect(x + (w - w * 0.2) * frac, y, w * 0.2, H * 0.006, ACCENT[1], ACCENT[2], ACCENT[3], 1, 0)
-		y += H * 0.006
+		local h = 5 * u
+		y += 8 * u
+		P.rect(x, y, w, h, 1, 1, 1, 0.12, 0)
+		local bar = math.max(w * ROWS_SHOWN / #v.rows, w * 0.06)
+		P.rect(x + (w - bar) * (v.top - 1) / math.max(1, #v.rows - ROWS_SHOWN), y, bar, h, 1, 1, 1, 0.55, 0)
+		y += h
 	end
+	y += LOOK.foot_pad * u
+	text(LOOK.text_x * u, y, string.format("%d / %d", v.sel, #v.rows), 0.8, 0.8, 0.82, 1, F.row)
+	local _, count_h = P.measure("0", F.row)
+	y += count_h + LOOK.foot_pad * u
+
+	P.keys(W, H, pad)
+
+	-- a message is up: its letters come out of the same 400 (358 seen on a full page, 2026-12-23), so the notice waits
+	if toast and P ~= OVERLAY then return end
 
 	-- the notice under the list: whether this car keeps what it gets, or a warning
-	y += H * 0.008
+	P.rect(x, y, w, line, 1, 1, 1, 0.16, 0)
+	y += LOOK.foot_pad * u
 	local foot = v.warn or (if v.keeps then "Registered: Rafi's work stays on this car."
 		else "Not registered: look all you like, Sunshine cars keep parts.")
-	local _, fh = vise.ui.measure_text(foot, F.small)
-	local lines = wrap(foot, w - pad * 2, F.small)
-	local line_h = fh * 1.15
-	vise.ui.draw_rect(x, y, w, line_h * #lines + pad * 1.2, 0, 0, 0, 0.72, 0)
-	for i, l in lines do
-		text(x + pad, y + pad * 0.6 + (i - 1) * line_h, l, 0.85, 0.85, 0.85, 1, F.small)
+	local _, fh = P.measure(foot, F.small)
+	for i, l in wrap(foot, w - pad * 2, F.small) do
+		text(LOOK.text_x * u, y + (i - 1) * fh * 1.15, l, 0.85, 0.85, 0.87, 1, F.small)
 	end
+end
 
-	-- the controls, bottom right
-	local keys = "A  Select     B  Back     Right stick  Turn     LT / RT  Zoom"
-	local kw, kh = vise.ui.measure_text(keys, F.small)
-	local kx, ky = W - kw - W * 0.03, H * 0.93
-	vise.ui.draw_rect(kx - pad, ky - pad * 0.6, kw + pad * 2, kh + pad * 1.2, 0, 0, 0, 0.6, 4)
-	text(kx, ky, keys, 1, 1, 1, 0.9, F.small)
-end)
+local kit_font: string? = nil
+local native_failed = false
+draw_native = function(dt: number)
+	if not shop then BUCKME.release() end
+	if not NATIVE or native_failed then return end
+	if not (view or toast or shop or near_bay or fade.alpha > 0) then return end
+	local ok, err = pcall(function()
+		Kit.begin_frame(dt)
+		if Kit.backend() ~= "game" then return end
+		local font = Kit.font_source()
+		if font ~= kit_font then
+			-- the kit's own font until the game's is read: other widths
+			kit_font = font
+			forget_cuts()
+			wrapped.s = ""
+		end
+		P = NATIVE
+		draw_all(Kit.width(), Kit.height())
+		Kit.end_frame()
+	end)
+	if not ok then
+		native_failed = true
+		paint_ready = function() return false end
+		paint_starting = paint_ready
+		say("drawing in the game failed, on to the overlay: " .. tostring(err))
+		if shop and since_draw >= NO_DRAW_S then pcall(close, "nothing to draw with") end
+	end
+end
 
--- the trip's black, over everything
 vise.ui.on_hud(function()
-	if fade.alpha <= 0 then return end
 	local W, H = vise.ui.viewport_size()
 	if not W or W <= 0 then return end
-	vise.ui.draw_rect(0, 0, W, H, 0, 0, 0, fade.alpha, 0)
+	since_draw = 0
+	if paint_ready() then return end -- the game draws it
+	P = OVERLAY
+	draw_all(W, H)
 end)
 
 vise.on_unload(function(reason: string)
