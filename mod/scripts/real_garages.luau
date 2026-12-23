@@ -23,6 +23,7 @@ local BoatLengths = require("real_garages_boats")
 local AirLengths = require("real_garages_aircraft")
 local G = require("real_garages_game")
 local Messages = require("real_garages_messages")
+local Chat = require("real_garages_chat")
 -- The dev tools app (dev/scripts: marking spots, placing lots' spaces) is answered only with lib/real_garages_dev.luau
 -- installed, which says which tools are on: tools/install.ps1 -Dev puts both there; they're never in a release.
 local dev_ok, dev_conf = pcall(require, "real_garages_dev")
@@ -528,6 +529,7 @@ local function sync()
 	if g == gen then return end
 	-- a story save was loaded (or the script just started)
 	forget_world()
+	G.drop_owed()
 	if last_gen ~= nil and g ~= last_gen then
 		-- a load rebuilds the world: the cars we left out there are gone with it
 		out_pos = {}
@@ -1208,15 +1210,20 @@ end
 -- take it; cards go without).
 local pics: { [string]: string | boolean } = {}
 
-local function card(who: string, pic: string, line: string)
-	if type(vise.gameui) ~= "table" or not vise.gameui.available() then return end
+local function picture(pic: string): string?
+	if type(vise.gameui) ~= "table" or not vise.gameui.available() then return nil end
 	if pics[pic] == nil then
 		local key, why = vise.gameui.picture_load("phone_kit/apps/sunshine/" .. pic .. ".png", "ssr_" .. pic)
 		pics[pic] = if type(key) == "string" then key else false
 		if not pics[pic] then vise.log("[real-garages] picture " .. pic .. " didn't load: " .. tostring(why)) end
 	end
 	local key = pics[pic]
-	local id, err = vise.gameui.notice("card", who, line, if type(key) == "string" then key else nil, 8)
+	return if type(key) == "string" then key else nil
+end
+
+local function card(who: string, pic: string, line: string)
+	if type(vise.gameui) ~= "table" or not vise.gameui.available() then return end
+	local id, err = vise.gameui.notice("card", who, line, picture(pic), 8)
 	if type(id) ~= "number" then
 		vise.log("[real-garages] card notice refused (" .. tostring(err) .. "), sending a tip")
 		vise.gameui.notice("tip", "", who .. ": " .. line, nil, 8)
@@ -1411,6 +1418,25 @@ local function tick_keep(inside: string?)
 	send_home(c, r)
 end
 
+-- Marv's conversation in the phone's own Messages, kept as the ledger has it.
+local function sync_chat()
+	local texts = {}
+	for _, rec in (state :: Core.State).msgs do
+		local m = if rec.read ~= "s" then Messages.render(rec, msg_ctx) else nil
+		if m then table.insert(texts, m.text) end
+	end
+	Chat.sync(clock, gen, texts, if #texts > 0 then picture("marv") else nil)
+end
+
+-- Every message read, in the app or in the phone's Messages.
+local function read_all(): (boolean, string?)
+	local t = Core.copy(state :: Core.State)
+	local any = false
+	for _, m in t.msgs do if m.read == "u" then m.read, any = "r", true end end
+	if any then return commit(t) end
+	return true, nil
+end
+
 local function deliver(d: any)
 	local s = state :: Core.State
 	local t = Core.copy(s)
@@ -1423,12 +1449,17 @@ local function deliver(d: any)
 	end
 	local m = Messages.render(Core.msg(t, d.id) :: Core.Msg, msg_ctx)
 	say("message from Marv: " .. d.id)
-	if m then notice(m.preview) end
+	if not m then return end
+	sync_chat() -- before the bubble: Up opens the conversation it's in
+	if not Chat.bubble(m.preview, picture("marv")) then notice(m.preview) end
 end
 
 local function tick_messages()
 	if clock < msg_check_t or not state then return end
 	msg_check_t = clock + 1
+	sync_chat()
+	local did = Chat.poll()
+	if did == "read" then read_all() elseif did == "call" then notice("I don't do calls. Check your messages.") end
 	local due = Messages.due(state :: Core.State, msg_ctx)
 	local now_due = {}
 	for _, d in due do
@@ -1439,6 +1470,8 @@ local function tick_messages()
 	if clock < next_msg_t then return end
 	for _, d in due do
 		if clock >= pending[d.id] then
+			-- the game shows no bubbles while the phone is out: it comes in once it's away
+			if Chat.available() and Chat.phone_open() then return end
 			pending[d.id] = nil
 			next_msg_t = clock + MSG_GAP_S
 			deliver(d)
@@ -2193,7 +2226,8 @@ local function pay_for(before: Core.State, after: Core.State, amount: number): (
 end
 
 -- Puts v on the books at lot's space slot, for o.fee (o from current_offer). Shared by the app and Rafi's Garage.
-local function register_car(s: Core.State, v: string, lot: any, slot: number, o: any): (boolean, string?)
+-- extra: what else is on the bill (Rafi taking the tracker out), paid in the same payment: the bank takes one at a time.
+local function register_car(s: Core.State, v: string, lot: any, slot: number, o: any, extra: number?): (boolean, string?)
 	local t = Core.copy(s)
 	local car: Core.Car = { id = t.next, model = G.model(v), lot = lot.id, slot = slot, state = "out" }
 	t.next += 1
@@ -2202,7 +2236,7 @@ local function register_car(s: Core.State, v: string, lot: any, slot: number, o:
 	update_look(car, v)
 	car.ver = standout_of(car.model, G.read_look(v)) -- a standout keeps its name on the books
 	Core.charge(t, "reg", o.fee, car_title(car), car.id)
-	local ok, why = pay_for(s, t, o.fee)
+	local ok, why = pay_for(s, t, o.fee + (extra or 0))
 	if not ok then return false, why end
 	local r = run(car.id)
 	r.car, r.other, r.look_t = v, false, 0
@@ -2378,13 +2412,8 @@ local function handle(c: any): (boolean, any)
 		remember_pos(car.id, nil)
 		say(car_title(car) .. "'s registration cancelled")
 	elseif fn == "ssr.read_all" then
-		local t = Core.copy(s)
-		local any = false
-		for _, m in t.msgs do if m.read == "u" then m.read, any = "r", true end end
-		if any then
-			local ok, why = commit(t)
-			if not ok then return false, why end
-		end
+		local ok, why = read_all()
+		if not ok then return false, why end
 	elseif fn == "ssr.dev_replay_msgs" then
 		-- dev tool: forgets every message so they arrive again, with their notices
 		local t = Core.copy(s)
@@ -2699,7 +2728,7 @@ pcall(vise.exports.provide, "real_garages.drop_car", function(h: string)
 end)
 
 -- Registering at Rafi's (0.11.0). offer: what Marv would charge for h and the lots it could go to. register: puts h
--- on the books at that lot (its first free space). The shop takes the tracker out before it asks.
+-- on the books at that lot (its first free space). The shop takes the tracker out right after.
 local function rafi_offer(h: string): any
 	if not state then return { why = "Sunshine isn't open: " .. tostring(closed) } end
 	local s = state :: Core.State
@@ -2716,16 +2745,16 @@ pcall(vise.exports.provide, "real_garages.reg_offer", function(h: string)
 		off_books = o.off_books, estimate = o.estimate }
 end)
 
-pcall(vise.exports.provide, "real_garages.reg_register", function(h: string, lot_id: string, cut: boolean?)
+pcall(vise.exports.provide, "real_garages.reg_register", function(h: string, lot_id: string, tracker: number?)
 	local o = rafi_offer(h)
 	if o.registered then return { ok = false, why = "Already registered." } end
-	-- cut: Rafi took it out just now (the game may still list it for a moment)
-	if not cut and #G.trackers_on(h) > 0 then return { ok = false, why = "Marv: take the tracker out first." } end
+	-- tracker: Rafi takes it out once this is paid; his price, on the same bill
+	if not tracker and #G.trackers_on(h) > 0 then return { ok = false, why = "Marv: take the tracker out first." } end
 	if not o.ok then return { ok = false, why = o.why or "Marv can't take this one." } end
 	local pick = nil
 	for _, l in o.lots or {} do if l.id == lot_id and l.slot then pick = l end end
 	if not pick then return { ok = false, why = "No free space there." } end
-	local ok, why = register_car(state :: Core.State, h, LOTS[pick.id], pick.slot, o)
+	local ok, why = register_car(state :: Core.State, h, LOTS[pick.id], pick.slot, o, tracker)
 	if not ok then return { ok = false, why = why } end
 	return { ok = true, lot = pick.name, space = pick.space, fee = o.fee }
 end)
@@ -2844,6 +2873,7 @@ vise.on_tick(function(dt: number)
 		end
 	end
 	if gen == nil then return end
+	pcall(G.settle, dt)
 	pcall(tick_phone_kit, dt)
 	pcall(tick_gates, dt)
 	clock += dt
@@ -2878,6 +2908,7 @@ vise.on_unload(function()
 	pcall(vise.exports.revoke, "real_garages.drop_car")
 	pcall(vise.exports.revoke, "real_garages.garage_hold")
 	pcall(forget_world)
+	pcall(Chat.close)
 	pcall(generators_back_on)
 	lot_styles, mark_styles = nil, {}
 	pcall(GameUI.close_all)

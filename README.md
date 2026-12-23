@@ -86,13 +86,14 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.15.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.15.1. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
 - GTA VI **1.0.2.1** on PC. Other builds aren't supported (the game call the mod uses for money is checked for
   this build only).
-- [VISE](https://github.com/letilav0/VISE) 0.6.0 or later, the scripting runtime.
+- [VISE](https://github.com/letilav0/VISE) 0.6.0 or later, the scripting runtime. 0.9.8 or later is best: it puts Marv in
+  the phone's Messages.
 - [phone-kit](https://github.com/dazacode/phone-kit) 0.3.0 or later, which puts the Sunshine app on the in-game phone.
 
 ## Install
@@ -131,11 +132,14 @@ The mod never writes to the game's own data. Your story saves keep a small recor
 that the game ignores; reinstall and everything is back as you left it. Without the mod:
 
 - **Registered vehicles are on file only with Sunshine.** They aren't on the spaces and can't be delivered.
-- **Money already spent stays spent**, as with any purchase in the game.
+- **Money already spent stays spent**, as with any purchase in the game. BuckMe's history shows those payments as
+  unknown transactions.
 - Nothing else changes: no messages, contacts or map markers are left behind.
 
 ## Known limits
 
+- **Marv is always last in the phone's Messages and Contacts**, not sorted in with the rest, and his conversation shows as
+  unread after you load a save until you open it. VISE can't do either yet.
 - **Things you store in a Sunshine vehicle's trunk aren't saved.** Load a save and the trunk is empty. The same can
   happen when Sunshine puts a vehicle away and brings it back. Take out anything you want to keep first. Your
   Loadout isn't affected: it's yours, not the car's.
@@ -200,6 +204,10 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.15.1:** Marv texts you for real. With VISE 0.9.8 or later his messages pop up like any other text, Up opens the
+  conversation, and he's in your phone's Messages and Contacts. None of it is written to your save. With an older VISE he
+  keeps to the Sunshine app. Payments and refunds now go through BuckMe's own transactions (VISE 0.9.7 or later), which
+  keeps ATMs and other BuckMe purchases working after you pay Sunshine. At Rafi's, Remove Tracker & Register is one payment.
 - **0.15.0:** leave them anywhere. Your last two cars, and your last motorcycle, boat, helicopter and plane, stay where you
   leave them, trunk and all, each with its own marker, and through saves (the trunk's contents don't survive a load, see
   Known limits). The game no longer builds a second copy of a Sunshine vehicle on top of the real one. Repair or Replace a

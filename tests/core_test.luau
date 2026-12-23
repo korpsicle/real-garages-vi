@@ -480,6 +480,27 @@ do
 	check(Messages.render({ id = "gone", read = "u" }, ctx) == nil, "an unknown message isn't shown")
 	local l = Messages.render({ id = "listed_a", read = "u" }, ctx)
 	check(l ~= nil and string.find(l.text, "Lot A. Nice. Details", 1, true) ~= nil, "a listing carries the lot's blurb")
+
+	-- the phone's own conversation: bubbles of at most 240 bytes, nothing lost, the newest 16
+	check(#Messages.bubbles("Short.", 240) == 1, "a short text is one bubble")
+	local drv = Messages.render({ id = "driver", read = "u" }, ctx)
+	local parts = Messages.bubbles(drv.text, 240)
+	local fits, ends = true, true
+	for i, p in parts do
+		if #p > 240 then fits = false end
+		if i < #parts and not string.find(p, "[%.%?!]$") then ends = false end
+	end
+	check(#parts >= 3 and fits and ends, "a long text breaks after sentences")
+	check(table.concat(parts, " ") == drv.text, "and loses nothing")
+	check(#Messages.bubbles(string.rep("x", 500), 240) == 3, "a text without spaces still fits")
+	local many = {}
+	for i = 1, 20 do table.insert(many, "Text " .. i .. ".") end
+	local th = Messages.thread(many, 240, 16)
+	check(#th == 16 and th[1] == "Text 5." and th[16] == "Text 20.", "a conversation keeps the newest, in order")
+	table.insert(many, drv.text)
+	th = Messages.thread(many, 240, 16)
+	check(#th <= 16 and th[#th] == parts[#parts] and string.sub(th[1], 1, 5) == "Text ", "and whole messages only")
+	check(#Messages.thread({}, 240, 16) == 0, "no messages, no conversation")
 end
 
 

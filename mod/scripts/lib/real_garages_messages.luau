@@ -2,8 +2,8 @@
 --
 -- A message arrives when its condition holds on the ledger, after its delay, so it lands like a text a while after
 -- what prompted it. What has arrived is kept in the ledger ("msg" records, real_garages_core), so it rolls back with
--- the save like everything else, and nothing is written to the phone's own Messages: removing the mod leaves the
--- phone as it was. The words are here, not in the save, so they can be reworded at any time.
+-- the save like everything else. The phone's own Messages shows them too (real_garages_chat), from memory only: nothing is
+-- written to the game's saved messages, and removing the mod leaves the phone as it was. The words are here, not in the save, so they can be reworded at any time.
 --
 -- Each message: id (one word; per-lot ones end in _<lot id>), delay in seconds, preview (the notice's line and the
 -- inbox's preview), text (the whole message), link (a screen of the app: "market", "lot/<lot id>", "car/<id>",
@@ -229,6 +229,41 @@ function Messages.render(rec: { id: string, read: string, param: string? }, ctx:
 		preview = fill(m.preview, rec.param, lot, ctx), text = fill(m.text, rec.param, lot, ctx),
 		link = if m.link and (not m.param_lot or lot) then fill(m.link, rec.param, lot) else nil,
 	}
+end
+
+-- A text as the phone's Messages takes it: pieces of at most max bytes, broken after a sentence, else between words.
+function Messages.bubbles(text: string, max: number): { string }
+	local out = {}
+	local rest = text
+	while #rest > max do
+		local cut = nil
+		for i = max, 1, -1 do
+			-- a sentence ends here: its mark, then a space
+			if string.sub(rest, i + 1, i + 1) == " " and string.find(string.sub(rest, i, i), "[%.%?!]") then cut = i; break end
+		end
+		if not cut then
+			for i = max, 1, -1 do if string.sub(rest, i + 1, i + 1) == " " then cut = i; break end end
+		end
+		local at = cut or max
+		table.insert(out, string.sub(rest, 1, at))
+		rest = string.gsub(string.sub(rest, at + 1), "^ +", "")
+	end
+	if rest ~= "" then table.insert(out, rest) end
+	return out
+end
+
+-- A conversation from its messages, oldest first: the newest that fit in keep bubbles, whole messages only.
+function Messages.thread(texts: { string }, max: number, keep: number): { string }
+	local groups, n = {}, 0
+	for i = #texts, 1, -1 do
+		local b = Messages.bubbles(texts[i], max)
+		if n + #b > keep then break end
+		n += #b
+		table.insert(groups, 1, b)
+	end
+	local out = {}
+	for _, b in groups do for _, line in b do table.insert(out, line) end end
+	return out
 end
 
 return Messages

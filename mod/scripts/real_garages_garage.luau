@@ -196,9 +196,10 @@ local function reg_offer(h: string): any
 	return if ok and type(o) == "table" then o else nil
 end
 
-local function reg_register(h: string, lot_id: string, cut: boolean): any
+-- tracker: Rafi's price for taking the tracker out, paid together with the fee (nil: there is none).
+local function reg_register(h: string, lot_id: string, tracker: number?): any
 	if not vise.exports.has("real_garages.reg_register") then return { ok = false, why = "Sunshine isn't running." } end
-	local ok, r = pcall(vise.exports.call, "real_garages.reg_register", h, lot_id, cut)
+	local ok, r = pcall(vise.exports.call, "real_garages.reg_register", h, lot_id, tracker)
 	if ok and type(r) == "table" then return r end
 	return { ok = false, why = "Sunshine couldn't answer: " .. tostring(r) }
 end
@@ -1717,17 +1718,15 @@ local function tick_shop(dt: number)
 			elseif G.bank() < total then
 				note("Not enough money in the bank: " .. money(total) .. ".")
 			else
-				local cut, paid, pwhy = false, true, nil
-				if s.tracker then
-					paid, pwhy = G.pay(tracker_price(s))
-					if paid then
+				-- one bill for both: two payments in a row, and the bank refuses the second (G.pay)
+				local cut = s.tracker == true
+				local r = reg_register(s.car, l.id, if cut then tracker_price(s) else nil)
+				if r.ok then
+					if cut then
 						G.remove_trackers(s.car)
-						s.tracker, s.clean, cut = false, true, true
+						s.tracker, s.clean = false, true
 						say("tracker removed for " .. money(tracker_price(s)) .. " (with registration)")
 					end
-				end
-				local r = if paid then reg_register(s.car, l.id, cut) else { ok = false, why = pwhy or "Not enough money in the bank." }
-				if r.ok then
 					local papers = garage(s.car) or {}
 					s.keeps, s.reg = true, nil
 					s.book_key = book_key(papers)
@@ -1736,7 +1735,7 @@ local function tick_shop(dt: number)
 						money(r.fee or 0), if cut then " (tracker out: " .. money(tracker_price(s)) .. ")" else ""))
 					say(string.format("registered here at %s, %s, for %s", tostring(r.lot), tostring(r.space), money(r.fee or 0)))
 				else
-					note(if cut then "Rafi: tracker's out, but Marv says: " .. tostring(r.why) else tostring(r.why))
+					note(tostring(r.why))
 					say("registration here failed: " .. tostring(r.why))
 					s.reg = reg_offer(s.car)
 					s.level = 1
@@ -2115,6 +2114,7 @@ local function after_load()
 	set_hud(true)
 	pcall(G.N, "STREAMING::CLEAR_FOCUS", "->")
 	view = nil
+	G.drop_owed()
 	say("a save was loaded: Rafi's starts over (door, trip, swap)")
 end
 
@@ -2210,6 +2210,7 @@ vise.on_tick(function(dt: number)
 	if not recovered then pcall(recover_open_shop) end
 	flush_log()
 	if not vise.native.available() then return end
+	pcall(G.settle, dt)
 	tick_scan()
 	tick_fade(dt)
 	gen_t = (gen_t or 0) + dt

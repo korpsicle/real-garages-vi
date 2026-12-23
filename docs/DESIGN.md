@@ -43,8 +43,8 @@ Uninstalling the mod must leave every save exactly as playable as if the mod had
   last game save) apart from pending state (since then), and promotes pending only when the game saves. Vice Life
   has exactly this gap (its ownership is per game folder and survives a quit without saving): we must not.
 
-Settled in M0 (research/m0-money-values-saves.md): real phone texts stay in the save for good, so Marv writes only in our
-app. The save blob reverts with the save and is kept, unread, when the mod or VISE is gone.
+Settled in M0 (research/m0-money-values-saves.md): the game's own phone texts stay in the save for good, so Marv never
+uses them (his conversation in Messages is VISE's, in memory). The save blob reverts with the save and is kept, unread, when the mod or VISE is gone.
 
 ## Phone app: phone-kit
 The app is a [phone-kit](https://github.com/dazacode/phone-kit) app (MIT OR Apache-2.0, 0.3.0, VISE 0.5.2+, WebView2):
@@ -56,8 +56,11 @@ navigation and shadcn-vi components. Shipped as `scripts/phone_kit/apps/sunshine
   need a spend path (Kerosene's MIT wallet code, or Vice Life's wallet plugin as a separate install).
 - Budgets shared with other mods: 8 added tiles in all, 16 VISE pictures, WebView2 ~300-500 MB while an app is open.
 - Testable without the game: `phone-kit-host.exe --render <app> --demo --pad "down,a"` writes frames to disk.
-- **No real phone texts:** VISE can write them, but the save keeps them for good. The lawyer's messages live **inside
-  our app** (an inbox screen), announced with the game's notice.
+- **Marv's texts** live in our app's inbox and, since 0.15.1 with VISE 0.9.8+, in the phone's own Messages: a bubble when
+  one comes in, Up opens his conversation, and he has a row in Contacts. VISE keeps all of it in memory, so it isn't in the
+  save and is rebuilt from the ledger after each load. `VISE::_ADD_TEXT_MESSAGE` stays banned: what it writes, the save
+  keeps for good. Opening the conversation marks everything read in the app too. Links to a screen exist only in the app.
+  With an older VISE: the app's inbox and the game's card notice, as before.
 
 ## Onboarding: forming the LLC
 1. **First contact.** After loading a save with the mod installed (and once the phone is available in the story), a
@@ -71,7 +74,8 @@ navigation and shadcn-vi components. Shipped as `scripts/phone_kit/apps/sunshine
    then registration and the fleet once a lot is owned.
 4. **Once only per save.** The LLC is part of that save's state, like everything else the mod records.
 
-Decided: Marv is messages only (no phone contact), the fee is $25,000, and his first message comes as soon as a story
+Decided: Marv is messages only, no calls (he's in Contacts since 0.15.1: the objection was the save, and VISE's contacts
+aren't in it), the fee is $25,000, and his first message comes as soon as a story
 save is loaded.
 
 ## Goal
@@ -126,6 +130,7 @@ native can do. The rest of the mod works without the plugins. `mod/scripts/` is 
 | `lib/real_garages_core.luau` | The ledger and its rules (encode/decode, slots, fees). No game calls; `tests/core_test.luau`. |
 | `lib/real_garages_looks.luau` | Looks: pack, id, the append-only store. No game calls; tested with the core. |
 | `lib/real_garages_messages.luau` | Marv's messages and when each arrives. No game calls. |
+| `lib/real_garages_chat.luau` | Marv in the phone's own Messages and Contacts (VISE 0.9.8+). |
 | `lib/real_garages_versionlist.luau` | Reads a model's presets and standouts out of `_versions`. No game calls. |
 | `lib/real_garages_game.luau` | Thin wrappers over game natives (vehicles, looks, money). |
 | `lib/real_garages_data.luau` | Everything to tune: fees, refusals, lots and their slots, Rafi's prices. |

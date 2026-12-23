@@ -597,19 +597,74 @@ function G.bank(): number
 	return N("VISE::_ADD_CASH", "u32,i64->i64", G.BANK, 0)
 end
 
+-- VISE 0.9.7+ books through BuckMe's own transactions. _ADD_CASH writes the balance past the game's books, and VISE's docs
+-- say the game then refuses BuckMe (ATMs, purchases charged to it) until the next load: only for an older VISE.
+local function buckme(): boolean
+	local dok, debit = pcall(vise.native.resolve, "VISE::_BANK_DEBIT")
+	local cok, credit = pcall(vise.native.resolve, "VISE::_BANK_CREDIT")
+	return dok and cok and debit ~= nil and debit ~= false and credit ~= nil and credit ~= false
+end
+
+-- One payment at a time: the game books a debit a moment later, and until then VISE refuses the next one (-1, nothing
+-- taken). So never pay twice in one frame; add the sums up.
 function G.pay(amount: number): (boolean, string?)
 	if amount == 0 then return true, nil end -- everything_free in the settings file
 	local before = G.bank()
 	if before < 0 then return false, "The bank can't be reached right now." end
 	if amount > before then return false, "Not enough money in the bank." end
+	if buckme() then
+		-- the balance still shows the old figure right after: only the return value counts
+		local took = N("VISE::_BANK_DEBIT", "i64->i64", amount)
+		if took == amount then return true, nil end
+		if took == 0 then return false, "Not enough money in the bank." end
+		vise.log("[real-garages] the bank didn't take $" .. amount .. " (" .. tostring(took) .. ")")
+		return false, "The bank's busy. Try again in a moment."
+	end
 	local after = N("VISE::_ADD_CASH", "u32,i64->i64", G.BANK, -amount)
 	if after ~= before - amount then return false, "The bank didn't take the payment." end
 	return true, nil
 end
 
-function G.refund(amount: number)
-	pcall(N, "VISE::_ADD_CASH", "u32,i64->i64", G.BANK, amount)
+-- Refunds the bank couldn't take yet: tried again by G.settle, and after OWED_MAX_S put on the balance the old way, so
+-- the money is never lost. A load drops them (G.drop_owed): the payment rolled back with the save.
+local OWED_EVERY_S, OWED_MAX_S = 0.5, 30.0
+local owed: { { amount: number, t: number } } = {}
+local owed_t = 0
+
+-- Pays in; true once it's settled.
+local function credit(amount: number): boolean
+	local ok, got = pcall(N, "VISE::_BANK_CREDIT", "i64->i64", amount)
+	if not ok or type(got) ~= "number" or got < 0 then return false end
+	if got < amount then vise.log("[real-garages] refund of $" .. amount .. ": the bank had room for $" .. got) end
+	return true
 end
+
+function G.refund(amount: number)
+	if amount <= 0 then return end
+	if not buckme() then
+		pcall(N, "VISE::_ADD_CASH", "u32,i64->i64", G.BANK, amount)
+	elseif not credit(amount) then
+		table.insert(owed, { amount = amount, t = 0 })
+	end
+end
+
+function G.settle(dt: number)
+	if #owed == 0 then return end
+	for _, o in owed do o.t += dt end
+	owed_t += dt
+	if owed_t < OWED_EVERY_S then return end
+	owed_t = 0
+	local o = owed[1]
+	if credit(o.amount) then
+		table.remove(owed, 1)
+	elseif o.t >= OWED_MAX_S then
+		table.remove(owed, 1)
+		pcall(N, "VISE::_ADD_CASH", "u32,i64->i64", G.BANK, o.amount)
+		vise.log("[real-garages] refund of $" .. o.amount .. " put on the balance directly: the bank kept refusing it")
+	end
+end
+
+function G.drop_owed() owed = {} end
 
 -- The car's look ---------------------------------------------------------------------------------------------
 

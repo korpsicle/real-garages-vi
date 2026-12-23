@@ -119,7 +119,15 @@ and after each step glance at the app and at `vise.log`.
 28. **The game's copy** (0.15.0). Use a boat, leave it, go a mile off, come back and stay two minutes: one boat, whole,
     all along. The same with a car that has a bag in its trunk (still there) and with a plane. A street car you leave still
     behaves as in the plain game. The log says "clearing it" if a copy came. A minute later your boat can be damaged again.
-29. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
-    messages in the phone's own Messages, no stray markers. Put the mod back: everything is as it was.
+29. **The bank** (0.15.1). Pay for something in the app, then use an ATM and buy something charged to BuckMe: both work. Buy
+    three parts at Rafi's quickly one after another: each is charged once. Factory look: the money comes back once. Register
+    a car with a tracker there: one charge for both, the tracker gone. Call off a paid delivery: refunded.
+30. **Marv in the phone** (0.15.1, VISE 0.9.8+). When a text comes in: the game's message bubble with his picture and the
+    phone's sound. Up while it shows: his conversation, long texts whole, over several bubbles; Back works. The app shows them read.
+    Later, Messages lists Marv, the game's own conversations still open and are right. Pick him in Contacts: a notice, no call. A
+    text that comes due with the phone out waits till it's away. Load another save: only that save's texts. With an older
+    VISE: the card notice.
+31. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Marv in
+    the phone's Messages or Contacts, no stray markers. Put the mod back: everything is as it was.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

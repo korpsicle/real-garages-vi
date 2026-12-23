@@ -1,9 +1,15 @@
 # M0: money, vehicle values, which save (desk research 2026-12-17)
 
 ## Spending money
+- **VISE 0.9.7+: `VISE::_BANK_DEBIT` / `_BANK_CREDIT` (`i64->i64`), first choice since 0.15.1** (VISE's cookbook and `core/src/cash.cpp`
+  at v0.9.8). They go through BuckMe's own transactions. `_ADD_CASH` on the bank writes the balance past the game's
+  books, and VISE says the game then refuses BuckMe transactions (ATMs, purchases charged to it) until the next load.
+  - Debit: all or nothing. The amount = taken, 0 = not enough, -1 = nothing taken: the inventory is loading, or the last debit
+    isn't booked yet (2 s at most). So two payments in one frame fail on the second: one bill (Rafi's tracker + registration).
+  - Credit: returns what fitted under the cap, -1 = not now. The balance reads old right after either.
 - **VISE `VISE::_ADD_CASH` (bucket, delta) -> balance**: books cash or bank through the game's inventory code from
   Luau; negative delta spends; -1 when the inventory isn't there (e.g. during a load). VISE also updates the HUD's
-  copy of the totals. Build 1.0.2.1 only; check `vise.native.resolve("VISE::_ADD_CASH")`. **First choice.**
+  copy of the totals. Build 1.0.2.1 only; check `vise.native.resolve("VISE::_ADD_CASH")`. First choice until 0.15.1, now for an older VISE only.
   (VISE luau-cookbook, "Data in the Player's Saves" section's neighbour.)
 - Vice Life's wallet plugin (`Mishkile/vice-life` `wallet\`, **MIT**, unlike the rest of Vice Life): charges with the
   game's own remove-by-guid transaction, journal written before money moves. Fallback / reference.
@@ -56,3 +62,8 @@
   the test save (`SARC0001`, with our blob), saved over it: data and header rewritten (14:26), our blob kept
   untouched (same 42-byte atom from 14:13, still in the manifest). The plain game carries unknown atoms. **Pass.**
 - Note: the load menu shows saves by name and date, not by container number; `SARC0001` was the test save shown as "#1".
+
+## Uninstall test for 0.15.1 (2026-12-22): Marv in the phone, payments through BuckMe
+- Saved by hand and by autosave with Marv in Messages and Contacts; all of the mod's files out, VISE 0.9.8 kept. No Marv, no app, no
+  markers, the rest normal (user). Saved over it without the mod: our blob byte for byte the same (hash). **Pass.**
+- What stays: BuckMe's history lists our payments as unknown transactions. Real spending, so expected.
