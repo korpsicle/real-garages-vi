@@ -287,7 +287,7 @@
       <button class="row" id="to-tools"><span class="ic"><span data-svg="info"></span></span>
         <div class="tx"><div class="t" id="tools-t">About</div><div class="d" id="tools-d">Activity, version</div></div><span class="chev" data-svg="chev"></span></button>
     </div>
-    <div class="about" id="about">korpsicle/real-garages-vi v0.14.0</div>
+    <div class="about" id="about">korpsicle/real-garages-vi v0.15.0</div>
   </section>
 
   <!-- Lots for sale -->
@@ -382,7 +382,7 @@
 <div class="toast" id="toast" hidden></div>
 
 <script>
-  const VERSION = '0.14.0'; // keep in step with the repo's VERSION file
+  const VERSION = '0.15.0'; // keep in step with the repo's VERSION file
   const $ = (id) => document.getElementById(id);
   const dollars = (n) => '$' + Number(n).toLocaleString('en-US');
   const price = (n) => (Number(n) === 0 ? 'Free' : dollars(n));
@@ -771,7 +771,7 @@
         const q = c.quote || {};
         setText($('car-spent'), dollars(c.spent || 0));
         setText($('car-cond'), q.damage > 0 ? (q.damage >= 95 ? 'Wrecked' : `${100 - q.damage}%`) : 'Like new');
-        setText($('car-deliver'), ({ repair: 'Repair', replace: 'Replace' }[q.action] || 'Deliver to me') + ' · ' + (q.free ? 'free run' : price(q.total || 0)));
+        setText($('car-deliver'), ({ repair: 'Repair', replace: 'Replace', rebuild: 'Rebuild' }[q.action] || 'Deliver to me') + ' · ' + (q.free ? 'free run' : price(q.total || 0)));
         // near you it's fixed or replaced on the spot, else delivered; aircraft fly in and are never delivered
         show($('car-deliver'), !!q.action && c.coming == null && !(q.action === 'deliver' && c.state === 'with_you'));
         setText($('car-gps'), c.state === 'parked' ? `Set GPS to ${c.space || 'its space'}` : 'Set GPS to it');
@@ -781,12 +781,13 @@
           delivered: 'Waiting for you nearby, marked on your map.',
           parked: isAir(c) ? 'Waiting where you left it. Sunshine doesn\'t deliver aircraft: you fly it out.'
             : 'Waiting on its space. Get in and drive it away whenever you like.',
-          with_you: isAir(c) ? 'Set it down on a free spot at its helipad or hangar to put it away, or leave it anywhere: Sunshine collects it once you\'ve moved on.'
-            : 'Bring it back to a free space at your lot to park it, or leave it anywhere: Sunshine collects it once you\'ve moved on.',
-          out: 'Sunshine collects it once you\'re in another vehicle and a quarter mile away from it.',
+          with_you: isAir(c) ? 'Set it down on a free spot at its helipad or hangar to put it away, or leave it anywhere: it stays there, marked on your map.'
+            : 'Bring it back to a free space at your lot to park it, or leave it anywhere: it stays there, marked on your map.',
+          out: isBoat(c) || isAir(c) || isBike(c) ? `It stays where you left it, marked on your map, until you use another ${isBoat(c) ? 'boat' : isHeli(c) ? 'helicopter' : isAir(c) ? 'plane' : 'motorcycle'} of yours.`
+            : `It stays where you left it, marked on your map. Sunshine leaves ${s.keep || 2} cars out: one more, and the one you haven\'t used the longest goes back to its space.`,
           home: 'Sunshine is bringing it back to its space.',
           wrecked: q.action === 'replace' ? 'Sunshine can replace it right here, with its paint and parts.'
-            : isAir(c) ? 'Go to it to have it replaced. Sunshine doesn\'t deliver aircraft.'
+            : isAir(c) ? 'Sunshine can rebuild it, with its paint and parts, and put it back on its space.'
             : 'Have it delivered: it comes back rebuilt, with its paint and parts.',
         }[c.state] || '');
       }
@@ -932,16 +933,26 @@
       if (await act('ssr.deliver', [c.id])) phone.close(); // the phone goes away for the look at the sky
       return;
     }
+    if (q.action === 'rebuild') {
+      if (!q.free && q.total > 0) {
+        const ok = await confirmSheet({ k: 'Sunshine Repairs', t: `Rebuild the ${c.title}?`,
+          d: `Back on its space at ${c.lot_name}, with its paint and parts.`, amount: q.total, yes: 'Pay & Rebuild' });
+        if (!ok) return;
+      }
+      act('ssr.deliver', [c.id], `Your ${c.title} is back on its space.`, 'Rebuilt.');
+      return;
+    }
     if (!q.free && q.total > 0) {
       const parts = [`Delivery ${price(q.delivery)} (${q.miles} mi)`];
       if (q.repair > 0) parts.push(`repairs ${dollars(q.repair)}`);
       const ok = await confirmSheet({ k: 'Sunshine Delivery', t: `Deliver the ${c.title}?`,
-        d: parts.join(' + ') + (q.total ? '. Cash to the driver. Brought' : '. Brought') + ' to a road near you and marked on your map.', amount: q.total, yes: q.total ? 'Pay & Deliver' : 'Deliver' });
+        d: parts.join(' + ') + (q.total ? '. Cash to the driver. Brought' : '. Brought') + ' to a road near you and marked on your map.' + (c.sends ? ` Your ${c.sends} goes back to its space.` : ''), amount: q.total, yes: q.total ? 'Pay & Deliver' : 'Deliver' });
       if (!ok) return;
     }
     const dr = last.driver;
-    act('ssr.deliver', [c.id], q.free ? `${dr.name} is bringing your ${c.title}.` : `Your ${c.title} is on its way.`,
+    const sent = act('ssr.deliver', [c.id], q.free ? `${dr.name} is bringing your ${c.title}.` : `Your ${c.title} is on its way.`,
       q.free ? `${dr.name} is on the way.` : 'Delivery on its way.');
+    if (c.sends && await sent) phone.close(); // another goes home behind the look at the sky
   });
   $('car-cancel').addEventListener('click', async () => {
     const c = last && last.cars.find((x) => String(x.id) === route().id);

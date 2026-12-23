@@ -75,6 +75,40 @@ do
 	check(junk ~= nil and junk.cars[1].ver == nil, "a bad version is ignored, the car kept")
 end
 
+-- vehicles left out: the order they were used in, where they stand, and which one goes home
+do
+	local s = Core.new()
+	for i = 1, 4 do
+		table.insert(s.cars, { id = i, model = "0xC5DFEB180225A12A", lot = "airstrip", slot = i, state = if i == 4 then "parked" else "out" })
+	end
+	s.next = 5
+	check(Core.next_home(s, 3, 0) == nil and (Core.next_home(s, 3, 1) :: any).id == 1, "room for three, a fourth sends one home")
+	check(Core.touch(s, s.cars[1]) and not Core.touch(s, s.cars[1]), "touch: once, then it's already the last used")
+	check((Core.next_home(s, 2, 0) :: any).id == 2, "never touched goes first")
+	Core.touch(s, s.cars[2]); Core.touch(s, s.cars[3])
+	check((Core.next_home(s, 2, 0) :: any).id == 1, "then the one used longest ago")
+	check((Core.next_home(s, 2, 0, 1) :: any).id == 2, "never the one you're in")
+	local odd = function(c) return c.id % 2 == 1 end
+	check(Core.next_home(s, 2, 0, nil, odd) == nil and (Core.next_home(s, 1, 0, nil, odd) :: any).id == 1, "each kind has its own count")
+	check(Core.next_home(s, 0, 0, nil) ~= nil and Core.next_home(s, 5, 0) == nil, "limits")
+	Core.touch(s, s.cars[1])
+	s.cars[1].pos = { -1157.54, 89.45, 1.1, -3.14 }
+	local text = Core.encode(s)
+	local t = Core.decode(text) :: Core.State
+	local order = {}
+	for _, c in Core.out_cars(t) do table.insert(order, c.id) end
+	check(table.concat(order, ",") == "2,3,1", "the order survives the save")
+	local p = t.cars[1].pos :: any
+	check(p and math.abs(p[1] + 1157.5) < 0.11 and p[4] == -3.14 and t.cars[2].pos == nil, "where it stands survives the save")
+	check(Core.encode(t) == text, "out records round trip")
+	local u = Core.copy(t)
+	check((u.cars[1].pos :: any)[2] == p[2] and u.cars[1].pos ~= p and u.cars[1].used == t.cars[1].used, "copied")
+	t.cars[1].state = "parked"
+	check(not string.find(Core.encode(t), "out 1 ", 1, true), "a parked one has no out record")
+	local old = Core.decode("RGVI 1\ncar 4 0xC5DFEB180225A12A airstrip 1 o - -\nout 9 1 2 3 4\nout x") :: Core.State
+	check(old.cars[1].state == "out" and old.cars[1].used == nil, "an older ledger, and out records for no car, read fine")
+end
+
 -- the ledger fits: 60 cars stay inside the blob
 do
 	local s = Core.new()
@@ -103,6 +137,9 @@ do
 		end
 		if #lot.name > #longest then longest = lot.name end
 	end
+	local out_max = 1 -- one more than may stay, for a moment
+	for _, n in Data.keep_out do out_max += n end
+	for i = 1, out_max do s.cars[i].used, s.cars[i].pos = i, { -1234.5, -1234.5, 123.4, -3.14 } end
 	s.next = 9999
 	-- the parameters Marv's messages really carry: a lot's id (first_lot), a car's name (first_car, armed_*), else none
 	local LONG_CAR = "Enforcer Coquette Standout X" -- longer than any car name the game has

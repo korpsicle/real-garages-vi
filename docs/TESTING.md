@@ -89,24 +89,37 @@ and after each step glance at the app and at `vise.log`.
 20. **Long vehicles at Rafi's** (0.14.0). A Taco Van (9.0 m) goes up to the roof, sits clear of everything there, and
     comes back lined up along the alley, clear of the walls, without the door taking it in again. A car or a Mule still
     comes back facing out of the door.
-21. **Armor** (after 0.14.0). With `armored_vehicles=no`, Rafi has no Armor group. Set it to yes and
+21. **Armor** (0.15.0). With `armored_vehicles=no`, Rafi has no Armor group. Set it to yes and
     restart. At Rafi's in a car, a truck and a motorcycle: Armor lists Body Armor (4 levels), Bulletproof
     Tires and Bulletproof Glass, only the tires on the motorcycle, and nothing says WON'T FIT. Buy them and shoot the tires,
     windows and body, next to the same car without. Park it, load the save: still on. Back to Factory Look takes them off and
     pays them back.
-22. **Rafi's book per playthrough** (after 0.14.0). Buy a part, then load a save from another playthrough: its cars don't show
+22. **Rafi's book per playthrough** (0.15.0). Buy a part, then load a save from another playthrough: its cars don't show
     that spending at Back to Factory Look. Go back: it's still there.
-23. **Settings file** (after 0.14.0). Delete `plugins\real-garages-vi.ini` and start the game: it's back, both settings no, and
+23. **Settings file** (0.15.0). Delete `plugins\real-garages-vi.ini` and start the game: it's back, both settings no, and
     prices are normal. With `everything_free=yes`: lots, Deliver to me, and everything at Rafi's say Free, and the bank
     balance doesn't move. Back to no: the prices are back. Something bought before still refunds what it cost; something had
     for free refunds nothing.
-24. **Repair, replace, deliver** (after 0.14.0). Beside an undamaged car: no button. Damage it: Repair, with a price; the
+24. **Repair, replace, deliver** (0.15.0). Beside an undamaged car: no button. Damage it: Repair, with a price; the
     phone goes away, the view tilts up at the sky and back, and the car is whole. Sitting in it works too, moving doesn't.
     Blow it up: Wrecked, and Replace: same shot, and a new one stands there with its paint, parts and armor, the wreck gone,
     one car and not two. Leave a damaged or wrecked one over 500 ft away: Deliver to me, and it comes repaired.
-25. **Notices at Rafi's** (after 0.14.0). The line under the list shows in full, over several lines, also for a car that isn't
+25. **Notices at Rafi's** (0.15.0). The line under the list shows in full, over several lines, also for a car that isn't
     registered. In a registered car, Presets warns that a preset takes armor off.
-26. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
+26. **Vehicles stay where you leave them** (0.15.0). Have a van delivered, put something in its trunk and leave it. Take a
+    car, drive over a mile away: the van's marker stays, orange with its kind and name (your last car has the game's own marker
+    too). Have the van delivered: `vise.log` says
+    "the same car, moved", and the trunk still has it. Leave both, have a third delivered: the view tilts up, the one used
+    longest ago is off the map and on its space, and the other hasn't moved. Drive a third off a lot instead: no look at the
+    sky, the oldest goes once you're away from it. Leave a motorcycle, a boat, a helicopter and a
+    plane out besides two cars: all six stay, one of each, also the ones you used last of their kind. A second boat sends the first home once you've been in the second. Save, load:
+    both markers are back, and each vehicle is there about 20 s after you reach it. Never two of one.
+27. **Rebuild an aircraft** (0.15.0). Blow up a plane or helicopter that's out, go over 500 ft away: its page says Wrecked
+    and Rebuild. Press it: Parked, and one whole aircraft on its space with its paint and parts, no wreck left behind.
+28. **The game's copy** (0.15.0). Use a boat, leave it, go a mile off, come back and stay two minutes: one boat, whole,
+    all along. The same with a car that has a bag in its trunk (still there) and with a plane. A street car you leave still
+    behaves as in the plain game. The log says "clearing it" if a copy came. A minute later your boat can be damaged again.
+29. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Sunshine
     messages in the phone's own Messages, no stray markers. Put the mod back: everything is as it was.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

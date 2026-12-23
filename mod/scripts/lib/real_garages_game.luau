@@ -51,6 +51,16 @@ function G.current_vehicle(): string?
 	return if G.exists(v) then v else nil
 end
 
+-- The world is there to be looked at: you exist, and there's no loading screen or black screen.
+function G.world_ready(): boolean
+	if not G.exists(G.me()) then return false end
+	for _, name in { "CAMERA::IS_SCREEN_FADED_OUT", "DLC::GET_IS_LOADING_SCREEN_ACTIVE" } do
+		local ok, on = pcall(N, name, "->b")
+		if ok and on == true then return false end
+	end
+	return true
+end
+
 function G.last_vehicle(): string?
 	local v = N("PLAYER::GET_PLAYERS_LAST_VEHICLE", "->h")
 	return if G.exists(v) then v else nil
@@ -58,18 +68,24 @@ end
 
 -- GET_CLOSEST_VEHICLE flags that find boats (70 and 0 never return one; tested on a Shasa, 2026-12-18).
 G.BOAT_FLAGS = 12294
--- ... and aircraft: 70 + 16384 (the aircraft lab on a Shamal, 2026-12-19: only flag sets with 16384 found it; 70,
--- 0 and 12294 alone didn't).
-G.AIR_FLAGS = 16454
+-- ... and aircraft: 70, 16384 for planes and 8192 for helicopters. The search's own filter (0x144AAD3A0, research/m0-lot.md)
+-- lets a type through only with its flag. A Valkyrie isn't found even so (2026-12-22: another was made at each visit), so
+-- an aircraft search that comes up empty looks through the game's nearby list too (near_vehicles, which reaches 50-60 m).
+G.AIR_FLAGS = 24646
 
 -- Every GET_CLOSEST_VEHICLE goes through here. The game's search can fault inside itself on a vehicle that's half
 -- made or half gone (a null component, on the boat and aircraft flag paths: two faults, then the game crashed at the
 -- Manatee marina, 2026-12-20). A flag set that faults once isn't used again this session.
 local bad_flags: { [number]: boolean } = {}
+-- A boat being made is what it faults on: twice on 2026-12-22 the search ran a frame after the create, and the game hung
+-- on a black screen or crashed. So no boat or aircraft search for a moment after we make anything.
+-- now: seconds, counted by the entry script (VISE gives scripts no os.clock).
+G.now, G.created_t, G.CREATE_REST_S = 0, -10, 1.0
 G.on_search_fault = nil :: ((flags: number, err: string) -> ())?
 
 local function closest(x: number, y: number, z: number, r: number, model: any, flags: number): string?
 	if bad_flags[flags] then return nil end
+	if flags >= 4096 and G.now - G.created_t < G.CREATE_REST_S then return nil end
 	local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, r, model, flags)
 	if not ok then
 		bad_flags[flags] = true
@@ -79,10 +95,52 @@ local function closest(x: number, y: number, z: number, r: number, model: any, f
 	return if G.exists(v) then v else nil
 end
 
+-- Every vehicle within about 60 m of you, whatever its kind (the game's own nearby list).
+function G.near_vehicles(): { string }
+	local out, list = buffer.create(64), {}
+	if not pcall(N, "PED::GET_PED_NEARBY_VEHICLES", "h,buf->", G.me(), out) then return list end
+	local arr = buffer.readu32(out, 0) + buffer.readu32(out, 4) * 4294967296
+	local head = if arr > 65536 then vise.memory.read(arr, 0x28) else nil
+	if not head then return list end
+	local count = buffer.readu32(head, 0x08)
+	if count == 0 or count > 64 or buffer.readu32(head, 0x10) ~= 16 then return list end
+	local data = vise.memory.read(arr + 0x28, count * 16)
+	if not data then return list end
+	for i = 0, count - 1 do
+		local h = buffer.readstring(data, i * 16, 16)
+		if G.exists(h) then table.insert(list, h) end
+	end
+	return list
+end
+
+local function nearest_listed(x: number, y: number, z: number, r: number, model: string?): string?
+	local best, best_d = nil, r
+	for _, h in G.near_vehicles() do
+		if model == nil or G.model(h) == model then
+			local vx, vy, vz = G.pos(h)
+			local d = G.dist(x, y, z, vx, vy, vz)
+			if d <= best_d then best, best_d = h, d end
+		end
+	end
+	return best
+end
+
+-- Which searches find this vehicle where it stands (dev tools): the flag sets, of a few, that return it.
+function G.found_by(h: string): string
+	local x, y, z = G.pos(h)
+	local out = {}
+	for _, flags in { 70, 71, 8262, 8263, 16454, 24646, 24647 } do
+		local ok, v = pcall(N, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 3.0, G.model(h), flags)
+		if ok and v == h then table.insert(out, tostring(flags)) end
+	end
+	return if #out > 0 then table.concat(out, " ") else "none"
+end
+
 -- A car of this model within r metres of a point (cars we created included). flags: the search's flags (boats and
 -- aircraft need their own); nil for cars.
 function G.car_at(x: number, y: number, z: number, r: number, model: string, flags: number?): string?
 	return closest(x, y, z, r, model, flags or G.NEAREST_FLAGS)
+		or (if flags == G.AIR_FLAGS then nearest_listed(x, y, z, r, model) else nil)
 end
 
 -- A car registered the game's way: the game sets decorator 0x05C88851 on it when it brings one out (trace,
@@ -111,6 +169,7 @@ function G.any_car_at(x: number, y: number, z: number, r: number, extra: number?
 			if best_d == nil or d < best_d then best, best_d = v, d end
 		end
 	end
+	if not best and extra == G.AIR_FLAGS then best = nearest_listed(x, y, z, r, nil) end
 	return best
 end
 
@@ -143,6 +202,11 @@ end
 -- no longer ours, left as it is (frozen stays frozen): the game may clean it up
 function G.forget(h: string)
 	pcall(N, "ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", buf(h))
+end
+
+-- Can't be damaged, or can again. Lasts as long as the vehicle; never saved.
+function G.guard(h: string, on: boolean)
+	pcall(N, "ENTITY::SET_ENTITY_INVINCIBLE", "h,b->", h, on)
 end
 
 function G.release(h: string) -- an ordinary game car again: the game may keep it or clean it up
@@ -521,6 +585,7 @@ end
 
 function G.create(model: string, x: number, y: number, z: number, h: number): (string, string?)
 	local ok, taken = pcall(N, "VISE::_CREATE_VEHICLE", "u64,v3,f32->i32", model, x, y, z, h)
+	if ok and taken == 1 then G.created_t = G.now end
 	if ok and taken == 0 then return "wait", nil end
 	if ok and taken == 1 then return "asked", nil end
 	return "refused", tostring(taken)

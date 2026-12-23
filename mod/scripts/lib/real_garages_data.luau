@@ -3,10 +3,15 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.14.0", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.15.0", -- keep in step with the repo's VERSION file and the app's footer
 
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,
+
+	-- How many of your vehicles stay out in the world where you leave them, marked on the map, by kind: cars, bikes, boats,
+	-- helicopters, planes. One more of a kind, and the one you've gone longest without using goes back to its space.
+	-- At least 1 each: the game holds on to the last one you used of each kind, and puts a copy back if it's moved away.
+	keep_out = { car = 2, bike = 1, water = 1, heli = 1, plane = 1 },
 
 	-- Phone delivery: a registered vehicle brought to a road near you, repaired on the way.
 	delivery = {

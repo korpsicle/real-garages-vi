@@ -22,6 +22,48 @@ the game clears the old one ("back at the lot") -> come back: one copy on the sl
   `DELETE_VEHICLE` (pointer to the handle) return fine and the car stays, even when it's no longer the last car.
   Only cars we created delete. So the lot leaves a game car alone until the game clears it, then shows its own copy.
 - `PED::RESET_PED_LAST_VEHICLE(player)` runs without an error but the car stays the last car (marker and all).
+- **It's kept per kind** (in game, 2026-12-22; the icons are car, bike, helicopter, plane, boat). Held as a mission car by a
+  script, the vehicle stays when the player goes far, and the game puts its copy back all the same on return: a Comet left
+  while the player flew a jet was a wreck with a second one in the same place (log: "with 1 more like it there"; Sunshine had
+  made none). A LAZER moved home left a second one on the runway. So: release the last one of each kind, hold the others.
+- **Loot doesn't keep a car for good** (in game, 2026-12-22): two stolen cars, one with a bag in its trunk, were both gone after
+  a spree of car thefts ending miles away (when each went isn't known). Our Comet, also with a bag, was still there with it:
+  the same car throughout. It outlived a teleport to a far waypoint while it was the last car and not held; Sunshine held it
+  from the first theft on, which came after the teleport.
+- **An anchored boat, probably the same** (in game, 2026-12-22): a Torlan let go as the last boat, but anchored by Sunshine once it
+  stood still, was a wreck on return with a second Torlan by it. A LAZER and a Comet let go the same way (no anchor) came
+  through. Not the anchor: without it a second Torlan
+  turned up 9 m from ours as the player came near (type 8, same as ours; ours was still the one GET_PLAYERS_LAST_VEHICLE gave).
+  So the game makes its copy even while the real one stands there. Deleted (DELETE_ENTITY took), it made one more on the
+  same visit; that one deleted too.
+- **Don't search for a boat that's being made** (2026-12-22): `GET_CLOSEST_VEHICLE` with the boat flags a frame after
+  `VISE::_CREATE_VEHICLE` faulted at 0x144AAD563 (read of 8), twice: once the screen stayed black, once the game crashed. Both
+  times createwatch 1.0.0 was in, which slowed the create; without it the same steps had worked all evening.
+- **Never call `CLEAR_LAST_DRIVEN_VEHICLE`** (0x142B2A3E0): the name is wrong. The pool it empties (0x14A922EC8) is the game's
+  script instances: `SCRIPT::_IS_INSTANCE_VALID`, `ITEMDATABASE::_GET_INSTANCE_ITEMS`, `MISC::_SET_INSTANCE_STATE` and
+  `SCRIPT::_TRY_BEGIN_SCRIPT_INSTANCE_FOR_GUID` all work on it. Called once in game (2026-12-22): both "last vehicle" calls
+  still gave the Torlan and three more copies came. What it broke in that session isn't known.
+- **What makes the copy: a game script** (in game, 2026-12-22, VISE's tracer on the store, bake and create natives). One
+  `_ADD_VEHICLE_TO_STORED_STATES` (0x144ABDC30: 16-byte handle, flag; returns the state's number, 0 when it can't) around when
+  the Torlan was used, then one `_CREATE_VEHICLE_FROM_SETUP_ASYNC` about every 30 s near it (20:03:37, 20:04:08, 20:04:38).
+  Sunshine logged two copies on that visit and the player saw one more left standing. So deleting copies can't end it. No
+  store or bake call came with the creates, and the create queue's submit (0x144ABE250), hooked earlier, never saw them.
+- **The stored state** (0x14594B040 makes it, 0x141C729D0 fills it; static reading): parts, paint, wheels or doors, damage. No
+  trunk contents seen in it, though a few of its helpers weren't read. Untried: what a copy has in its trunk.
+- **The fix** (in game, 2026-12-22: a Torlan, a Comet, a LAZER and a Valkyrie, no copy of any; the Comet kept its bag): `rgvi-loadout` 2.3.0 hooks
+  0x144ABDC30 and answers 0 for Sunshine's vehicles, as the function does itself for a missing vehicle or a full list. The
+  game's script takes the 0 and at times asks again 30 s later. A street car got its number as usual (A2167F5C); the script went
+  back to asking for the Comet once the player was in that again, and the street car was gone on return, as expected. Left as
+  the very last one, a street car was there on return.
+- The Comet, left at a contested place where the police turned up while the player was away, stood a little way off on return.
+  The log has no move by Sunshine and the game used the same handle for it before and after: the same car. What moved it isn't known.
+- `_SET_VEHICLE_TRACKED_FOR_PLAYER` (0x144A9C040) only sets two flags on the vehicle; what reads them isn't known.
+- **Its marker** (static reading, 2026-12-22): `MAP::GET_BLIP_FROM_ENTITY` (`h,u32->i32`, impl 0x1444D1690) looks up a blip on
+  an entity by style. `HUD::SET_BLIP_SCALE` (impl 0x1444F7DB0), `BLIP_ADD_MODIFIER` (0x1444F8BA0) and `_CLEAR_BLIP`
+  (0x1444F7BF0) take any blip; `REMOVE_BLIP` (0x145E53300) and `_BLIP_SET_STYLE` (0x145AAC6F0) go through the calling
+  script's own resources. So the game's
+  marker could be shrunk under ours; written and dropped untried (user, 2026-12-22: both showing is fine, and a bug could
+  leave one stuck shrunk). Not tried either: see the calls above.
 - **`DELETE_ENTITY` with `h->` (the handle itself, not a pointer) faults inside the game**; VISE caught it, but the
   game hung on the next phone open. Always `buf->`.
 - `DOES_ENTITY_EXIST` lags a frame after a delete: check a second later.
@@ -29,6 +71,11 @@ the game clears the old one ("back at the lot") -> come back: one copy on the sl
 ## Game calls (VISE 0.6.0 names)
 - `VISE::_CREATE_VEHICLE` (u64 model, v3, f32 heading in radians) gives no handle; find the car with
   `VEHICLE::GET_CLOSEST_VEHICLE` (v3, radius, u64 model, **flags 70**; flags 0 doesn't find it).
+- `GET_CLOSEST_VEHICLE`'s flags by vehicle type (the filter, 0x144AAD3A0, reads the type at vehicle +0xFA; static reading,
+  2026-12-22): none of 0x7000 set lets through types 0, 3 and 7 (cars, bikes); 0x1000 type 5 (boats); 0x4000 type 1
+  (planes); 0x2000 types 9 to 11 (helicopters, by elimination). With any of them set, only those types: 16454 finds planes
+  only, 12294 boats and helicopters. All aircraft: 24646,
+  yet a Valkyrie on its pad wasn't found with it (in game, 2026-12-22). `PED::GET_PED_NEARBY_VEHICLES` isn't filtered.
 - `PED::GET_VEHICLE_PED_IS_USING` (`PED::GET_VEHICLE_PED_IS_IN` isn't in VISE's name table).
 - Model hashes are u64, returned as `"0x..."` strings. Check every native with `vise.native.resolve` at load.
 

@@ -13,7 +13,10 @@ stay parked for real: walk up and drive one away, or have it brought to you, fix
   off the books, at three times the price.
 - **Your vehicles stay as you left them:** paint, parts and body damage, on their space, through saves and reloads.
 - **Repair on the spot:** near a damaged vehicle of yours, Repair fixes it where it stands, and a wrecked one is replaced,
-  paint, parts and all.
+  paint, parts and all. A wrecked plane or helicopter can be rebuilt on its space from anywhere.
+- **Leave them anywhere:** your last two cars, and your last motorcycle, boat, helicopter and plane all stay where you left them,
+  each marked on the map: stash a van, take a car to the job, have a helicopter waiting. Take out one more of a kind and the
+  one you haven't used the longest goes back to its space.
 - **Delivery to a road near you** (or open water, for a boat), repaired on the way: $20 plus $30 a mile, plus
   repairs. Or hire Rafi, driver and mechanic, for five free runs a day.
 - **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
@@ -83,7 +86,7 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.14.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.15.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -107,7 +110,8 @@ Version 0.14.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.m
    keeping the folders, and replace any files it asks about. Copy the three files in its `plugins` folder into VISE's
    `plugins` folder (updating? keep your own `real-garages-vi.ini` if you changed it): `rgvi-loadout.asi` puts the game's Loadout in your Sunshine cars' trunks, and `rgvi-jammer.asi`
    is Rafi's tracker jammer. `rgvi-loadout.asi` also builds Rafi's fresh cars for police and other second-kit
-   presets; without it Rafi can't build those and gives your money back. The rest of the mod works without them.
+   presets; without it Rafi can't build those and gives your money back, and
+   the game may put a copy beside a vehicle you left. The rest of the mod works without them.
 4. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
 
 From a copy of this repo instead: `powershell -File tools/install.ps1 -Scripts <game>\scripts`.
@@ -196,9 +200,13 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
-- **Next release** (in the source, not in a download yet): a settings file with `armored_vehicles` and `everything_free`,
-  both off; Repair for a damaged vehicle near you, and Replace for a wrecked one; Rafi's records are kept per playthrough;
-  notices in Rafi's menu show in full, and the Presets page warns that a preset takes armor off.
+- **0.15.0:** leave them anywhere. Your last two cars, and your last motorcycle, boat, helicopter and plane, stay where you
+  leave them, trunk and all, each with its own marker, and through saves (the trunk's contents don't survive a load, see
+  Known limits). The game no longer builds a second copy of a Sunshine vehicle on top of the real one. Repair or Replace a
+  vehicle you're near, on the spot; Rebuild a wrecked plane or helicopter from anywhere. Armor at Rafi's and free
+  everything are there for those who want them, both off, in `real-garages-vi.ini`. Rafi's book is kept per playthrough.
+  Helicopters no longer pile up on their pad, notices in Rafi's menu show in full, and the Presets page warns that a preset
+  takes armor off. Both plugins ship again; only `rgvi-loadout.asi` changed, and it's what stops the copies.
 - **0.14.0:** more at Rafi's, and more trunks. Rafi lists the liveries and parts a model takes but the game's shops
   leave out (72 liveries on the Shifter), and engine and transmission upgrades for land vehicles that never had any
   (Stockade, Mule); some nameless slots have names now (Frame Color, Turn Signal Tint). Vehicles the game gives no

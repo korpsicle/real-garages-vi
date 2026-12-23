@@ -10,9 +10,12 @@
 // Events (VISE event bus, JSON payloads):
 //   rgvi.loadout        in   {"cars":["<32 hex>",..],"bikes":["<32 hex>",..]}: script handles (16 bytes each, as hex)
 //                            of Sunshine vehicles. Cars get all three bits, bikes the Loadout and swap bits (no crate).
+//   rgvi.own            in   {"cars":["<32 hex>",..]}: every Sunshine vehicle in the world, of any kind. The game doesn't
+//                            store these when you leave one, so it puts no copy of it back (2.3.0)
 //   rgvi.loadout.hello  in   any: answered with rgvi.loadout.ready
 //   rgvi.loadout.ready  out  {"version":"..","on":true|false,"parts":true|false,"armored_vehicles":true|false,
-//                            "everything_free":true|false}: the last two from real-garages-vi.ini (2.2.0)
+//                            "everything_free":true|false,"keeps":true|false}: the two before the last from
+//                            real-garages-vi.ini (2.2.0); keeps: rgvi.own works (2.3.0)
 //   rgvi.create.preset  in   {"preset":"XXXXXXXX","x":..,"y":..,"z":..,"h":radians}: the game builds a car from the
 //                            preset, as its own world spawns do (its create, request byte +0x46): a build on another
 //                            mod kit than the model's comes out whole (1.5.0)
@@ -26,6 +29,9 @@
 //                            unused: the law tag stays as the game has it)
 //   rgvi.untagged       out  {"result":1|0|-1}
 //
+// 2.3.0: the game's script for your last vehicle stores its state when you leave it (VEHICLE::_ADD_VEHICLE_TO_STORED_STATES)
+// and builds a copy from that every 30 s while you're near, also with the real one standing there (research/m0-lot.md). For
+// the vehicles in rgvi.own the store answers 0, as it does itself when it has no room; every other vehicle goes to the game.
 // 2.2.0: reads the mod's settings, plugins/real-garages-vi.ini, for the scripts (they can't read files), and makes the
 // file with everything off when it's missing. A setting that isn't yes (or true, on, 1) is off.
 // 2.1.0: vehicles with a trunk door but no trunk (lab 26: the Stockade, Mule and other big ones). The game keeps a trunk
@@ -48,7 +54,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "2.2.0";
+constexpr const char* kVersion = "2.3.0";
 
 // fn 0x1407BA630: entity from a script handle (16 bytes), or null; checks the entity class itself.
 constexpr uint64_t kEntityFromHandleRva = 0x007BA630;
@@ -362,7 +368,7 @@ void resolve()
         g_entity = reinterpret_cast<EntityFromHandleFn*>(base + kEntityFromHandleRva);
         g_lock = reinterpret_cast<LockComponentFn*>(base + kLockComponentRva);
         g_on = true;
-        log("rgvi-loadout 2.2.0: Sunshine cars get the trunk Loadout");
+        log("rgvi-loadout 2.3.0: Sunshine cars get the trunk Loadout");
     } else {
         g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle records aren't where this build expects them "
                                  "(another game version?); Loadout on Sunshine cars is off");
@@ -466,6 +472,62 @@ bool setting(const std::wstring& path, const wchar_t* key)
     return !_wcsicmp(v, L"yes") || !_wcsicmp(v, L"true") || !_wcsicmp(v, L"on") || !_wcsicmp(v, L"1");
 }
 
+// fn 0x144ABDC30: stores a vehicle's state (16-byte script handle, flag) and returns its number, 0 when it can't.
+constexpr uint64_t kStoreStateRva = 0x04ABDC30;
+constexpr uint8_t kStoreStateStart[] = {0x56, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0x49, 0x08,
+                                        0x48, 0x89, 0x44, 0x24, 0x28, 0x48, 0x89, 0x4C, 0x24, 0x30, 0x48, 0x85, 0xC0,
+                                        0x74, 0x11}; // VISE takes 32 bytes at most
+static_assert(sizeof kStoreStateStart <= VISE_HOOK_MAX_EXPECTED_BYTES);
+using StoreStateFn = uint64_t(const uint64_t* handle, uint32_t flag);
+StoreStateFn* g_store = nullptr;
+bool g_keeps = false;
+SRWLOCK g_own_lock = SRWLOCK_INIT;
+uint8_t g_own[64][16]{};
+int g_own_count = 0;
+std::atomic<int> g_refused{0};
+int g_refused_said = 0;
+
+uint64_t on_store_state(const uint64_t* handle, uint32_t flag)
+{
+    if (handle && (handle[0] || handle[1])) {
+        bool ours = false;
+        AcquireSRWLockShared(&g_own_lock);
+        for (int i = 0; i < g_own_count && !ours; ++i) ours = std::memcmp(g_own[i], handle, 16) == 0;
+        ReleaseSRWLockShared(&g_own_lock);
+        if (ours) { g_refused.fetch_add(1, std::memory_order_relaxed); return 0; }
+    }
+    return g_store(handle, flag);
+}
+
+bool parse_hex(std::string_view hex, uint8_t* out, size_t bytes);
+
+void VISE_CALL on_own(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    const std::string_view j(payload.data ? payload.data : "", payload.data ? payload.len : 0);
+    uint8_t list[64][16]{};
+    int n = 0;
+    size_t at = j.find('[');
+    const size_t end = j.find(']');
+    while (at != std::string_view::npos && end != std::string_view::npos && n < 64) {
+        const size_t a = j.find('"', at + 1);
+        if (a == std::string_view::npos || a > end) break;
+        const size_t b = j.find('"', a + 1);
+        if (b == std::string_view::npos) break;
+        if (parse_hex(j.substr(a + 1, b - a - 1), list[n], 16)) ++n;
+        at = b;
+    }
+    AcquireSRWLockExclusive(&g_own_lock);
+    std::memcpy(g_own, list, sizeof g_own);
+    g_own_count = n;
+    ReleaseSRWLockExclusive(&g_own_lock);
+    if (const int r = g_refused.load(std::memory_order_relaxed); r != g_refused_said) {
+        char line[120];
+        std::snprintf(line, sizeof line, "rgvi-loadout: the game asked %d time(s) to store a Sunshine vehicle; not stored", r - g_refused_said);
+        g_refused_said = r;
+        log(line);
+    }
+}
+
 void VISE_CALL on_hello(void*, vise_str_view_t, vise_str_view_t)
 {
     resolve();
@@ -476,7 +538,8 @@ void VISE_CALL on_hello(void*, vise_str_view_t, vise_str_view_t)
     g_api.emit_event("rgvi.loadout.ready",
                      std::string("{\"version\":\"") + kVersion + "\",\"on\":" + (g_on ? "true" : "false") +
                          ",\"parts\":" + (g_parts ? "true" : "false") + ",\"armored_vehicles\":" +
-                         (armored ? "true" : "false") + ",\"everything_free\":" + (free ? "true" : "false") + "}",
+                         (armored ? "true" : "false") + ",\"everything_free\":" + (free ? "true" : "false") + ",\"keeps\":" +
+                         (g_keeps ? "true" : "false") + "}",
                      VISE_EVENT_EMIT_DEFERRED);
 }
 
@@ -757,13 +820,20 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         api.log(VISE_LOG_WARN, "rgvi-loadout: the game's trunk check isn't where this build expects it; vehicles "
                                "without a trunk stay that way");
     }
+    if (api.has_hooks() && api.register_hook(kStoreStateRva, &on_store_state, &g_store, &h, kStoreStateStart) == VISE_OK) {
+        g_keeps = true;
+    } else {
+        api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle store isn't where this build expects it; it may put copies "
+                               "of your last vehicle back");
+    }
     api.subscribe_event("rgvi.loadout", &on_cars, nullptr, &h);
+    api.subscribe_event("rgvi.own", &on_own, nullptr, &h);
     api.subscribe_event("rgvi.loadout.hello", &on_hello, nullptr, &h);
     api.subscribe_event("rgvi.create.preset", &on_create, nullptr, &h);
     api.subscribe_event("rgvi.untag", &on_untag, nullptr, &h);
     api.subscribe_event("rgvi.car.preset", &on_car_preset, nullptr, &h);
     api.subscribe_event("rgvi.delete", &on_delete, nullptr, &h);
     on_hello(nullptr, {}, {});
-    api.log(VISE_LOG_INFO, "rgvi-loadout 2.2.0 loaded");
+    api.log(VISE_LOG_INFO, "rgvi-loadout 2.3.0 loaded");
     return VISE_OK;
 }

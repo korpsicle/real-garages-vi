@@ -90,12 +90,27 @@ A garage system that feels like part of the game:
 2. **Data over code.** Lots, slots, NPCs and fees are data files. A new lot or a price fix is an edit, not a rebuild.
 3. **One core, many front ends.** The phone app, Rafi's Garage and the dev tools go through the same core actions, as
    would an NPC if one is ever added (see "no attendant" below).
-4. **A vehicle is always in exactly one state:** `parked` (at a lot) or `out` (in the world). No duplicates, ever. A car that's `out` belongs to the game (its "last car" system): we never delete it.
-   It's back at the lot once the player used another car and it's gone, or when driven onto its slot
-   (research/m0-lot.md). The game never clears a car a script created, so Sunshine collects an out car itself, like
-   the game's own personal vehicles: once you've used another vehicle, it isn't your last car, you're over 400 m
-   (a quarter mile) away and it's off screen, the real car is moved back onto its slot (frozen until you're near and
-   the ground is loaded). Not deleted: the game refuses to delete a car you've driven.
+4. **A vehicle is always in exactly one state:** `parked` (at a lot) or `out` (in the world). No duplicates, ever.
+   **What's out stays out** (2026-12-22, user: a van stashed, a getaway car or helicopter waiting): up to `keep_out` vehicles
+   of each kind (2 cars, 1 motorcycle, 1 boat, 1 helicopter, 1 plane) stay where you leave them, however far you go, with our
+   marker on the map. The game's own marker on your last car shows too, and is left alone (user: clear enough, and nothing of
+   the game's can get stuck).
+   Who keeps it: with `rgvi-loadout.asi` 2.3.0 Sunshine holds every one. The plugin refuses the game's store of a Sunshine
+   vehicle's state, which the game builds copies from (2026-12-22, tried with a boat, a car, a jet and a helicopter). Without it: the last one you used
+   **of each kind** is the game's own to keep. It takes it away when you go far and puts it
+   back when you return, so Sunshine neither holds it nor moves it home (held, the game put a second one in the same spot and
+   both blew up; moved, it left a second one behind). Once you've used another of the kind, Sunshine holds the older one as a
+   mission car. While you drive one it's an ordinary game car.
+   The game still puts a copy of the last one beside it on some returns. Ours is the real one, with its trunk: it can't be
+   damaged from when you're 100 m off until 45 s after you're back, and a copy that turned up while you were away (same model,
+   paint and parts, within 30 m, not there before) is deleted.
+   One more of its kind out and the one you've gone longest without using goes back to its space, never the one you're in or
+   the game's last: after a delivery behind the look at the sky, else (driving, wanted, taken off a lot, or it was the last
+   one until now) once it's off screen and 50 m away, or 400 m away.
+   The real car is always moved, never deleted (the game refuses to delete a car you've driven, research/m0-lot.md). So
+   delivering one that's still out brings that very car, with whatever is in its trunk, and sends nothing home.
+   The save keeps the order of use and where each stands (`out` records). If the game loses one anyway, or after a load, it's
+   made again on its spot when you come within 100 m, from its look: without its trunk's contents.
 5. **Vehicle kinds from day one:** `land`, `water`, `air`. A lot lists the kinds it takes; each slot has a kind.
 
 ## Layers
@@ -135,7 +150,7 @@ Sunshine's About page) marks spots and places slots in game and logs the lines t
 tools switched on in `real_garages_dev.luau`, and sits outside `mod/`, so a release can't include it.
 
 Per save (the ledger, in the save blob, at most 4096 bytes; the format is at the top of `lib/real_garages_core.luau`):
-LLC, owned lots, a playthrough id, Rafi's hire and free runs, Marv's messages, spending (totals, per car, the last 12
+LLC, owned lots, a playthrough id, Rafi's hire and free runs, Marv's messages, spending (totals, per car, the last 9
 payments), and each vehicle's id, model, lot, slot, state (`p`/`o`), look id, health and, since 0.13.0, the preset it was
 last made into (its name). The offline test measures the worst case: 2,931 bytes for today's 17 spaces, room for about 13
 more. Older ledgers must still decode.
@@ -281,7 +296,8 @@ storage starts empty (seen in game on a Patriot, 2026-12-22).
   (`real_garages_messages.luau` holds the words).
 - **M3 (done 2026-12-17, passed in game):** phone delivery. The real car is moved when there is one, else made new
   with its look; it's left at a road's curb 35-110 m away (behind you first), facing with traffic, with the game's
-  personal-vehicle map marker (`BLIP_STYLE_PERSONAL_VEHICLE`, which draws) until you get in. Roads are found with
+  personal-vehicle map marker (`BLIP_STYLE_PERSONAL_VEHICLE`, which draws) until you get in (since 2026-12-22 a marker of
+  our own, on every vehicle that's out: the app's drawing of its kind, `tools/gen_markers.py`). Roads are found with
   `PATH::IS_POINT_ON_ROAD`: the node natives write to aligned out-pointers Luau can't give. First try landed mid-lane
   under a bus; the curb rule fixed it.
 - **M3.5 (v0.5.0, passed in game 2026-12-17):** paid delivery, repairs and the driver. Without a driver, a delivery is Marv's sketchy
@@ -300,7 +316,8 @@ storage starts empty (seen in game on a Patriot, 2026-12-22).
   the game's view each frame, not the game's shot (which natives it uses isn't known). A wreck is always replaced by a new
   one with its look, also on a delivery: no repair brings back a burnt-out shell. The old one goes under the ground first,
   since the game may refuse to delete a car you've driven. A car wrecked in water is delivered instead. Aircraft can be
-  repaired and replaced, still not delivered. If you reach a vehicle before its delivery does, you're paid back.
+  repaired and replaced, still not delivered; a wrecked one further off gets Rebuild, for the repair alone: back on its
+  space (2026-12-22: a jet blew up on the runway, and only going to the wreck, which has no marker, brought it back). If you reach a vehicle before its delivery does, you're paid back.
   Once you own land, Marv offers Rafi, driver & mechanic, for $25,000
   (one time): 5 free deliveries (repairs included) per in-game day, counted when the clock passes midnight. The
   offer's text also covers what the mod already does: cars at crime scenes are never impounded.

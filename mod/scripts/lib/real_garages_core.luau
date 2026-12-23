@@ -16,6 +16,8 @@
 --   car <id> <model 0x...> <lot id> <slot> <p|o> <look id or -> [<engine>/<body> health, 0-100, or ->]
 --       [<version>]             the model preset it was last made into (8 hex digits, Rafi's Presets or a standout
 --                               registered as it was found): its name (Valiant Tempesta) is the car's (0.13.0)
+--   out <car id> [<x> <y> <z> <heading>]   a vehicle that's out, least recently used first, and where it stands if you
+--                               left it somewhere (whole metres would be too coarse: 0.1 m, heading 0.01 rad)
 --   msg <message id> <u|r|s> <parameter or ->
 --   driver                      the personal driver & mechanic is hired
 --   runs <day> <used>           the in-game day count, and the driver's free runs used that day
@@ -31,14 +33,17 @@
 local Core = {}
 
 export type Car = { id: number, model: string, lot: string, slot: number, state: string, look: string?,
-	eng: number?, body: number?, ver: number? } -- health 0-100; nil is undamaged. ver: the preset it was made into
+	eng: number?, body: number?, ver: number?,
+	used: number?, -- while out: the higher, the more recently it was used (nil: before all that have one)
+	pos: { number }? } -- while out and left standing: x, y, z, heading
+-- health 0-100; nil is undamaged. ver: the preset it was made into
 export type Msg = { id: string, read: string, param: string? }
 export type Tx = { day: number, kind: string, amount: number, what: string }
 export type State = { llc: boolean, lots: { [string]: boolean }, cars: { Car }, next: number, msgs: { Msg },
 	driver: boolean, day: number, runs: number, book: string?, paid: { [string]: number }, cost: { [number]: number }, tx: { Tx } }
 
 Core.MAX_BYTES = 4096
-Core.TX_KEEP = 12 -- recent payments kept in the save (the totals are kept for good); was 20 until the 17th space made the worst case too big (2026-12-19)
+Core.TX_KEEP = 9 -- recent payments kept in the save (the totals are kept for good); was 20 until the 17th space made the worst case too big (2026-12-19), 12 until the vehicles left out were written down (2026-12-22)
 
 function Core.new(): State
 	return { llc = false, lots = {}, cars = {}, next = 1, msgs = {}, driver = false, day = 0, runs = 0, paid = {},
@@ -87,6 +92,13 @@ function Core.encode(s: State): string
 			if c.state == "parked" then "p" else "o", c.look or "-", health,
 			if c.ver then string.format(" %08X", c.ver) else ""))
 	end
+	for _, c in Core.out_cars(s) do
+		if c.pos then
+			table.insert(out, string.format("out %d %.1f %.1f %.1f %.2f", c.id, c.pos[1], c.pos[2], c.pos[3], c.pos[4] or 0))
+		elseif c.used then
+			table.insert(out, "out " .. c.id)
+		end
+	end
 	for _, m in s.msgs do
 		table.insert(out, string.format("msg %s %s %s", m.id, m.read, if m.param then Core.escape(m.param) else "-"))
 	end
@@ -100,6 +112,7 @@ function Core.decode(payload: string?): (State?, string?)
 	-- the M0 field test's notes ("test note #1, written in load generation 3") came before the ledger
 	if string.sub(payload, 1, 11) == "test note #" then return s, nil end
 	local lines = string.split(payload, "\n")
+	local outs = {}
 	if lines[1] ~= "RGVI 1" then return nil, "not a Real Garages VI ledger (or a newer version): " .. string.sub(lines[1], 1, 20) end
 	for i = 2, #lines do
 		local f = string.split(lines[i], " ")
@@ -134,6 +147,8 @@ function Core.decode(payload: string?): (State?, string?)
 				eng = eng, body = body, ver = if ver and ver ~= 0 then ver else nil,
 			})
 			s.next = math.max(s.next, id + 1)
+		elseif kind == "out" and tonumber(f[2]) then
+			table.insert(outs, f) -- the car records may come after
 		elseif kind == "paid" and f[2] and word_ok(f[2]) and tonumber(f[3]) then
 			s.paid[f[2]] = tonumber(f[3]) :: number
 		elseif kind == "cost" and tonumber(f[2]) and tonumber(f[3]) then
@@ -151,6 +166,14 @@ function Core.decode(payload: string?): (State?, string?)
 			-- a record kind from a newer version: ignored, never fatal
 		end
 	end
+	for i, f in outs do
+		local c = Core.car(s, tonumber(f[2]) :: number)
+		if c and c.state == "out" then
+			c.used = i
+			local x, y, z, h = tonumber(f[3]), tonumber(f[4]), tonumber(f[5]), tonumber(f[6])
+			if x and y and z and h then c.pos = { x, y, z, h } end
+		end
+	end
 	return s, nil
 end
 
@@ -160,7 +183,7 @@ function Core.copy(s: State): State
 	for id, v in s.lots do t.lots[id] = v end
 	for _, c in s.cars do
 		table.insert(t.cars, { id = c.id, model = c.model, lot = c.lot, slot = c.slot, state = c.state, look = c.look,
-			eng = c.eng, body = c.body, ver = c.ver })
+			eng = c.eng, body = c.body, ver = c.ver, used = c.used, pos = if c.pos then table.clone(c.pos) else nil })
 	end
 	for _, m in s.msgs do table.insert(t.msgs, { id = m.id, read = m.read, param = m.param }) end
 	for k, v in s.paid do t.paid[k] = v end
@@ -191,6 +214,36 @@ function Core.remove_car(s: State, id: number): boolean
 		if c.id == id then table.remove(s.cars, i); s.cost[id] = nil; return true end
 	end
 	return false
+end
+
+-- The vehicles that are out, the one you've gone longest without using first.
+function Core.out_cars(s: State): { Car }
+	local list = {}
+	for _, c in s.cars do if c.state == "out" then table.insert(list, c) end end
+	table.sort(list, function(a, b)
+		local ua, ub = a.used or 0, b.used or 0
+		return if ua ~= ub then ua < ub else a.id < b.id
+	end)
+	return list
+end
+
+-- Marks a vehicle as the one used last. False if it already was (nothing to write).
+function Core.touch(s: State, c: Car): boolean
+	local top = 0
+	for _, o in s.cars do if o.id ~= c.id and o.state == "out" then top = math.max(top, o.used or 0) end end
+	if c.used and c.used > top then return false end
+	c.used = top + 1
+	return true
+end
+
+-- With at most `keep` vehicles out, the one that goes home next, or nil if there's room. extra: how many more are about
+-- to go out; skip: never this one (you're in it); of: counts only the vehicles it says yes to (nil: all of them).
+function Core.next_home(s: State, keep: number, extra: number, skip: number?, of: ((Car) -> boolean)?): Car?
+	local list = {}
+	for _, c in Core.out_cars(s) do if of == nil or of(c) then table.insert(list, c) end end
+	if #list + extra <= math.max(1, keep) then return nil end
+	for _, c in list do if c.id ~= skip then return c end end
+	return nil
 end
 
 -- Who has a slot: the car assigned to it (parked or out; an out car keeps its slot until it parks elsewhere).
