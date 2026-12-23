@@ -7,8 +7,8 @@ Expanded garages for GTA VI, run in game by **Sunshine Storage & Registry**.
 Form a company with a lawyer, buy property from a phone app, register your cars, boats and aircraft there, and they
 stay parked for real: walk up and drive one away, or have it brought to you, fixed up, by Rafi.
 
-- **Marv Tolliver**, attorney at law, sets up your LLC and keeps you posted. His messages arrive in the Sunshine
-  app with a game notice, never in the phone's own Messages.
+- **Marv Tolliver**, attorney at law, sets up your LLC and keeps you posted. He texts you about
+  what you register, in the Sunshine app and, with VISE 0.9.8 or later, in the phone's own Messages. Nothing goes in your save's messages.
 - **Registration fees match the game's own**, per model. Work vehicles the state won't register go through
   off the books, at three times the price.
 - **Your vehicles stay as you left them:** paint, parts and body damage, on their space, through saves and reloads.
@@ -86,7 +86,7 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.15.1. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.16.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -204,6 +204,10 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.16.0:** Marv has opinions. He writes about what you register, with 110 new texts: police cars, tanks, work trucks, farm
+  machines, boats, aircraft, cars by their year, and many of the game's named one-of-a-kind vehicles. He hears about it when
+  Rafi rebuilds a car or takes a tracker out, and he notices when the company grows. Odd vehicles always get a text, ordinary
+  ones now and then.
 - **0.15.1:** Marv texts you for real. With VISE 0.9.8 or later his messages pop up like any other text, Up opens the
   conversation, and he's in your phone's Messages and Contacts. None of it is written to your save. With an older VISE he
   keeps to the Sunshine app. Payments and refunds now go through BuckMe's own transactions (VISE 0.9.7 or later), which

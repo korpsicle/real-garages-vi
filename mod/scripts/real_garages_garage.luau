@@ -16,6 +16,7 @@
 local G = require("real_garages_game")
 local Data = require("real_garages_data")
 local Core = require("real_garages_core")
+local Marv = require("real_garages_marv")
 
 local TAG = "[rafi] "
 -- VISE drops log lines past 16 in one tick: lines wait here and go out a few a tick (on_tick flushes them)
@@ -209,6 +210,11 @@ local function set_version(h: string, ver: number): string?
 	if not vise.exports.has("real_garages.set_version") then return nil end
 	local ok, name = pcall(vise.exports.call, "real_garages.set_version", h, ver)
 	return if ok and type(name) == "string" then name else nil
+end
+
+-- Something for Marv to write about (real_garages_marv): "preset", "factory", "tracker", "spent", "armor"
+local function tell_marv(what: string, h: string)
+	if vise.exports.has("real_garages.tell_marv") then pcall(vise.exports.call, "real_garages.tell_marv", what, h) end
 end
 
 local function hold(h: string?, skipped: { number }?, kept: { number }?)
@@ -972,6 +978,7 @@ local function book_add(s: any, what: string, price: number)
 	table.insert(b.log, { what, price })
 	while #b.log > BOOK_LOG do table.remove(b.log, 1) end
 	book_put(s.book_key, b)
+	if b.spent >= Marv.SPENT and b.spent - price < Marv.SPENT then tell_marv("spent", s.car) end
 	say(string.format("book %s: %s %s (spent on this car %s)", tostring(s.book_key), what, money(price), money(b.spent)))
 end
 
@@ -1388,6 +1395,7 @@ local function tick_swap(dt: number)
 			shop.door = w.door
 			shop.preset_browsed = true -- a free repair on the way out, like any preset visit
 		end
+		if not w.factory then tell_marv("preset", new) end
 		note(if w.factory then "Rafi: back to how it left the factory, on a fresh car." else w.name .. ": built on a fresh car.")
 		fade.hold = 0.2
 	end
@@ -1726,6 +1734,7 @@ local function tick_shop(dt: number)
 						G.remove_trackers(s.car)
 						s.tracker, s.clean = false, true
 						say("tracker removed for " .. money(tracker_price(s)) .. " (with registration)")
+						tell_marv("tracker", s.car)
 					end
 					local papers = garage(s.car) or {}
 					s.keeps, s.reg = true, nil
@@ -1762,6 +1771,7 @@ local function tick_shop(dt: number)
 				s.tracker, s.clean = false, true
 				note("Rafi: tracker's out. Nobody's following this one. " .. money(tracker_price(s)))
 				say("tracker removed for " .. money(tracker_price(s)))
+				tell_marv("tracker", s.car)
 				check_car(s)
 			end
 		elseif extra == "repair" then
@@ -1808,6 +1818,7 @@ local function tick_shop(dt: number)
 				if b.spent > 0 then
 					G.refund(b.spent)
 					say(string.format("factory look: refunded %s for %d purchase(s)", money(b.spent), #b.log))
+					tell_marv("factory", s.car)
 				end
 				book_put(s.book_key, { spent = 0, log = {} })
 				say(string.format("factory look: on another kit; preset %08X on a fresh car", s.factory))
@@ -1834,6 +1845,7 @@ local function tick_shop(dt: number)
 					if b.spent > 0 then
 						G.refund(b.spent)
 						say(string.format("factory look: refunded %s for %d purchase(s)", money(b.spent), #b.log))
+						tell_marv("factory", s.car)
 						note("Rafi: back to how it left the factory. " .. money(b.spent) .. " back.")
 					else
 						note("Rafi: back to how it left the factory.")
@@ -1888,6 +1900,7 @@ local function tick_shop(dt: number)
 					s.preset_settle = 1.5
 					note(p.name .. ": built.")
 					say(string.format("bought preset %s (%08X) for %s", p.name, p.hash, money(price)))
+					tell_marv("preset", s.car)
 				end
 			end
 		elseif s.level == 1 and entry and entry.kind == "group" then
@@ -1918,6 +1931,7 @@ local function tick_shop(dt: number)
 				note(why or "Not enough money in the bank.")
 			else
 				if price > 0 then book_add(s, slot.name .. ": " .. part_name(item), price) end
+				if slot.hash == ARMOR[1].slot and item ~= 0 then tell_marv("armor", s.car) end
 				set_part(s.car, slot, item)
 				slot.original = item
 				s.bought += 1

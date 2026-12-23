@@ -56,6 +56,13 @@ navigation and shadcn-vi components. Shipped as `scripts/phone_kit/apps/sunshine
   need a spend path (Kerosene's MIT wallet code, or Vice Life's wallet plugin as a separate install).
 - Budgets shared with other mods: 8 added tiles in all, 16 VISE pictures, WebView2 ~300-500 MB while an app is open.
 - Testable without the game: `phone-kit-host.exe --render <app> --demo --pad "down,a"` writes frames to disk.
+- **Marv writes about what you do** (0.16.0, user's idea and approved texts, 2026-12-22). Something you register, the most
+  particular text first: a named standout, the model, a police or military vehicle, one that's damaged, its model year (76 models state
+  one), its type. Standouts and odd vehicles always get one while he has a new one; ordinary cars the first time, then one in
+  four. He doesn't repeat himself until he has run out. Also Rafi's first rebuild, tracker, factory look, armor, a wreck brought back, $75,000 on
+  one car, a registration canceled, and company milestones, once each. 40 s after the fact, 40 s apart, never in Rafi's bay.
+  **He only says what the script knows:** never a livery, cargo or body type (a Boxville can be a mail truck, a Mule a
+  flatbed, and liveries are only numbered). Not knowing, and not caring, is the joke.
 - **Marv's texts** live in our app's inbox and, since 0.15.1 with VISE 0.9.8+, in the phone's own Messages: a bubble when
   one comes in, Up opens his conversation, and he has a row in Contacts. VISE keeps all of it in memory, so it isn't in the
   save and is rebuilt from the ledger after each load. `VISE::_ADD_TEXT_MESSAGE` stays banned: what it writes, the save
@@ -130,6 +137,8 @@ native can do. The rest of the mod works without the plugins. `mod/scripts/` is 
 | `lib/real_garages_core.luau` | The ledger and its rules (encode/decode, slots, fees). No game calls; `tests/core_test.luau`. |
 | `lib/real_garages_looks.luau` | Looks: pack, id, the append-only store. No game calls; tested with the core. |
 | `lib/real_garages_messages.luau` | Marv's messages and when each arrives. No game calls. |
+| `lib/real_garages_marv.luau` | Which of Marv's texts fits what you just did. No game calls. |
+| `lib/real_garages_marvtexts.luau` | Their words. Only added to at the end: the save remembers them by place. |
 | `lib/real_garages_chat.luau` | Marv in the phone's own Messages and Contacts (VISE 0.9.8+). |
 | `lib/real_garages_versionlist.luau` | Reads a model's presets and standouts out of `_versions`. No game calls. |
 | `lib/real_garages_game.luau` | Thin wrappers over game natives (vehicles, looks, money). |
@@ -157,8 +166,12 @@ tools switched on in `real_garages_dev.luau`, and sits outside `mod/`, so a rele
 Per save (the ledger, in the save blob, at most 4096 bytes; the format is at the top of `lib/real_garages_core.luau`):
 LLC, owned lots, a playthrough id, Rafi's hire and free runs, Marv's messages, spending (totals, per car, the last 9
 payments), and each vehicle's id, model, lot, slot, state (`p`/`o`), look id, health and, since 0.13.0, the preset it was
-last made into (its name). The offline test measures the worst case: 2,931 bytes for today's 17 spaces, room for about 13
+last made into (its name). The offline test measures the worst case: 3,056 bytes for today's 17 spaces, room for about 12
 more. Older ledgers must still decode.
+
+Since 0.16.0 Marv's messages are one line of ids, and `said` remembers which of his texts have been sent. The words are never in
+the save. A text keeps only what it names (a model's name or a standout's preset hash, a lot's id), so it still reads right when
+the vehicle is gone. The newest 8 are kept; if the save ever fills up they go after the Spending list, before anything else.
 
 Looks (in `vise.storage`, 64 KiB, append-only): base64 of the fitted part hashes, keyed by a hash of that text. A
 fully modded car is about 1 KB. When the store passes 48 KB the oldest looks go, first those no save uses, then those only

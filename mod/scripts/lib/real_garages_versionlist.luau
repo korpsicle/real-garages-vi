@@ -73,6 +73,20 @@ function Versions.get(name: string?): Model?
 	return m
 end
 
+-- The model a named preset belongs to and its name, or nil. Looks for the hash as text: reading every model's list to
+-- find one would be too much for a frame.
+function Versions.find(ver: number): (string?, string?)
+	if raw == nil then Versions.get("") end
+	local want = string.format("%08X=", ver)
+	for name, line in raw :: { [string]: string } do
+		if string.find(line, want, 1, true) then
+			local m = Versions.get(name)
+			if m and m.n[ver] then return name, m.n[ver] end
+		end
+	end
+	return nil, nil
+end
+
 -- The standout a car's parts say it is (items: its look), or nil: every fingerprint part on.
 function Versions.standout_of(m: Model?, items: { number }): number?
 	if not m then return nil end

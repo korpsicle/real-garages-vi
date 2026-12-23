@@ -127,7 +127,11 @@ and after each step glance at the app and at `vise.log`.
     Later, Messages lists Marv, the game's own conversations still open and are right. Pick him in Contacts: a notice, no call. A
     text that comes due with the phone out waits till it's away. Load another save: only that save's texts. With an older
     VISE: the card notice.
-31. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Marv in
+31. **Marv's texts about what you do** (0.16.0). Register something odd (a work truck, a police vehicle, a bicycle), a named standout
+    and an old car: a text about each after about 40 seconds, one at a time, that fits and says nothing about livery or cargo. A bubble that shows only the start ends in "...". Cancel a
+    registration, have Rafi take a tracker out and build a preset: a text once you're out of the bay. The app and the phone's
+    Messages show the same ones. Save, load: the texts are still there, and one from after the save is gone.
+32. **Uninstall** (before a release only). Remove the mod's files and load the save: the game works, no Marv in
     the phone's Messages or Contacts, no stray markers. Put the mod back: everything is as it was.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

@@ -8,6 +8,9 @@ local Data = require("../mod/scripts/lib/real_garages_data")
 local Models = require("../mod/scripts/lib/real_garages_models")
 local Fees = require("../mod/scripts/lib/real_garages_fees")
 local Messages = require("../mod/scripts/lib/real_garages_messages")
+local Marv = require("../mod/scripts/lib/real_garages_marv")
+local MarvTexts = require("../mod/scripts/lib/real_garages_marvtexts") :: any
+Marv.load(MarvTexts)
 local Versions = require("../mod/scripts/lib/real_garages_versionlist")
 local VersionData = require("../mod/scripts/lib/real_garages_versions")
 local Extras = require("../mod/scripts/lib/real_garages_extras")
@@ -152,6 +155,10 @@ do
 		Core.add_msg(s, "full_" .. lot.id, "r", nil)
 		Core.add_msg(s, "listed_" .. lot.id, "s", nil)
 	end
+	-- and Marv's texts about what you did: as many as are kept, all unread and with the longest names, all of them sent
+	for i = 1, 3 do Core.add_text(s, "C" .. i, i, "inflatableflamingo", longest_id, Marv.KEEP) end
+	for i = 1, Marv.KEEP do Core.add_text(s, "T" .. (90 + i), i, "inflatableflamingo", longest_id, Marv.KEEP) end
+	for i = 1, #MarvTexts do s.said[i] = true end
 	for _, k in { "llc", "lot", "reg", "delivery", "repair", "driver" } do s.paid[k] = 99999999 end
 	for i = 1, Core.TX_KEEP do
 		Core.charge(s, "delivery", -99999, LONG_CAR, nil) -- a car's name: lots are kept by id (spend_what)
@@ -235,7 +242,7 @@ do
 	check(total == 4390 and not free, "out of free runs: you pay again")
 	local r = Core.decode(Core.encode(s)) :: Core.State
 	check(r.driver and r.runs == Data.driver.free_per_day, "the driver and runs used round-trip")
-	local h = Core.decode(Core.encode({ llc = false, lots = {}, cars = { hurt }, next = 2, msgs = {}, driver = false,
+	local h = Core.decode(Core.encode({ llc = false, lots = {}, cars = { hurt }, next = 2, msgs = {}, said = {}, driver = false,
 		day = 0, runs = 0, paid = {}, cost = {}, tx = {} })) :: Core.State
 	check(h.cars[1].eng == 59 and h.cars[1].body == 80, "car health round-trips")
 	check(Data.driver.price == 25000 and Data.driver.free_per_day == 5, "Rafi: $25,000, 5 runs a day")
@@ -444,6 +451,161 @@ do
 	check((Core.decode("RGVI 1\nnext 2") :: Core.State).book == nil, "an old ledger has no book")
 end
 
+-- Marv's texts about what you do: how they're saved, what fits what, and that every one can be shown
+do
+	local old = Core.decode("RGVI 1\nmsg intro r -\nmsg first_lot u oceanbeach\nmsg first_car r Patriot%20%281992%29\nmsg listed_a s -") :: Core.State
+	check(#old.msgs == 4 and old.msgs[2].read == "u" and old.msgs[3].param == "Patriot (1992)" and old.msgs[4].read == "s",
+		"0.15.1's messages still read")
+	local text = Core.encode(old)
+	check(string.find(text, "msgs intro +first_lot:oceanbeach first_car:Patriot%20%281992%29 ~listed_a", 1, true) ~= nil, "and are written short")
+	check(Core.encode(Core.decode(text) :: Core.State) == text, "round trip")
+
+	local s = Core.new()
+	Core.add_msg(s, "intro", "r", nil)
+	for i = 1, 5 do Core.add_text(s, "T" .. i, i * 7, "mule", if i == 5 then "oceanbeach" else nil, 3) end
+	check(#s.msgs == 4 and s.msgs[1].id == "intro" and s.msgs[2].id == "T3", "the oldest texts go, the story stays")
+	check(s.said[7] and s.said[35] and not s.said[8], "what he sent is remembered")
+	local t = Core.decode(Core.encode(s)) :: Core.State
+	check(t.said[7] and t.said[14] and t.said[35] and not t.said[1] and not t.said[36], "and survives the save")
+	check(t.msgs[4].param == "mule" and t.msgs[4].lot == "oceanbeach" and t.msgs[3].lot == nil, "with what it was about")
+	Core.add_text(t, "T4", 28, "biff", nil, 3)
+	check(t.msgs[4].id == "T4" and #t.msgs == 4 and Core.copy(t).msgs[4].param == "biff" and Core.copy(t).said[28], "one sent again moves to the end")
+	Core.add_text(t, "C5", 40, nil, "oceanbeach", 3)
+	local c5 = (Core.decode(Core.encode(t)) :: Core.State).msgs[4]
+	check(c5.id == "C5" and c5.param == nil and c5.lot == "oceanbeach", "a lot without a vehicle")
+
+	-- the list: ids, places, and every text shown with nothing left unfilled
+	check(MarvTexts[1][1] == "T1" and MarvTexts[8][1] == "V1" and MarvTexts[110][1] == "Y15", "the texts keep their places")
+	local seen, bad = {}, {}
+	local about = { car = "Airbus", year = 1985, fee = "$4,000" }
+	for _, x in MarvTexts do
+		if seen[x[1]] or not string.match(x[1], "^%u%d+$") then table.insert(bad, x[1]) end
+		seen[x[1]] = true
+		local full = Marv.text(x[1], about, "Lot A") or "{"
+		local p = Marv.preview(full)
+		if string.find(full, "[{}]") or #p > Marv.PREVIEW + 3 or #p < 5 then table.insert(bad, x[1]) end
+	end
+	check(#bad == 0, "every text can be shown (" .. table.concat(bad, ",") .. ")")
+	check(string.find(Marv.text("O2", about, nil) :: string, "^An Airbus%.") ~= nil, "an before a vowel")
+	check(Marv.text("T1", nil, nil) == nil and Marv.text("Y6", { car = "Mule" }, "x") == nil, "nothing is shown half filled")
+
+	local Models = require("../mod/scripts/lib/real_garages_models") :: any
+	local names = {}
+	for _, m in Models do
+		if string.match(m[1], "^%x%x%x%x%x%x%x%x$") then table.insert(bad, m[1]) end
+	end
+	check(#bad == 0, "no model's name looks like a preset's hash")
+	local version_data = require("../mod/scripts/lib/real_garages_versions") :: any
+	Versions.load(version_data)
+	for k in version_data do
+		for _, n in (Versions.get(k) :: any).n do names[n] = true end
+	end
+	for n in Marv.NAMED do if not names[n] then table.insert(bad, n) end end
+	check(#bad == 0, "every standout with a text is in the game (" .. table.concat(bad, ",") .. ")")
+
+	local tn, tname = Versions.find(0x1F500350)
+	check(tn == "tempesta" and tname == "Valiant Tempesta" and Versions.find(0x12345678) == nil, "a standout found by its hash alone")
+
+	-- what the save holds, back to names: a standout by its own name, not its model's (0.16.0's first try said "Elegy")
+	local sub, key = Marv.subject("CBDEC502", Models, Versions.find)
+	check(sub ~= nil and sub.car == "Venturas BLVD Elegy" and sub.model == "Elegy" and sub.year == 1990 and Models[key][1] == "elegy",
+		"a standout keeps its name in a text")
+	check(string.find(Marv.text("R3", sub, nil) :: string, "So the Venturas BLVD Elegy started out as a regular Elegy.", 1, true) == 1, "and Rafi's work names both")
+	check((Marv.subject("benson", Models, Versions.find) :: any).car == "Benson" and Marv.subject("nosuch", Models, Versions.find) == nil
+		and Marv.subject("12345678", Models, Versions.find) == nil, "a plain model, and one nobody knows")
+	local wrong = {}
+	for k in version_data do
+		for ver, n in (Versions.get(k) :: any).n do
+			local x = Marv.subject(string.format("%08X", ver), Models, Versions.find)
+			if not x or x.car ~= n then table.insert(wrong, n) end
+		end
+	end
+	check(#wrong == 0, "every standout is found by its hash (" .. table.concat(wrong, ",") .. ")")
+
+	-- what fits what
+	local zero = function() return 0 end
+	local high = function() return 0.99 end
+	local function v(name: string, over: any?): any
+		for _, m in Models do
+			if m[1] == name then
+				local out = { name = name, cat = m[3], kind = if m[3] == "Boats" then "water" elseif m[3] == "Helicopters" then "heli"
+					elseif m[3] == "Planes" then "plane" else "land", year = tonumber(string.match(m[2], "%((%d+)%)$") or "") }
+				for k, x in over or {} do out[k] = x end
+				return out
+			end
+		end
+		error("no model " .. name)
+	end
+	local function first(name: string, over: any?): string? return Marv.pick("reg", v(name, over), {}, {}, zero) end
+	for _, x in { { "mule", "T1" }, { "boxville", "V1" }, { "taco", "V5" }, { "coach", "V4" }, { "rhino", "M1" }, { "ambulance", "P3" },
+		{ "bulldozer", "E1" }, { "caddy", "E5" }, { "golfcarthotrod", "Y1" }, { "bmx", "B3" }, { "sanchez", "B1" }, { "squalo", "W1" },
+		{ "shamal", "A1" }, { "maverick", "A2" }, { "zorrusso", "F1" }, { "futo", "Y8" }, { "wheelchair", "O1" }, { "benson", "Y12" } } do
+		check(first(x[1]) == x[2], x[1] .. " gets " .. x[2] .. " (" .. tostring(first(x[1])) .. ")")
+	end
+	check(first("boxville", { standout = "Cherry Popper Boxville" }) == "S1", "the ice cream van only when it is one")
+	check(first("banshee", { standout = "DriveShaft Banshee" }) == "G4" and first("banshee", { standout = "DriveShaft Banshee", again = true }) == "G1",
+		"another DriveShaft only when there's one already")
+	check(first("polmav", { kind = "heli" }) == "P1" and first("buzzard", { armed = true }) == "M4", "police and armed aircraft")
+	-- a Boxville or a Mule never gets a text that says what's on it
+	for _, name in { "boxville", "mule", "benson", "packer" } do
+		for _, p in Marv.pools(v(name)) do
+			for _, id in p.ids do if string.match(id, "^[SG]") then table.insert(bad, name .. id) end end
+		end
+	end
+	check(#bad == 0, "a plain work truck gets no standout's text")
+	-- everything registrable gets a pool, and every text can come up
+	local reach = {}
+	for _, m in Models do
+		if m[3] ~= "Trailers & Trains" then
+			if #Marv.pools(v(m[1])) == 0 then table.insert(bad, m[1]) end
+			for _, p in Marv.pools(v(m[1], { damaged = true })) do for _, id in p.ids do reach[id] = true end end
+			for _, p in Marv.pools(v(m[1])) do for _, id in p.ids do reach[id] = true end end
+		end
+	end
+	check(#bad == 0, "every vehicle has texts (" .. table.concat(bad, ",") .. ")")
+	for n in names do
+		for _, p in Marv.pools({ name = "x", cat = "Sports", kind = "land", standout = n, again = true }) do for _, id in p.ids do reach[id] = true end end
+	end
+	for _, id in { "R1", "R2", "R3", "R4", "R5", "R6", "R7", "C1", "C2", "C3", "C4", "C5", "C6" } do reach[id] = true end
+	for _, x in MarvTexts do if not reach[x[1]] then table.insert(bad, x[1]) end end
+	check(#bad == 0, "every text can come up (" .. table.concat(bad, ",") .. ")")
+
+	-- how often: the first of a sort always, then one in four, never the same until they're used up
+	local said, shown = {}, {}
+	local blista = v("jugular") -- no year, an ordinary car
+	check(Marv.pick("reg", blista, said, shown, high) ~= nil, "the first ordinary car gets one")
+	said[Marv.number("O1")] = true
+	check(Marv.pick("reg", blista, said, shown, high) == nil and Marv.pick("reg", blista, said, shown, zero) == "O2", "then one in four, a new one")
+	for i = 1, 6 do said[Marv.number("O" .. i)] = true end
+	shown.O1 = true
+	check(Marv.pick("reg", blista, said, shown, zero) == "O2", "all used: one again, not one still on screen")
+	local all = {}
+	for i = 1, #MarvTexts do all[i] = true end
+	check(Marv.pick("tracker", nil, all, {}, zero) == nil and Marv.pick("tracker", nil, {}, {}, zero) == "R1", "Rafi's first jobs come once")
+	local built = v("tempesta", { standout = "Valiant Tempesta" })
+	check(Marv.pick("preset", v("tempesta"), {}, {}, zero) == "R2" and Marv.pick("preset", built, {}, {}, zero) == "R3", "Rafi's builds")
+	check(Marv.pick("preset", built, { [Marv.number("R3")] = true }, {}, zero) == nil, "a car he built wasn't stolen")
+	check(Marv.pick("preset", v("coquette", { standout = "Enforcer Coquette" }), { [Marv.number("R3")] = true }, {}, zero) == "S2", "but its name counts")
+
+	-- the company's milestones
+	local lots = { { id = "a" }, { id = "b" } }
+	local b = Core.new()
+	local function due(): string
+		local out = {}
+		for _, d in Marv.due(b, lots, function(m) return m end, function(m) return m == "tank" end) do table.insert(out, d.id .. (d.lot or "")) end
+		return table.concat(out, ",")
+	end
+	check(due() == "", "nothing to say about nothing")
+	for i, m in { "land", "water", "heli", "tank", "tank" } do table.insert(b.cars, { id = i, model = m, lot = "a", slot = i, state = "parked" }) end
+	b.lots.a, b.lots.b, b.paid.lot = true, true, 1000000
+	check(due() == "C2,C3,C4,C5a", "a million, land sea and air, every lot, a lot full of trouble (" .. due() .. ")")
+	Core.add_text(b, "C5", Marv.number("C5"), nil, "a", 8)
+	check(due() == "C2,C3,C4", "each once")
+	check(Marv.preview("Short one.") == "Short one." and #Marv.preview(string.rep("word ", 60)) <= Marv.PREVIEW, "previews fit")
+	local cut = Marv.preview(Marv.text("F1", { car = "Zorrusso" }, nil) :: string)
+	check(string.find(cut, "[%w\"'%?!]%.%.%.$") ~= nil and #cut > 80, "a cut one says there's more (" .. cut .. ")")
+end
+
 -- Marv's messages: records, when they're due, what forming the LLC settles
 do
 	local s = Core.new()
@@ -451,7 +613,7 @@ do
 	check(not Core.add_msg(s, "first_car", "r", nil), "a message arrives once")
 	check(not Core.add_msg(s, "bad id", "u", nil), "message ids are one word")
 	local text = Core.encode(s)
-	check(string.find(text, "msg first_car u %2790%20Elegy%20RH8", 1, true) ~= nil, "parameter escaped to one word")
+	check(string.find(text, "msgs +first_car:%2790%20Elegy%20RH8", 1, true) ~= nil, "parameter escaped to one word")
 	local t = Core.decode(text) :: Core.State
 	check(t.msgs[1].param == "'90 Elegy RH8" and t.msgs[1].read == "u", "message decodes")
 	check(Core.encode(t) == text, "message round trip is exact")
@@ -476,7 +638,7 @@ do
 	local m = Messages.render({ id = "first_lot", read = "u", param = "a" }, ctx)
 	check(m ~= nil and m.link == "lot/a" and string.find(m.text, "Lot A", 1, true) ~= nil, "first lot names and links the lot")
 	local f = Messages.render({ id = "full_a", read = "r", param = nil }, ctx)
-	check(f ~= nil and f.preview == "Lot A is full." and f.read, "full lot message")
+	check(f ~= nil and f.preview == "Lot A is full..." and f.read, "full lot message")
 	check(Messages.render({ id = "gone", read = "u" }, ctx) == nil, "an unknown message isn't shown")
 	local l = Messages.render({ id = "listed_a", read = "u" }, ctx)
 	check(l ~= nil and string.find(l.text, "Lot A. Nice. Details", 1, true) ~= nil, "a listing carries the lot's blurb")

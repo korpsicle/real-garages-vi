@@ -224,9 +224,12 @@ function Messages.render(rec: { id: string, read: string, param: string? }, ctx:
 	if m.param_lot then
 		for _, l in ctx.lots do if l.id == rec.param then lot = l end end
 	end
+	-- the preview is only the start of it: "..." says there's more to read
+	local preview, text = fill(m.preview, rec.param, lot, ctx), fill(m.text, rec.param, lot, ctx)
+	if preview ~= text then preview = string.gsub(preview, "%.*$", "") .. "..." end
 	return {
 		id = rec.id, read = rec.read == "r",
-		preview = fill(m.preview, rec.param, lot, ctx), text = fill(m.text, rec.param, lot, ctx),
+		preview = preview, text = text,
 		link = if m.link and (not m.param_lot or lot) then fill(m.link, rec.param, lot) else nil,
 	}
 end

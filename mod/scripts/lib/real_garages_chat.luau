@@ -21,6 +21,7 @@ local refused = false
 local retry_t = 0
 local built_for: any = nil -- the save generation the thread was built for
 local filed = 0 -- messages of the ledger that are in it
+local last_text: string? = nil -- the newest of them: the ledger drops old texts, so their number doesn't say what's new
 local sent = 0 -- bubbles sent since it was built
 
 local function say(line: string) vise.log("[real-garages] " .. line) end
@@ -62,7 +63,7 @@ end
 
 local function clear_thread()
 	if contact then pcall(vise.native.call, "VISE::_SMS_CLEAR_THREAD", "u32->b", contact) end
-	built_for, filed, sent = nil, 0, 0
+	built_for, filed, sent, last_text = nil, 0, 0, nil
 end
 
 -- Takes Marv out of the phone.
@@ -106,18 +107,21 @@ function Chat.sync(now: number, gen: any, texts: { string }, picture: string?)
 		return
 	end
 	if not ensure_contact(now, picture) then return end
-	if gen ~= built_for or #texts < filed or sent >= STORE_MAX then
+	local at = 0 -- where the newest one filed is now
+	for i = #texts, 1, -1 do if texts[i] == last_text then at = i; break end end
+	if gen ~= built_for or #texts < filed or at == 0 or sent >= STORE_MAX then
 		clear_thread()
 		local lines = Messages.thread(texts, TEXT_MAX, KEEP)
 		for _, line in lines do if not send(line) then return end end
-		built_for, filed = gen, #texts
+		built_for, filed, last_text = gen, #texts, texts[#texts]
 		say(string.format("Marv's conversation: %d message(s) in %d bubble(s)", #texts, #lines))
 		return
 	end
-	for i = filed + 1, #texts do
+	for i = at + 1, #texts do
 		for _, line in Messages.bubbles(texts[i], TEXT_MAX) do if not send(line) then return end end
-		filed = i
+		last_text = texts[i]
 	end
+	filed = #texts
 end
 
 -- The bubble for a text that just came in. False if it couldn't be shown: use the card.

@@ -18,7 +18,10 @@
 --                               registered as it was found): its name (Valiant Tempesta) is the car's (0.13.0)
 --   out <car id> [<x> <y> <z> <heading>]   a vehicle that's out, least recently used first, and where it stands if you
 --                               left it somewhere (whole metres would be too coarse: 0.1 m, heading 0.01 rad)
---   msg <message id> <u|r|s> <parameter or ->
+--   msgs <message> <message>... Marv's messages that have arrived, in the order they came (0.16.0), each
+--                               [+|~]<message id>[:<parameter>[:<lot id>]]
+--   said <hex>                  which of his texts about what you do he has sent (their numbers, four to a digit)
+--   msg <message id> <u|r|s> <parameter or ->   how up to 0.15.1 wrote a message: still read
 --   driver                      the personal driver & mechanic is hired
 --   runs <day> <used>           the in-game day count, and the driver's free runs used that day
 --   paid <kind> <dollars>       what's been spent on each kind (llc, lot, reg, delivery, repair, driver), all time
@@ -26,9 +29,8 @@
 --   tx <day> <kind> <dollars> <what>   a recent payment (the last Core.TX_KEEP), oldest first; what is the rest of
 --                               the line, plain text (escaping doubled a lot's name; 0.6.0's first entries were
 --                               %-escaped and still read). A negative amount is a refund.
--- p = parked at its lot, o = out in the world. A msg is one of Marv's messages that has arrived (real_garages_messages):
--- u = unread, r = read, s = settled without being sent (a listing that was already on the market when the LLC was
--- formed). Its parameter (a lot or vehicle name) is %-escaped to one word. Messages are in the order they came.
+-- p = parked at its lot, o = out in the world. A message is read, or + unread (u), or ~ settled without being sent (s: a listing that was
+-- already on the market when the LLC was formed). Its parameter (a lot or vehicle name) is %-escaped to one word.
 
 local Core = {}
 
@@ -37,17 +39,18 @@ export type Car = { id: number, model: string, lot: string, slot: number, state:
 	used: number?, -- while out: the higher, the more recently it was used (nil: before all that have one)
 	pos: { number }? } -- while out and left standing: x, y, z, heading
 -- health 0-100; nil is undamaged. ver: the preset it was made into
-export type Msg = { id: string, read: string, param: string? }
+export type Msg = { id: string, read: string, param: string?, lot: string? }
 export type Tx = { day: number, kind: string, amount: number, what: string }
 export type State = { llc: boolean, lots: { [string]: boolean }, cars: { Car }, next: number, msgs: { Msg },
-	driver: boolean, day: number, runs: number, book: string?, paid: { [string]: number }, cost: { [number]: number }, tx: { Tx } }
+	driver: boolean, day: number, runs: number, book: string?, paid: { [string]: number }, cost: { [number]: number }, tx: { Tx },
+	said: { [number]: boolean } }
 
 Core.MAX_BYTES = 4096
 Core.TX_KEEP = 9 -- recent payments kept in the save (the totals are kept for good); was 20 until the 17th space made the worst case too big (2026-12-19), 12 until the vehicles left out were written down (2026-12-22)
 
 function Core.new(): State
 	return { llc = false, lots = {}, cars = {}, next = 1, msgs = {}, driver = false, day = 0, runs = 0, paid = {},
-		cost = {}, tx = {} }
+		cost = {}, tx = {}, said = {} }
 end
 
 local function word_ok(s: string): boolean
@@ -99,9 +102,24 @@ function Core.encode(s: State): string
 			table.insert(out, "out " .. c.id)
 		end
 	end
+	local msgs = {}
 	for _, m in s.msgs do
-		table.insert(out, string.format("msg %s %s %s", m.id, m.read, if m.param then Core.escape(m.param) else "-"))
+		-- a settled listing of a lot you own by now can never come up again: not worth its bytes
+		local settled = if m.read == "s" then string.match(m.id, "^listed_(.+)$") else nil
+		if settled and s.lots[settled] then continue end
+		table.insert(msgs, (if m.read == "u" then "+" elseif m.read == "s" then "~" else "") .. m.id
+			.. (if m.param or m.lot then ":" .. (if m.param then Core.escape(m.param) else "") else "")
+			.. (if m.lot then ":" .. m.lot else ""))
 	end
+	if #msgs > 0 then table.insert(out, "msgs " .. table.concat(msgs, " ")) end
+	local top, hex = 0, {}
+	for n in s.said do top = math.max(top, n) end
+	for at = 1, top, 4 do
+		local d = 0
+		for i = 0, 3 do if s.said[at + i] then d += bit32.lshift(1, i) end end
+		table.insert(hex, string.format("%x", d))
+	end
+	if top > 0 then table.insert(out, "said " .. table.concat(hex)) end
 	return table.concat(out, "\n")
 end
 
@@ -162,6 +180,21 @@ function Core.decode(payload: string?): (State?, string?)
 			if not Core.msg(s, f[2]) then
 				table.insert(s.msgs, { id = f[2], read = f[3], param = if f[4] and f[4] ~= "-" then Core.unescape(f[4]) else nil })
 			end
+		elseif kind == "msgs" then
+			for k = 2, #f do
+				local flag, id, rest = string.match(f[k], "^([%+~]?)([%w_%-]+)(.*)$")
+				if id and not Core.msg(s, id) then
+					local param, lot = string.match(rest :: string, "^:([%w%%]*):?([%w_%-]*)$")
+					table.insert(s.msgs, { id = id, read = if flag == "+" then "u" elseif flag == "~" then "s" else "r",
+						param = if param and param ~= "" then Core.unescape(param) else nil,
+						lot = if lot and lot ~= "" then lot else nil })
+				end
+			end
+		elseif kind == "said" and f[2] and string.match(f[2], "^%x+$") then
+			for k = 1, #f[2] do
+				local d = tonumber(string.sub(f[2], k, k), 16) :: number
+				for b = 0, 3 do if bit32.btest(d, bit32.lshift(1, b)) then s.said[(k - 1) * 4 + b + 1] = true end end
+			end
 		elseif kind ~= "" and kind ~= nil then
 			-- a record kind from a newer version: ignored, never fatal
 		end
@@ -185,7 +218,8 @@ function Core.copy(s: State): State
 		table.insert(t.cars, { id = c.id, model = c.model, lot = c.lot, slot = c.slot, state = c.state, look = c.look,
 			eng = c.eng, body = c.body, ver = c.ver, used = c.used, pos = if c.pos then table.clone(c.pos) else nil })
 	end
-	for _, m in s.msgs do table.insert(t.msgs, { id = m.id, read = m.read, param = m.param }) end
+	for _, m in s.msgs do table.insert(t.msgs, { id = m.id, read = m.read, param = m.param, lot = m.lot }) end
+	for n in s.said do t.said[n] = true end
 	for k, v in s.paid do t.paid[k] = v end
 	for k, v in s.cost do t.cost[k] = v end
 	for _, x in s.tx do table.insert(t.tx, { day = x.day, kind = x.kind, amount = x.amount, what = x.what }) end
@@ -201,6 +235,27 @@ end
 function Core.add_msg(s: State, id: string, read: string, param: string?): boolean
 	if Core.msg(s, id) or not word_ok(id) then return false end
 	table.insert(s.msgs, { id = id, read = read, param = param })
+	return true
+end
+
+-- One of Marv's texts about what you did: an id like T1 (real_garages_marv), its number, the vehicle and lot it names.
+-- One he sent before comes again at the end; past keep, the oldest go.
+local function is_text(id: string): boolean
+	return string.match(id, "^%u%d+$") ~= nil
+end
+
+function Core.add_text(s: State, id: string, number: number, param: string?, lot: string?, keep: number): boolean
+	if not is_text(id) or (lot and not word_ok(lot)) then return false end
+	for i, m in s.msgs do if m.id == id then table.remove(s.msgs, i); break end end
+	table.insert(s.msgs, { id = id, read = "u", param = param, lot = lot })
+	s.said[number] = true
+	local n = 0
+	for i = #s.msgs, 1, -1 do
+		if is_text(s.msgs[i].id) then
+			n += 1
+			if n > keep then table.remove(s.msgs, i) end
+		end
+	end
 	return true
 end
 
@@ -444,12 +499,16 @@ function Core.charge(s: State, kind: string, amount: number, what: string, car_i
 end
 
 -- The Spending list gives way first: past the blob's size, its oldest entries are dropped (the totals stay), so the
--- list can never stand in the way of a registration. Returns how many went.
+-- list can never stand in the way of a registration. Then Marv's oldest texts about what you did. Returns how many went.
 function Core.make_room(s: State): number
 	local n = 0
 	while #s.tx > 0 and #Core.encode(s) > Core.MAX_BYTES do
 		table.remove(s.tx, 1)
 		n += 1
+	end
+	local i = 1
+	while i <= #s.msgs and #Core.encode(s) > Core.MAX_BYTES do
+		if is_text(s.msgs[i].id) then table.remove(s.msgs, i); n += 1 else i += 1 end
 	end
 	return n
 end

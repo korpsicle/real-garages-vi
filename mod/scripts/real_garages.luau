@@ -24,6 +24,8 @@ local AirLengths = require("real_garages_aircraft")
 local G = require("real_garages_game")
 local Messages = require("real_garages_messages")
 local Chat = require("real_garages_chat")
+local Marv = require("real_garages_marv")
+Marv.load(require("real_garages_marvtexts") :: any)
 -- The dev tools app (dev/scripts: marking spots, placing lots' spaces) is answered only with lib/real_garages_dev.luau
 -- installed, which says which tools are on: tools/install.ps1 -Dev puts both there; they're never in a release.
 local dev_ok, dev_conf = pcall(require, "real_garages_dev")
@@ -514,6 +516,64 @@ local function standout_seen(h: string): number?
 end
 local pending: { [string]: number } = {}
 
+-- What you did lately that Marv may write about (tick_messages picks the words when it's time). In memory: a load drops it.
+local MARV_WAIT_S, MARV_GAP_S, MARV_QUEUE = 40, 40, 4
+local marv_next = 0 -- no text about what you did before this (on `clock`)
+local marv_queue: { any } = {}
+
+-- what: see Marv.pick. c: the vehicle's record, or a look-alike of one ({ model, lot, ver }) when it isn't on the books.
+local function tell_marv(what: string, c: any)
+	if not state then return end
+	local m = info(c.model)
+	if not m then return end -- a vehicle nobody knows the name of
+	local s = state :: Core.State
+	local standout = version_name(c.model, c.ver)
+	local armed = armed_class(c.model)
+	-- the first of an armed class, and a company's first vehicle, have a message of their own
+	if what == "reg" and armed and not Core.msg(s, "armed_" .. armed) then return end
+	if what == "reg" and not standout and #s.cars <= 1 then return end
+	local again = false
+	for _, x in s.cars do
+		if x.id ~= c.id and Marv.is_driveshaft(version_name(x.model, x.ver)) then again = true end
+	end
+	local build = what == "preset" or what == "factory"
+	for i = #marv_queue, 1, -1 do -- only the last build of a visit counts
+		if build and marv_queue[i].build and marv_queue[i].car == c.id then table.remove(marv_queue, i) end
+	end
+	table.insert(marv_queue, { what = what, at = clock + MARV_WAIT_S, car = c.id, build = build, ver = c.ver, lot = c.lot,
+		ref = if standout then string.format("%08X", c.ver) else m[1],
+		v = { name = m[1], cat = m[3], kind = kind_of(c.model), year = tonumber(string.match(m[2], "%((%d%d%d%d)%)$") or ""),
+			standout = standout, damaged = Core.damage(c) >= 0.3, armed = armed ~= nil, again = again } })
+	if #marv_queue > MARV_QUEUE then
+		local drop = 1
+		for i, q in marv_queue do if not q.v.standout then drop = i; break end end
+		table.remove(marv_queue, drop)
+	end
+end
+
+-- What a text is about, from what the save holds: a model's name, or a standout's preset hash.
+local subjects: { [string]: any } = {}
+local function subject_of(ref: string): any
+	if subjects[ref] == nil then
+		local about, model = Marv.subject(ref, Models :: any, Versions.find)
+		if about and model then
+			local ok, fee = pcall(fee_of, model) -- the price list's, whatever the settings say
+			about.fee = if ok and type(fee) == "number" then money(fee) else nil
+		end
+		subjects[ref] = about or false
+	end
+	return subjects[ref] or nil
+end
+
+-- A message as shown, whichever kind it is.
+local function render_msg(rec: Core.Msg): any?
+	if not Marv.is(rec.id) then return Messages.render(rec, msg_ctx) end
+	local lot = if rec.lot then LOTS[rec.lot] else nil
+	local text = Marv.text(rec.id, if rec.param then subject_of(rec.param) else nil, if lot then lot.name else nil)
+	if not text then return nil end
+	return { id = rec.id, read = rec.read == "r", text = text, preview = Marv.preview(text) }
+end
+
 -- After a load, nothing in the world is touched until it has stood there for SETTLE_S.
 local SETTLE_S, SETTLE_MAX_S = 4.0, 180.0
 local settle_t: number? = nil -- how long the world has been ready since the load; nil: settled
@@ -550,6 +610,7 @@ local function sync()
 	pin_looks(s)
 	state = s
 	pending, next_msg_t = {}, clock + MSG_GAP_S
+	table.clear(marv_queue)
 	-- a ledger from before messages (the LLC formed with no msg records): what's already happened is filed as read,
 	-- so a long-standing business isn't greeted by a burst of notices
 	if s.llc and #s.msgs == 0 then
@@ -1422,7 +1483,7 @@ end
 local function sync_chat()
 	local texts = {}
 	for _, rec in (state :: Core.State).msgs do
-		local m = if rec.read ~= "s" then Messages.render(rec, msg_ctx) else nil
+		local m = if rec.read ~= "s" then render_msg(rec) else nil
 		if m then table.insert(texts, m.text) end
 	end
 	Chat.sync(clock, gen, texts, if #texts > 0 then picture("marv") else nil)
@@ -1440,18 +1501,42 @@ end
 local function deliver(d: any)
 	local s = state :: Core.State
 	local t = Core.copy(s)
-	if not Core.add_msg(t, d.id, "u", d.param) then return end
+	if Marv.is(d.id) then
+		local car, lot = Marv.uses(d.id)
+		if not Core.add_text(t, d.id, Marv.number(d.id), if car then d.param else nil, if lot then d.lot else nil, Marv.KEEP) then return end
+		if not render_msg(Core.msg(t, d.id) :: Core.Msg) then return end -- something it names is missing
+	elseif not Core.add_msg(t, d.id, "u", d.param) then return end
 	for _, id in Messages.settles(d.id, msg_ctx) do Core.add_msg(t, id, "s", nil) end
 	local ok, why = commit(t)
 	if not ok then
 		say("couldn't file Marv's message: " .. tostring(why))
 		return
 	end
-	local m = Messages.render(Core.msg(t, d.id) :: Core.Msg, msg_ctx)
+	local m = render_msg(Core.msg(t, d.id) :: Core.Msg)
 	say("message from Marv: " .. d.id)
 	if not m then return end
 	sync_chat() -- before the bubble: Up opens the conversation it's in
 	if not Chat.bubble(m.preview, picture("marv")) then notice(m.preview) end
+end
+
+-- The next text about something you did, if one is due and he has something to say.
+local function marv_says(): any
+	if clock < marv_next or garage_hold then return nil end -- not while you're in Rafi's bay
+	local s = state :: Core.State
+	while marv_queue[1] and clock >= marv_queue[1].at do
+		local q = table.remove(marv_queue, 1) :: any
+		local c = if q.car then Core.car(s, q.car) else nil
+		-- still so? (the registration cancelled meanwhile, another build since, wrecked again)
+		local so = q.what == "tracker" or q.what == "cancel" or (c ~= nil and (q.what ~= "preset" or c.ver == q.ver)
+			and (q.what ~= "wreck" or Core.damage(c) < 0.3))
+		if so then
+			local shown = {}
+			for _, m in s.msgs do shown[m.id] = true end
+			local id = Marv.pick(q.what, q.v, s.said, shown, math.random)
+			if id then return { id = id, param = q.ref, lot = q.lot } end
+		end
+	end
+	return nil
 end
 
 local function tick_messages()
@@ -1460,7 +1545,11 @@ local function tick_messages()
 	sync_chat()
 	local did = Chat.poll()
 	if did == "read" then read_all() elseif did == "call" then notice("I don't do calls. Check your messages.") end
-	local due = Messages.due(state :: Core.State, msg_ctx)
+	local due: { any } = Messages.due(state :: Core.State, msg_ctx)
+	for _, d in Marv.due(state, Data.lots, kind_of, function(model)
+		local m = info(model)
+		return m ~= nil and m[3] == "Emergency & Military"
+	end) do table.insert(due, d) end
 	local now_due = {}
 	for _, d in due do
 		now_due[d.id] = true
@@ -1477,6 +1566,12 @@ local function tick_messages()
 			deliver(d)
 			return
 		end
+	end
+	if Chat.available() and Chat.phone_open() then return end
+	local d = marv_says()
+	if d then
+		next_msg_t, marv_next = clock + MSG_GAP_S, clock + MARV_GAP_S
+		deliver(d)
 	end
 end
 
@@ -1845,6 +1940,7 @@ local function rebuild(id: number)
 	c.eng, c.body = nil, nil
 	go_home(c, r, " (rebuilt)")
 	sunshine("Your " .. Core.short_title(car_title(c)) .. " is rebuilt, on its space.")
+	tell_marv("wreck", c)
 end
 
 -- Repairs or replaces a vehicle near you, behind the look at the sky. Paid by now; drop_delivery pays back.
@@ -1875,6 +1971,7 @@ local function fix_here(id: number, q: any)
 			c.eng, c.body, r.heal, r.stopped = nil, nil, nil, false
 			delivery = nil
 			commit(state :: Core.State)
+			tell_marv("wreck", c)
 			say(car_title(c) .. " replaced on its space")
 			sunshine("Your " .. Core.short_title(car_title(c)) .. " is as good as new.")
 			return true
@@ -2170,7 +2267,7 @@ local function status(): any
 	end
 	local msgs, unread = {}, 0
 	for _, rec in s.msgs do
-		local m = if rec.read ~= "s" then Messages.render(rec, msg_ctx) else nil
+		local m = if rec.read ~= "s" then render_msg(rec) else nil
 		if m then
 			table.insert(msgs, m)
 			if not m.read then unread += 1 end
@@ -2240,6 +2337,8 @@ local function register_car(s: Core.State, v: string, lot: any, slot: number, o:
 	if not ok then return false, why end
 	local r = run(car.id)
 	r.car, r.other, r.look_t = v, false, 0
+	local eng, body = G.health(v)
+	tell_marv("reg", { id = car.id, model = car.model, lot = car.lot, ver = car.ver, eng = eng, body = body })
 	G.not_stolen(v)
 	say(string.format("%s registered at %s (slot %d) for $%d%s", car_title(car), lot.name, car.slot, o.fee,
 		if o.off_books then " (off the books; model " .. tostring(o.model) .. ")"
@@ -2410,6 +2509,7 @@ local function handle(c: any): (boolean, any)
 			R[car.id] = nil
 		end
 		remember_pos(car.id, nil)
+		tell_marv("cancel", car)
 		say(car_title(car) .. "'s registration cancelled")
 	elseif fn == "ssr.read_all" then
 		local ok, why = read_all()
@@ -2417,7 +2517,7 @@ local function handle(c: any): (boolean, any)
 	elseif fn == "ssr.dev_replay_msgs" then
 		-- dev tool: forgets every message so they arrive again, with their notices
 		local t = Core.copy(s)
-		t.msgs = {}
+		t.msgs, t.said = {}, {}
 		local ok, why = commit(t)
 		if not ok then return false, why end
 		pending, next_msg_t = {}, clock + 3
@@ -2745,6 +2845,17 @@ pcall(vise.exports.provide, "real_garages.reg_offer", function(h: string)
 		off_books = o.off_books, estimate = o.estimate }
 end)
 
+-- What Rafi did to h, for Marv to write about: "preset", "factory", "tracker", "spent" or "armor".
+pcall(vise.exports.provide, "real_garages.tell_marv", function(what: string, h: string)
+	if not state or not h or not G.exists(h) then return false end
+	for _, c in (state :: Core.State).cars do
+		local r = R[c.id]
+		if r and (r.car == h or r.copy == h) then tell_marv(what, c); return true end
+	end
+	if what == "tracker" then tell_marv(what, { model = G.model(h) }) end -- one of yours or not, he took it out
+	return true
+end)
+
 pcall(vise.exports.provide, "real_garages.reg_register", function(h: string, lot_id: string, tracker: number?)
 	local o = rafi_offer(h)
 	if o.registered then return { ok = false, why = "Already registered." } end
@@ -2904,6 +3015,7 @@ vise.on_unload(function()
 	pcall(vise.exports.revoke, "real_garages.garage")
 	pcall(vise.exports.revoke, "real_garages.book_id")
 	pcall(vise.exports.revoke, "real_garages.set_version")
+	pcall(vise.exports.revoke, "real_garages.tell_marv")
 	pcall(vise.exports.revoke, "real_garages.swap_car")
 	pcall(vise.exports.revoke, "real_garages.drop_car")
 	pcall(vise.exports.revoke, "real_garages.garage_hold")
