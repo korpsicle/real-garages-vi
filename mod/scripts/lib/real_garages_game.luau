@@ -638,7 +638,7 @@ function G.pay(amount: number): (boolean, string?)
 	return true, nil
 end
 
--- Refunds the bank couldn't take yet: tried again by G.settle, and after OWED_MAX_S put on the balance the old way, so
+-- Refunds the bank couldn't take yet: tried again by G.pay_owed, and after OWED_MAX_S put on the balance the old way, so
 -- the money is never lost. A load drops them (G.drop_owed): the payment rolled back with the save.
 local OWED_EVERY_S, OWED_MAX_S = 0.5, 30.0
 local owed: { { amount: number, t: number } } = {}
@@ -661,7 +661,7 @@ function G.refund(amount: number)
 	end
 end
 
-function G.settle(dt: number)
+function G.pay_owed(dt: number)
 	if #owed == 0 then return end
 	for _, o in owed do o.t += dt end
 	owed_t += dt

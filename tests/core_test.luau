@@ -819,5 +819,14 @@ do
 	check(math.abs(Views.short_way(350, 10) - 370) < 0.01 and math.abs(Views.short_way(10, 350) + 10) < 0.01, "views: the short way round")
 end
 
+-- the VISE our plugins need: 0.6.0 has ABI 1.7, 0.7.0 has 1.8, 0.9.8 has 1.10
+do
+	local need = Data.vise_abi_minor
+	check(Core.vise_too_old({ abi_major = 1, abi_minor = 7 }, need), "vise: 0.6.0 is too old")
+	check(not Core.vise_too_old({ abi_major = 1, abi_minor = 8 }, need), "vise: 0.7.0 is enough")
+	check(not Core.vise_too_old({ abi_major = 1, abi_minor = 10 }, need), "vise: 0.9.8 is enough")
+	check(not Core.vise_too_old(nil, need) and not Core.vise_too_old({}, need), "vise: unknown isn't too old")
+end
+
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then error("tests failed") end

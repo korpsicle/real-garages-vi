@@ -86,7 +86,7 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.17.1. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.17.2. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -151,9 +151,9 @@ that the game ignores; reinstall and everything is back as you left it. Without 
 - **Rafi won't take you in, and says he can't show his menu.** Update VISE. If that doesn't help, add `frame_gen_compat = off` under
   `[vise]` in `vise.ini` and restart the game; frame generation is then off.
 - **No Sunshine app on the phone,** but Marv's notices show: `rgvi-phone.asi` or the `rgvi-phone` folder isn't in VISE's
-  `plugins` folder (see Install), or your VISE is older than 0.7.0. A notice says `rgvi-phone.asi` is missing about a minute
-  after a save loads, whichever it is. Check that `rgvi-phone-host.exe` is in the `rgvi-phone` folder too: launchers only list
-  the `.asi` files. If it's all there, please report it with `vise.log` and `real_garages_phone.log`.
+  `plugins` folder (see Install), or your VISE is older than 0.7.0. A notice about a minute after a save
+  loads says whether to update VISE or reinstall the mod. Check that `rgvi-phone-host.exe` is in the `rgvi-phone` folder too:
+  launchers only list the `.asi` files. If it's all there, please report it with `vise.log` and `real_garages_phone.log`.
 - **The phone freezing with the app open** is fixed in 0.17.0 as far as we've seen. If it still happens, close and reopen the
   phone, or reload the save, and please report it with `vise.log` and `real_garages_phone.log`.
 - **Tried with a keyboard and a standard XInput controller.** The app takes its buttons from the game, so others should work; if one
@@ -216,6 +216,8 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.17.2:** A vehicle that was delivered, sent home or put back is no longer left frozen in place until you get in, and boats are anchored
+  again (since 0.15.1). If the app can't start, Sunshine now says why: VISE is out of date, or files are missing.
 - **0.17.1:** Rafi's menu always shows. With VISE 0.9.0 or later, frame generation on and no plugin like Kerosene, his shop could open with no
   menu and no way out. The game itself now draws the menu, in its own font and button icons. The shop also works more like the
   game's: the camera goes to the part you're browsing, the hood opens and you can rev on engine and transmission parts, and

@@ -140,6 +140,8 @@ and after each step glance at the app and at `vise.log`.
     app open: crash a car, get out of one, get hit; the app stays or closes, and the phone opens again. Hold Enter on a lot: it
     isn't bought. Backspace, Esc and the key bound to Back (R by default) each go back one screen; a key newly bound to the d-pad or A works too, one step a press.
     The same keys in Rafi's menu, held arrows scrolling. Over 0.16.0's files: with phone-kit in, one tile, lots and vehicles as before.
+    With `rgvi-phone.asi` out: about a minute after a save loads, a notice that files are missing; the same without
+    `rgvi-phone-host.exe`. With VISE 0.6.0: a notice that VISE is out of date.
 34. **Rafi's menu drawn by the game.** With frame generation around, no ViceHook plugin (Kerosene out), no `frame_gen_compat` in
     vise.ini: `vise.log` says "Frame generation safe mode", and Rafi's door opens, the screen goes black for the trip and the
     menu shows in the game's font with button icons. Every row, the long notices (Presets) and the hints at the bottom right are whole, no

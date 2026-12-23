@@ -2506,7 +2506,7 @@ vise.on_tick(function(dt: number)
 	flush_log()
 	since_draw += dt
 	if not vise.native.available() then return end
-	pcall(G.settle, dt)
+	pcall(G.pay_owed, dt)
 	tick_scan()
 	tick_fade(dt)
 	gen_t = (gen_t or 0) + dt

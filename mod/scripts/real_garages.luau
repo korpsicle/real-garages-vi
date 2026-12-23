@@ -2001,11 +2001,6 @@ local function fix_here(id: number, q: any)
 		if q.free then "a free run" else string.format("$%d", q.total)))
 end
 
-local function feet(m: number): string
-	local mi = m / 1609.344
-	return if mi < 0.1 then string.format("%d ft", math.floor(m * 3.28084 / 10 + 0.5) * 10) else string.format("%.1f mi", mi)
-end
-
 local function tick_world(dt: number)
 	if not state then return end
 	if settle_t then
@@ -2671,7 +2666,7 @@ end
 -- Phone host check: Sunshine's page runs in our phone host, which plugins/rgvi-phone.asi starts; it lists the apps and their
 -- tiles go on the phone. With the plugin missing (only the scripts copied) the scripts load, Marv's notices show, and no
 -- app appears. Once a save is loaded we ask the host for its app list (a second list adds no tiles twice); no answer in
--- PK_WAIT_S means no host: one notice a session, and the log says what to install.
+-- PK_WAIT_S means no host: one notice a session (VISE is out of date, or files are missing), and the log says what to do.
 local PK_WAIT_S = 45
 local pk = { asked = false, t = 0, answered = false, listed = false, warned = false }
 vise.events.on("rgvi_phone.host", function(msg)
@@ -2734,9 +2729,17 @@ local function tick_phone_host(dt: number)
 	pk.t += dt
 	if pk.t < PK_WAIT_S then return end
 	pk.warned = true
+	-- an old VISE refuses the plugin though the file is there (GitHub issue 5), so don't send the player looking for it
+	local got, v = pcall(vise.version)
+	if got and Core.vise_too_old(v, Data.vise_abi_minor) then
+		say(string.format("VISE is out of date: it refused the mod's plugins (it has ABI 1.%s, they need 1.%d). Update VISE to %s or later",
+			tostring(v.abi_minor), Data.vise_abi_minor, Data.vise_min))
+		sunshine("No app: VISE is out of date. Update it to " .. Data.vise_min .. " or later.")
+		return
+	end
 	say("the phone host never answered: copy the zip's plugins folder too (plugins\\rgvi-phone.asi and the rgvi-phone "
 		.. "folder), not just its scripts; see the README")
-	sunshine("No app: rgvi-phone.asi is missing.")
+	sunshine("No app: some files are missing. Reinstall the mod.")
 end
 
 -- Rafi's Garage ---------------------------------------------------------------------------------------------
@@ -3000,7 +3003,7 @@ vise.on_tick(function(dt: number)
 		end
 	end
 	if gen == nil then return end
-	pcall(G.settle, dt)
+	pcall(G.pay_owed, dt)
 	pcall(tick_phone_host, dt)
 	pcall(tick_gates, dt)
 	clock += dt

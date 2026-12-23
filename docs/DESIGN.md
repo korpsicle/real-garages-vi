@@ -61,6 +61,8 @@ phone-kit 0.3.0 (MIT OR Apache-2.0, `third_party/phone-kit`), with our freeze fi
   `%LOCALAPPDATA%\real-garages-vi\WebView2`, the log `real_garages_phone.log`, pages come from `https://app.rgvi-phone/`.
 - The page asks the game through `phone.call(...)`; our own Luau script answers (`rgvi_phone.call` /
   `rgvi_phone.reply`) and pushes updates (`rgvi_phone.to_page`). The one built-in is `notify(text)`.
+- **No answer from the host** 45 s into a save: one notice. VISE is out of date (`vise.version()`, `Data.vise_abi_minor`; an old VISE
+  refuses the plugins, GitHub issue 5, 2026-12-23), or else files are missing: reinstall the mod.
 - **One press, one message** (GitHub issue 4). In phone-kit the plugin sends keys and the script sends pad buttons, so where
   something plays a pad from the keyboard, a press arrives twice: rows skipped, Buy confirming itself. Reproduced in game
   with phone-kit and VISE's `vise-mnk` on, no controller plugged in (2026-12-22). Here only the script reads buttons: `lib/real_garages_buttons` takes a button as held while the

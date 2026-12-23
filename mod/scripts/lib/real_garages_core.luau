@@ -553,4 +553,9 @@ function Core.book_claim(all: any, key: string, old: string, on_car: { [string]:
 	return true
 end
 
+-- Whether this VISE is too old for our plugins, from what vise.version() gave. False when it can't be told.
+function Core.vise_too_old(v: any, need: number): boolean
+	return type(v) == "table" and v.abi_major == 1 and type(v.abi_minor) == "number" and v.abi_minor < need
+end
+
 return Core
