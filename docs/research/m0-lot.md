@@ -118,6 +118,7 @@ the game clears the old one ("back at the lot") -> come back: one copy on the sl
 - A mod shop repair swaps the car for a new one of the same model: follow it.
 - **Size:** 196 parts is ~1 KB per car even packed (5 bytes a part). The 4 KB save blob can't hold looks: they go in
   the mod's own files, keyed by save; the blob holds only what must roll back with the save (who owns what, where).
+  *(No longer so, 2026-12-24: as places in a fixed list of all parts a build is 85 bytes on average, and looks are in the save. DESIGN.md, "Data model".)*
 
 ## Not possible yet
 - Plate text: the game has no plate text setter or getter (plates are mod items; the text isn't found). `SSR ####`

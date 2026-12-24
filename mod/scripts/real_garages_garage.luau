@@ -155,8 +155,11 @@ local function recover_open_shop()
 	pcall(G.N, "STREAMING::CLEAR_FOCUS", "->")
 	Light.set_hud(true)
 	Light.set_player_control(true, true)
-	Light.showroom({ clock = if type(was.clock) == "table" then was.clock else nil }, false) -- the clock was left stopped
 	local car = if type(was.car) == "string" then was.car else nil
+	-- the clock was left stopped. The game may have been closed since, and another playthrough loaded: then the time isn't its own
+	local same = car ~= nil and G.exists(car)
+	if not same then pcall(G.N, "CLOCK::PAUSE_CLOCK", "b->", false) end
+	Light.showroom({ clock = if same and type(was.clock) == "table" then was.clock else nil }, false)
 	if car and G.exists(car) then
 		Camera.Rev.release(car)
 		pcall(G.N, "VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", car, false)

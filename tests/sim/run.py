@@ -3,6 +3,7 @@
   python tests/sim/run.py LUAU                      the scripts here: any error, and how much of them ran
   python tests/sim/run.py LUAU --against COMMIT     the same sessions on COMMIT's scripts too: every game call, log line and
                                                     save must be the same, in the same order
+  python tests/sim/run.py LUAU --update-from COMMIT  sessions that start on COMMIT's scripts and update to these
   --seeds N (default 12), --ticks N (default 1200)   how many sessions, and how long
 
 LUAU is the luau program (github.com/luau-lang/luau releases). Sessions run side by side. It proves nothing about the
@@ -62,7 +63,7 @@ def ordered(text):
     return re.sub(r'\bfor ([^=\n]*?) in (.+?) do\b', r'for \1 in ORDERED(\2) do', text)
 
 
-def bundle(src, seed, ticks, path):
+def bundle(src, seed, ticks, path, before=None):
     """one file: each script and module as a function, then the world. Returns the first line of each part."""
     parts, at, line = [], {}, 1
 
@@ -79,6 +80,16 @@ def bundle(src, seed, ticks, path):
         add(f'{table}["{name}"] = function(vise: any, require: any): any\n')
         at[name] = (line, text.count('\n') + 1)
         add(re.sub(r'^(\s*)export type', r'\1type', ordered(text), flags=re.M).rstrip('\n') + '\nend\n')
+    if before:
+        add('local OLD_MODULES: any, OLD_SCRIPTS: any = {}, {}\n')
+        for name, text in sorted(before.items()):
+            if name != 'real_garages_phone':
+                table = 'OLD_SCRIPTS' if name in ENTRIES else 'OLD_MODULES'
+                add(f'{table}["{name}"] = function(vise: any, require: any): any\n'
+                    + re.sub(r'^(\s*)export type', r'\1type', ordered(text), flags=re.M).rstrip('\n') + '\nend\n')
+    else:
+        add('local OLD_MODULES: any, OLD_SCRIPTS: any = nil, nil\n')
+    add('local OLD_LEDGER = (function(): any\n' + ordered((ROOT / 'tests/old_ledger.luau').read_text(encoding='utf-8')) + 'end)()\n')
     # types can't leave a function: the bundle runs without them
     whole = ''.join(parts)
     at['world'] = (line, 0)
@@ -106,6 +117,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('luau')
     ap.add_argument('--against')
+    ap.add_argument('--update-from', help='each session starts on this commit\'s scripts, then updates to the ones here: '
+                    'every vehicle, its look and its receipt must come over')
     ap.add_argument('--seeds', type=int, default=12)
     ap.add_argument('--ticks', type=int, default=1200)
     ap.add_argument('--keep', help='folder for the traces (default: a temporary one, deleted)')
@@ -117,12 +130,13 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     new = sources(None)
     old = sources(a.against) if a.against else None
+    before = sources(a.update_from) if a.update_from else None
     jobs, maps = [], {}
     for seed in range(1, a.seeds + 1):
         for tag, src in (('new', new), ('old', old)):
             if src is not None:
                 p = work / f'{tag}{seed}.luau'
-                maps[tag, seed] = bundle(src, seed, a.ticks, p)
+                maps[tag, seed] = bundle(src, seed, a.ticks, p, before)
                 jobs.append((tag, seed, p))
     # every session is a program of its own; two cores are left for the rest of the PC
     with ThreadPoolExecutor(max(1, min(8, (os.cpu_count() or 4) - 2))) as pool:
@@ -139,6 +153,9 @@ def main():
             print(f'seed {seed}: stopped early:\n  ' + '\n  '.join(text.rstrip().split('\n')[-6:])[:1500])
         else:
             print(last[4:] + f', trace {hashlib.sha1(text.encode()).hexdigest()[:10]}')
+        for x in text.split('\n'):
+            if x.startswith('UPDATE '):
+                print('  ' + x)
         for e in errs[:8]:
             bad += 1
             print('  ' + e[:300])
@@ -161,10 +178,18 @@ def main():
             for m in re.finditer(r'^DA:(\d+),(\d+)', cov.read_text(), re.M):
                 n = int(m[1])
                 hits[n] = hits.get(n, 0) + int(m[2])
+    if before:
+        # a check that saw nothing to bring over proves nothing
+        moved = [re.findall(r'^UPDATE saved.*?: (\d+) vehicle\(s\), (\d+) look\(s\), (\d+) receipt', t, re.M) for (t, _) in out.values()]
+        sums = [sum(int(m[0][i]) for m in moved if m) for i in range(3)]
+        print('brought over in all: %d vehicles, %d looks, %d receipts' % tuple(sums))
+        if not sums[0] or not sums[1]:
+            bad += 1
+            print('nothing to bring over: these sessions prove nothing')
     ran = total = 0
     lines_of = maps['new', 1]
     for name, (start, count) in lines_of.items():
-        if name == 'world' or re.match(r'real_garages_((modelparts|partnames)_\d|(fees|models|presets|versions|extras|slots|bodyparts|marvtexts)$)', name):
+        if name == 'world' or re.match(r'real_garages_((modelparts|partnames|partcodes)_\d|(fees|models|codes|presets|versions|extras|slots|bodyparts|marvtexts)$)', name):
             continue
         mine = {n - start + 1: h for n, h in hits.items() if start <= n < start + count}
         ran += sum(1 for h in mine.values() if h)

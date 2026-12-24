@@ -1,9 +1,8 @@
--- Offline tests: the ledger, the save's size, prices, spending, looks and messages. Run: luau tests/core_test.luau
--- (from the repo root). See docs/TESTING.md.
+-- Offline tests: the rules on the ledger, prices, spending, messages and Rafi's. Run: luau tests/core_test.luau
+-- (from the repo root; the save has its own: save_test.luau). See docs/TESTING.md.
 -- luau is the Luau CLI (github.com/luau-lang/luau releases).
 
 local Core = require("../mod/scripts/lib/real_garages_core")
-local Looks = require("../mod/scripts/lib/real_garages_looks")
 local Data = require("../mod/scripts/lib/real_garages_data")
 local Models = require("../mod/scripts/lib/real_garages_models")
 local Fees = require("../mod/scripts/lib/real_garages_fees")
@@ -19,68 +18,12 @@ local Views = require("../mod/scripts/lib/real_garages_views")
 local Refit = require("../mod/scripts/lib/real_garages_refit")
 local BodyParts = require("../mod/scripts/lib/real_garages_bodyparts") :: any
 local SlotList = require("../mod/scripts/lib/real_garages_slots") :: any
+local Pretend = require("./pretend_save")
+local ledger, from_old, saved = Pretend.ledger, Pretend.from_old, Pretend.saved
 
 local failed, passed = 0, 0
 local function check(cond: boolean, what: string)
 	if cond then passed += 1 else failed += 1; print("FAIL: " .. what) end
-end
-
--- ledger round trip
-do
-	local s = Core.new()
-	check(Core.encode(s) == "RGVI 1\nnext 1", "empty ledger encodes")
-	s.llc = true
-	s.lots.airstrip = true
-	table.insert(s.cars, { id = 1, model = "0xE2DB600C92AC9F01", lot = "airstrip", slot = 2, state = "parked", look = "0a1b2c3d" })
-	table.insert(s.cars, { id = 2, model = "0x4892BE1F9E76DE37", lot = "airstrip", slot = 1, state = "out" })
-	s.next = 3
-	local text = Core.encode(s)
-	local t = Core.decode(text) :: Core.State
-	check(t ~= nil and t.llc and t.lots.airstrip and #t.cars == 2 and t.next == 3, "ledger decodes")
-	check(Core.encode(t) == text, "ledger round trip is exact")
-	check(t.cars[1].state == "parked" and t.cars[2].state == "out" and t.cars[2].look == nil, "states and missing look")
-	check(Core.slot_owner(t, "airstrip", 2).id == 1, "slot owner")
-	check(Core.free_slot(t, "airstrip", 4) == 3, "first free slot")
-	check(Core.free_slot(t, "airstrip", 2) == nil, "no free slot")
-	check(Core.used_slots(t, "airstrip") == 2, "used slots")
-	local c = Core.copy(t)
-	c.cars[1].slot = 4
-	check(t.cars[1].slot == 2, "copy is deep")
-	check(Core.remove_car(c, 1) and #c.cars == 1 and Core.car(c, 2) ~= nil, "remove car")
-end
-
--- decode: nil is a fresh ledger, foreign data is refused, unknown records are skipped, ids keep going up
-do
-	local s = Core.decode(nil)
-	check(s ~= nil and not s.llc and #s.cars == 0, "nil payload is fresh")
-	local bad, why = Core.decode("something else entirely")
-	check(bad == nil and why ~= nil, "a foreign payload is refused")
-	local m0 = Core.decode("test note #1, written in load generation 3")
-	check(m0 ~= nil and not m0.llc, "the M0 test note reads as a fresh ledger")
-	local t = Core.decode("RGVI 1\nllc\nfuture thing 1 2\ncar 7 0xe2db600c92ac9f01 airstrip 1 o -\nnext 2")
-	check(t ~= nil and t.next == 8 and t.cars[1].model == "0xE2DB600C92AC9F01", "unknown records skipped, next >= id+1, hex upper")
-	check(Core.decode("RGVI 1\ncar x 0x1 airstrip 1 p -") == nil, "bad car record refused")
-end
-
--- a car's version (0.13.0): the preset it was made into, after the health; older ledgers have none
-do
-	local s = Core.new()
-	table.insert(s.cars, { id = 1, model = "0xC5DFEB180225A12A", lot = "airstrip", slot = 1, state = "parked", ver = 0x1F500350 })
-	table.insert(s.cars, { id = 2, model = "0xC5DFEB180225A12A", lot = "airstrip", slot = 2, state = "out", look = "0a1b2c3d",
-		eng = 40, body = 90, ver = 0x0000ABCD })
-	table.insert(s.cars, { id = 3, model = "0xC5DFEB180225A12A", lot = "airstrip", slot = 3, state = "out" })
-	s.next = 4
-	local text = Core.encode(s)
-	check(string.find(text, "car 1 0xC5DFEB180225A12A airstrip 1 p - - 1F500350", 1, true) ~= nil, "version written after the health")
-	local t = Core.decode(text) :: Core.State
-	check(t.cars[1].ver == 0x1F500350 and t.cars[2].ver == 0xABCD and t.cars[3].ver == nil, "versions read back")
-	check(t.cars[2].eng == 40 and t.cars[2].body == 90, "health still read with a version after it")
-	check(Core.encode(t) == text, "version round trip is exact")
-	check(Core.copy(t).cars[1].ver == 0x1F500350, "version copied")
-	local old = Core.decode("RGVI 1\ncar 4 0xC5DFEB180225A12A airstrip 1 p 0a1b2c3d 50/60") :: Core.State
-	check(old.cars[1].ver == nil and old.cars[1].eng == 50, "a 0.12 car line has no version")
-	local junk = Core.decode("RGVI 1\ncar 4 0xC5DFEB180225A12A airstrip 1 p - - nothex!!") :: Core.State
-	check(junk ~= nil and junk.cars[1].ver == nil, "a bad version is ignored, the car kept")
 end
 
 -- vehicles left out: the order they were used in, where they stand, and which one goes home
@@ -100,102 +43,31 @@ do
 	check(Core.next_home(s, 2, 0, nil, odd) == nil and (Core.next_home(s, 1, 0, nil, odd) :: any).id == 1, "each kind has its own count")
 	check(Core.next_home(s, 0, 0, nil) ~= nil and Core.next_home(s, 5, 0) == nil, "limits")
 	Core.touch(s, s.cars[1])
-	s.cars[1].pos = { -1157.54, 89.45, 1.1, -3.14 }
-	local text = Core.encode(s)
-	local t = Core.decode(text) :: Core.State
+	s.cars[1].pos = { -1157.54, 89.45, 1.1, 3.14 }
+	local t = saved(s)
 	local order = {}
 	for _, c in Core.out_cars(t) do table.insert(order, c.id) end
 	check(table.concat(order, ",") == "2,3,1", "the order survives the save")
 	local p = t.cars[1].pos :: any
-	check(p and math.abs(p[1] + 1157.5) < 0.11 and p[4] == -3.14 and t.cars[2].pos == nil, "where it stands survives the save")
-	check(Core.encode(t) == text, "out records round trip")
+	check(p and math.abs(p[1] + 1157.5) < 0.11 and math.abs(p[4] - 3.14) < 0.004 and t.cars[2].pos == nil, "where it stands survives the save")
+	check(ledger(saved(t)) == ledger(t), "and doesn't creep when it's saved again")
+	for _, h in { 0, 0.01, 1.57, 3.14, -1.57, 3.1415, 6.28 } do
+		s.cars[1].pos = { 9000.1, -9000.1, 1200.5, h }
+		local q = saved(s).cars[1].pos
+		local d = (q[4] - h) % (2 * math.pi)
+		check(math.min(d, 2 * math.pi - d) < 0.004 and math.abs(q[1] - 9000.1) < 0.06 and math.abs(q[2] + 9000.1) < 0.06 and math.abs(q[3] - 1200.5) < 0.06, "a heading of " .. h)
+	end
 	local u = Core.copy(t)
 	check((u.cars[1].pos :: any)[2] == p[2] and u.cars[1].pos ~= p and u.cars[1].used == t.cars[1].used, "copied")
 	t.cars[1].state = "parked"
-	check(not string.find(Core.encode(t), "out 1 ", 1, true), "a parked one has no out record")
-	local old = Core.decode("RGVI 1\ncar 4 0xC5DFEB180225A12A airstrip 1 o - -\nout 9 1 2 3 4\nout x") :: Core.State
-	check(old.cars[1].state == "out" and old.cars[1].used == nil, "an older ledger, and out records for no car, read fine")
-end
-
--- the ledger fits: 60 cars stay inside the blob
-do
-	local s = Core.new()
-	s.llc = true
-	for i = 1, 60 do
-		table.insert(s.cars, { id = i, model = "0xE2DB600C92AC9F01", lot = "airstrip", slot = i, state = "parked", look = "0a1b2c3d" })
-	end
-	local ok, n = Core.fits(s)
-	check(ok, "60 cars fit the 4 KB blob (" .. n .. " bytes)")
-end
-
--- the worst case the mod can reach today: every space of every lot taken by a damaged car with a look, a car out
--- for each, every message Marv can send (with long parameters), the driver, a full Spending list naming the longest
--- lot, a total for every kind and a cost for every car. It has to fit, with room for a bigger lot later.
-do
-	local s = Core.new()
-	s.llc, s.driver, s.day, s.runs, s.book, s.story = true, true, 9999, 5, "1a2b3c4d", "1A2B3C4D"
-	local spaces, longest = 0, ""
-	for _, lot in Data.lots do
-		s.lots[lot.id] = true
-		for i = 1, #lot.slots do
-			spaces += 1
-			table.insert(s.cars, { id = 1000 + spaces, model = "0xE2DB600C92AC9F01", lot = lot.id, slot = i,
-				state = "out", look = "0a1b2c3d", eng = 37, body = 54, ver = 0x1F500350 }) -- every one a standout
-			s.cost[1000 + spaces] = 999999
-		end
-		if #lot.name > #longest then longest = lot.name end
-	end
-	local out_max = 1 -- one more than may stay, for a moment
-	for _, n in Data.keep_out do out_max += n end
-	for i = 1, out_max do s.cars[i].used, s.cars[i].pos = i, { -1234.5, -1234.5, 123.4, -3.14 } end
-	s.next = 9999
-	-- the parameters Marv's messages really carry: a lot's id (first_lot), a car's name (first_car, armed_*), else none
-	local LONG_CAR = "Enforcer Coquette Standout X" -- longer than any car name the game has
-	local longest_id = ""
-	for _, lot in Data.lots do if #lot.id > #longest_id then longest_id = lot.id end end
-	for _, id in { "llc", "fleet5", "driver", "driver_hired", "rafi_garage" } do Core.add_msg(s, id, "r", nil) end
-	Core.add_msg(s, "first_lot", "r", longest_id)
-	for _, id in { "first_car", "armed_fighter", "armed_attack", "armed_gunship" } do Core.add_msg(s, id, "r", LONG_CAR) end
-	for _, id in { "house", "pitch" } do Core.add_msg(s, id, "r", nil) end -- free_car goes instead of first_car, house instead of intro
-	for _, lot in Data.lots do
-		if lot.starter then continue end -- never listed, never announced full
-		Core.add_msg(s, "full_" .. lot.id, "r", nil)
-		Core.add_msg(s, "listed_" .. lot.id, "s", nil)
-	end
-	-- and Marv's texts about what you did: as many as are kept, all unread and with the longest names, all of them sent
-	for i = 1, 3 do Core.add_text(s, "C" .. i, i, "inflatableflamingo", longest_id, Marv.KEEP) end
-	for i = 1, Marv.KEEP do Core.add_text(s, "T" .. (90 + i), i, "inflatableflamingo", longest_id, Marv.KEEP) end
-	for i = 1, #MarvTexts do s.said[i] = true end
-	for _, k in { "llc", "lot", "reg", "delivery", "repair", "driver" } do s.paid[k] = 99999999 end
-	for i = 1, Core.TX_KEEP do
-		Core.charge(s, "delivery", -99999, LONG_CAR, nil) -- a car's name: lots are kept by id (spend_what)
-		s.paid.delivery = 99999999
-	end
-	local ok, n = Core.fits(s)
-	check(ok, string.format("worst case fits: %d spaces, %d of %d bytes", spaces, n, Core.MAX_BYTES))
-	check(n <= Core.MAX_BYTES * 0.75, string.format("worst case leaves a quarter free for more lots (%d bytes)", n))
-	-- past the limit, the Spending list gives way, oldest first, and the totals stay
-	local big = Core.copy(s)
-	for i = 1, 20 do
-		table.insert(big.cars, { id = 3000 + i, model = "0xE2DB600C92AC9F01", lot = "oceanbeach", slot = 100 + i,
-			state = "parked", look = "0a1b2c3d" })
-	end
-	local last_what = big.tx[#big.tx].what
-	local dropped = Core.make_room(big)
-	check(dropped > 0 and Core.fits(big) and big.paid.delivery == 99999999 and big.tx[#big.tx].what == last_what,
-		string.format("over the limit, the oldest %d payments go and it fits", dropped))
-	local s2 = Core.copy(s)
-	check(Core.make_room(s2) == 0 and #s2.tx == Core.TX_KEEP, "under the limit nothing is dropped")
-	-- and how many spaces there's room for: each more car (with its cost) is about this much
-	local one = #string.format("car %d 0xE2DB600C92AC9F01 oceanbeach 12 o 0a1b2c3d 37/54 1F500350\ncost %d 999999\n", 1999, 1999)
-	print(string.format("  worst case %d bytes for %d spaces; room for about %d more spaces", n, spaces,
-		math.floor((Core.MAX_BYTES - n) / one)))
+	check(saved(t).cars[1].pos == nil and saved(t).cars[1].used == nil, "a parked one has none")
 end
 
 -- spending: totals, per car, refunds, the list keeps the last TX_KEEP, and it all round-trips
 do
 	local s = Core.new()
 	s.day = 3
+	table.insert(s.cars, { id = 1, model = "0xE2DB600C92AC9F01", lot = "a", slot = 1, state = "parked" })
 	Core.charge(s, "reg", 87400, "Zorrusso", 1)
 	Core.charge(s, "delivery", 55, "Zorrusso", 1)
 	Core.charge(s, "repair", 360, "Zorrusso", 1)
@@ -205,25 +77,22 @@ do
 	check(s.cost[1] == 87815 and s.paid.lot == 300000 and s.cost[2] == nil, "totals by kind and by car")
 	Core.charge(s, "delivery", -55, "Zorrusso", 1)
 	check(s.paid.delivery == 0 and s.cost[1] == 87760 and s.tx[#s.tx].amount == -55, "a refund books back")
-	local text = Core.encode(s)
-	local t = Core.decode(text) :: Core.State
-	check(Core.encode(t) == text, "spending round trip is exact")
-	check(t.tx[4].what == "Ocean Beach Parking, Level 2" and t.tx[1].day == 3, "payment names and days decode")
-	check(not string.find(text, "paid delivery", 1, true), "a kind back to $0 isn't written")
+	local t = saved(s)
+	check(ledger(t) == ledger(s), "spending round trip is exact")
+	check(t.tx[4].what == "Ocean Beach Parking, Level 2" and t.tx[1].day == 3 and t.paid.delivery == nil, "payment names and days, and a kind back to $0 isn't written")
 	local c = Core.copy(t)
 	Core.charge(c, "reg", 1, "x", 1)
 	check(t.cost[1] == 87760 and #t.tx == 5, "a copy doesn't share the books")
 	for i = 1, Core.TX_KEEP + 5 do Core.charge(c, "reg", i, "car " .. i) end
 	check(#c.tx == Core.TX_KEEP and c.tx[#c.tx].what == "car " .. (Core.TX_KEEP + 5), "the list keeps the newest")
-	table.insert(c.cars, { id = 1, model = "0x1", lot = "a", slot = 1, state = "parked" })
 	Core.remove_car(c, 1)
 	check(c.cost[1] == nil and c.paid.reg > 87400, "a cancelled car drops its cost, the totals keep it")
-	check(Core.decode("RGVI 1\ntx 1 reg nope x\npaid reg\ncost x 5") ~= nil, "bad spending records are skipped")
-	local old = Core.decode("RGVI 1\ntx 2 reg 59900 Ocean%20Beach%20Parking%2C%20Level%202") :: Core.State
-	check(old.tx[1].what == "Ocean Beach Parking, Level 2", "0.6.0's escaped entries still read")
 	local nl = Core.new()
 	Core.charge(nl, "reg", 1, "two\nlines")
-	check((Core.decode(Core.encode(nl)) :: Core.State).tx[1].what == "two lines", "a name can't break the line")
+	check(saved(nl).tx[1].what == "two lines", "a name with a line break in it")
+	Core.add_msg(nl, "intro", "r", nil); Core.add_text(nl, "T1", 1, nil, nil, 8)
+	check(Core.give_way(nl) and #nl.tx == 0 and nl.paid.reg == 1 and #nl.msgs == 2 and Core.give_way(nl) and #nl.msgs == 1 and nl.msgs[1].id == "intro" and not Core.give_way(nl),
+		"when there's no room: the oldest payments go, then his oldest texts, never the story")
 end
 
 -- delivery pricing: $20 + $30 a mile, repairs at 5% of the registration fee per unit of damage, Rafi's free runs
@@ -247,9 +116,9 @@ do
 	s.runs = Data.driver.free_per_day
 	total, _, _, free = Core.delivery_cost(s, wreck, Data, 87400, 0)
 	check(total == 4390 and not free, "out of free runs: you pay again")
-	local r = Core.decode(Core.encode(s)) :: Core.State
+	local r = saved(s) :: Core.State
 	check(r.driver and r.runs == Data.driver.free_per_day, "the driver and runs used round-trip")
-	local h = Core.decode(Core.encode({ llc = false, lots = {}, cars = { hurt }, next = 2, msgs = {}, said = {}, driver = false,
+	local h = saved(({ llc = false, lots = {}, cars = { hurt }, next = 2, msgs = {}, said = {}, receipts = {}, driver = false,
 		day = 0, runs = 0, paid = {}, cost = {}, tx = {} })) :: Core.State
 	check(h.cars[1].eng == 59 and h.cars[1].body == 80, "car health round-trips")
 	check(Data.driver.price == 25000 and Data.driver.free_per_day == 5, "Rafi: $25,000, 5 runs a day")
@@ -397,91 +266,27 @@ do
 	check(not Core.slot_takes(sp, 2, "plane") and Core.slot_takes(sp, 2, "heli"), "the pad takes helicopters only")
 end
 
--- looks
-do
-	local items = { 0x2B150455, 0xDC4AC3FF, 0, 0xFFFFFFFF, 0x12345678 }
-	for n = 0, #items do
-		local part = table.move(items, 1, n, 1, {})
-		local back = Looks.unpack(Looks.pack(part))
-		local same = back ~= nil and #back == n
-		if same then for i = 1, n do if back[i] ~= part[i] then same = false end end end
-		check(same, "pack/unpack " .. n .. " parts")
-	end
-	check(#Looks.pack(table.create(196, 0xDEADBEEF)) <= 1048, "196 parts pack to about 1 KB")
-	check(Looks.id("") == "811c9dc5" and Looks.id("a") == "e40c292c" and Looks.id("foobar") == "bf9cf968", "FNV-1a 32 matches the reference")
-
-	-- a stand-in for vise.storage
-	local mem = {}
-	local store = {
-		get = function(k) return mem[k] end,
-		set = function(k, v) mem[k] = v; return true end,
-		remove = function(k) mem[k] = nil; return true end,
-		keys = function() local t = {} for k in mem do table.insert(t, k) end table.sort(t) return t end,
-	}
-	local L = Looks.new(store)
-	local id = L.put({ 1, 2, 3 }, {})
-	check(L.put({ 1, 2, 3 }, {}) == id, "same look, same id")
-	local got = L.get(id)
-	check(got ~= nil and #got == 3 and got[3] == 3, "look read back")
-	-- fill past the budget: the kept look survives, the oldest unkept ones go
-	local big = table.create(196, 0)
-	local first
-	for i = 1, 80 do
-		big[1] = i
-		local k = L.put(big, { [id] = true })
-		first = first or k
-	end
-	check(L.get(id) ~= nil, "a look the ledger uses is never dropped")
-	check(L.get(first) == nil, "the oldest unused look was dropped")
-	local total = 0
-	for k, v in mem do if string.sub(k, 1, 5) == "look:" then total += #v.p + 32 end end
-	check(total <= 48 * 1024, "store stays in budget (" .. total .. ")")
-
-	-- another save's looks (pinned under its book) outlive every look no save uses
-	local other = L.put({ 7, 7, 7 }, {})
-	L.pin("aaaa0001", { other })
-	for i = 1, 80 do
-		big[1] = 1000 + i
-		L.put(big, { [id] = true })
-	end
-	check(L.get(other) ~= nil, "a look another save uses survives a full store")
-	check(L.get(id) ~= nil, "the loaded save's look survives too")
-	for b = 1, 12 do L.pin(string.format("bbbb%04d", b), {}) end
-	check(L.pinned()[other] == nil, "only the most recent books are remembered")
-	local refs = 0
-	for _ in mem.look_refs do refs += 1 end
-	check(refs == 8, "look_refs keeps 8 books (" .. refs .. ")")
-
-	-- the book in the ledger
-	local s = Core.new()
-	s.book = "1a2b3c4d"
-	local t = Core.decode(Core.encode(s)) :: Core.State
-	check(t.book == "1a2b3c4d", "book round trip")
-	check(Core.copy(t).book == "1a2b3c4d", "book copied")
-	check((Core.decode("RGVI 1\nnext 2") :: Core.State).book == nil, "an old ledger has no book")
-end
-
 -- Marv's texts about what you do: how they're saved, what fits what, and that every one can be shown
 do
-	local old = Core.decode("RGVI 1\nmsg intro r -\nmsg first_lot u oceanbeach\nmsg first_car r Patriot%20%281992%29\nmsg listed_a s -") :: Core.State
+	local old = from_old("RGVI 1\nmsg intro r -\nmsg first_lot u oceanbeach\nmsg first_car r Patriot%20%281992%29\nmsg listed_a s -") :: Core.State
 	check(#old.msgs == 4 and old.msgs[2].read == "u" and old.msgs[3].param == "Patriot (1992)" and old.msgs[4].read == "s",
 		"0.15.1's messages still read")
-	local text = Core.encode(old)
+	local text = ledger(old)
 	check(string.find(text, "msgs intro +first_lot:oceanbeach first_car:Patriot%20%281992%29 ~listed_a", 1, true) ~= nil, "and are written short")
-	check(Core.encode(Core.decode(text) :: Core.State) == text, "round trip")
+	check(ledger(from_old(text)) == text, "round trip")
 
 	local s = Core.new()
 	Core.add_msg(s, "intro", "r", nil)
 	for i = 1, 5 do Core.add_text(s, "T" .. i, i * 7, "mule", if i == 5 then "oceanbeach" else nil, 3) end
 	check(#s.msgs == 4 and s.msgs[1].id == "intro" and s.msgs[2].id == "T3", "the oldest texts go, the story stays")
 	check(s.said[7] and s.said[35] and not s.said[8], "what he sent is remembered")
-	local t = Core.decode(Core.encode(s)) :: Core.State
+	local t = saved((s)) :: Core.State
 	check(t.said[7] and t.said[14] and t.said[35] and not t.said[1] and not t.said[36], "and survives the save")
 	check(t.msgs[4].param == "mule" and t.msgs[4].lot == "oceanbeach" and t.msgs[3].lot == nil, "with what it was about")
 	Core.add_text(t, "T4", 28, "biff", nil, 3)
 	check(t.msgs[4].id == "T4" and #t.msgs == 4 and Core.copy(t).msgs[4].param == "biff" and Core.copy(t).said[28], "one sent again moves to the end")
 	Core.add_text(t, "C5", 40, nil, "oceanbeach", 3)
-	local c5 = (Core.decode(Core.encode(t)) :: Core.State).msgs[4]
+	local c5 = (saved((t)) :: Core.State).msgs[4]
 	check(c5.id == "C5" and c5.param == nil and c5.lot == "oceanbeach", "a lot without a vehicle")
 
 	-- the list: ids, places, and every text shown with nothing left unfilled
@@ -622,12 +427,12 @@ do
 	check(Core.add_msg(s, "first_car", "u", "'90 Elegy RH8"), "message added")
 	check(not Core.add_msg(s, "first_car", "r", nil), "a message arrives once")
 	check(not Core.add_msg(s, "bad id", "u", nil), "message ids are one word")
-	local text = Core.encode(s)
+	local text = ledger(s)
 	check(string.find(text, "msgs +first_car:%2790%20Elegy%20RH8", 1, true) ~= nil, "parameter escaped to one word")
-	local t = Core.decode(text) :: Core.State
+	local t = from_old(text) :: Core.State
 	check(t.msgs[1].param == "'90 Elegy RH8" and t.msgs[1].read == "u", "message decodes")
-	check(Core.encode(t) == text, "message round trip is exact")
-	check(Core.decode("RGVI 1\nmsg x q -") ~= nil, "an unknown read flag is skipped, not fatal")
+	check(ledger(t) == text, "message round trip is exact")
+	check(from_old("RGVI 1\nmsg x q -") ~= nil, "an unknown read flag is skipped, not fatal")
 
 	local lots = { { id = "a", name = "Lot A", blurb = "Nice." }, { id = "b", name = "Lot B" } }
 	local ctx = { lots = lots, slots = function(_l) return 1 end, title = function(_m) return "Zorrusso" end }
@@ -641,13 +446,13 @@ do
 		check(not Core.in_business(p) and ids(Messages.due(p, c)) == "house", "a new player gets the free space only")
 		Core.add_msg(p, "house", "u", nil)
 		check(Messages.grants("house", p, c) and p.lots.h and p.gift and not p.lots.a and Core.in_business(p), "the text gives the space and a free registration")
-		local again = Core.decode(Core.encode(Core.copy(p))) :: Core.State
+		local again = saved((Core.copy(p))) :: Core.State
 		check(again.gift and again.lots.h, "both save")
 		rich = true
 		check(ids(Messages.due(p, c)) == "", "no pitch before the free registration is used")
 		p.gift = false
 		table.insert(p.cars, { id = 1, model = "0x1", lot = "h", slot = 1, state = "parked" })
-		check(not (Core.decode(Core.encode(p)) :: Core.State).gift and ids(Messages.due(p, c)) == "free_car,pitch", "then a text about the car and the LLC, no driver, garage or full lot yet")
+		check(not (saved((p)) :: Core.State).gift and ids(Messages.due(p, c)) == "free_car,pitch", "then a text about the car and the LLC, no driver, garage or full lot yet")
 		rich = false
 		check(ids(Messages.due(p, c)) == "free_car", "the LLC only when BuckMe has the money")
 		local fc = Messages.render({ id = "free_car", read = "u", param = "Feroci" }, c)
@@ -770,7 +575,7 @@ do
 	-- a playthrough with no Sunshine car yet keeps an id made for Rafi
 	local s = Core.new()
 	s.book = "1a2b3c4d"
-	local t = Core.decode(Core.encode(s)) :: Core.State
+	local t = saved((s)) :: Core.State
 	check(#t.cars == 0 and t.book == "1a2b3c4d", "the id saves without any car")
 end
 
@@ -780,8 +585,8 @@ do
 		and Core.story_id(nil) == nil and Core.story_id("FFFFFFFF00000000") == "FFFFFFFF", "the story's id")
 	local s = Core.new()
 	s.story = "0A1B2C3D"
-	local t = Core.decode(Core.encode(Core.copy(s))) :: Core.State
-	check(t.story == "0A1B2C3D" and (Core.decode("RGVI 1\nstory nope") :: Core.State).story == nil, "is saved with it")
+	local t = saved((Core.copy(s))) :: Core.State
+	check(t.story == "0A1B2C3D" and (from_old("RGVI 1\nstory nope") :: Core.State).story == nil, "is saved with it")
 end
 
 -- small bills in cash, BuckMe from $1,000 and when the pocket is short

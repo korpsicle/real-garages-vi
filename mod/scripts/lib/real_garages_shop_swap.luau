@@ -14,8 +14,8 @@ local Swap = {}
 -- A build on another mod kit (Valiant Tempesta: the police kit) only takes on a newly made car: tried on one already
 -- made, the car moved onto that kit, lost its body and nothing brought it back (2026-12-21). So Rafi, with the screen
 -- black: lifts the old car out of the way, makes a new one of the model where it stood, puts the build on it first,
--- seats you in it, moves Sunshine's record over to it (same lot, same space), takes the old one away and opens the shop
--- on the new car. Anything going wrong on the way: the money back and the old car where it was.
+-- moves Sunshine's record over to it (same lot, same space), seats you and whoever rides with you in it, takes the old one
+-- away and opens the shop on the new car. Anything going wrong on the way: the money back and the old car where it was.
 local SWAP_LIFT_M = 40 -- the old car waits this far above its spot (frozen, out of the new one's way)
 local SWAP_WAIT_S = 12 -- the model loading, then the new car turning up, each this long at most
 -- The game builds a swap's new car for the plugin's preset create and leaves it with no script owner, so no delete
@@ -40,14 +40,59 @@ end)
 Swap.SWAP_READY = true
 local SWAP_SETTLE_S = 1.0 -- the game-built car, a moment to be ready before you're put in it
 
+-- Who's in the car, and where. Only the player used to be moved over: the partner stayed in the old car up in the air,
+-- which was then deleted, and fell to their death (2026-12-23). Seats: -1 the driver's, 0 to 14 the others.
+local LAST_SEAT = 14
+local SEAT_AGAIN_S = 0.5 -- someone not in their seat yet is asked again this often
+local SEAT_WAIT_S = 3 -- and set down beside the car after this long
+local BESIDE_M = 2.5
+local function note_riders(w: any)
+	local me = G.me()
+	w.seat, w.riders = -1, {}
+	for seat = -1, LAST_SEAT do
+		local ped = G.ped_in_seat(w.old, seat)
+		if ped == me then w.seat = seat elseif ped then table.insert(w.riders, { ped = ped, seat = seat }) end
+	end
+	if #w.riders > 0 then Now.say(string.format("swap: %d riding with you", #w.riders)) end
+end
+
+local function seat_me(w: any, car: string)
+	pcall(G.N, "PED::SET_PED_INTO_VEHICLE", "h,h,i32->", G.me(), car, w.seat or -1)
+end
+
+-- the riders who aren't in their seat in car
+local function not_seated(w: any, car: string): { any }
+	local out = {}
+	for _, r in w.riders or {} do
+		if G.exists(r.ped) and G.ped_in_seat(car, r.seat) ~= r.ped then table.insert(out, r) end
+	end
+	return out
+end
+
+local function seat_riders(w: any, car: string)
+	for _, r in not_seated(w, car) do
+		pcall(G.N, "PED::SET_PED_INTO_VEHICLE", "h,h,i32->", r.ped, car, r.seat)
+	end
+end
+
+-- won't sit: on the ground beside the car, never left up in the air in the old one
+local function set_down(w: any, r: any)
+	local h = w.at[4]
+	pcall(G.N, "TASK::CLEAR_PED_TASKS_IMMEDIATELY", "h,b,b->", r.ped, false, false)
+	pcall(G.N, "ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", r.ped, w.at[1] + math.cos(h) * BESIDE_M,
+		w.at[2] + math.sin(h) * BESIDE_M, w.at[3] + 0.5, false, false, false, 0.0)
+end
+
 function Swap.swap_fail(why: string)
 	local w = Now.swap
 	if not w then return end
 	Now.swap = nil
-	if w.new and G.exists(w.new) and w.new ~= w.old then plugin_delete(w.new) end
 	if G.exists(w.old) then
+		-- everyone back in the old car before the new one goes
+		seat_me(w, w.old)
+		seat_riders(w, w.old)
+		if w.new and w.new ~= w.old and G.exists(w.new) then plugin_delete(w.new) end
 		Trip.put_car(w.old, w.at, true)
-		pcall(G.N, "PED::SET_PED_INTO_VEHICLE", "h,h,i32->", G.me(), w.old, -1)
 		Trip.put_car(w.old, w.at, false)
 	end
 	G.model_done(w.model)
@@ -93,9 +138,10 @@ function Swap.start_swap(s: any, p: any, price: number, cash: number)
 		local w = Now.swap
 		if not w then return end
 		Visit.close("swap")
+		note_riders(w)
 		Light.set_player_control(false)
 		G.request_model(w.model)
-		-- the old car out of the way: up in the air, frozen, you still in it until the new one's there
+		-- the old car out of the way: up in the air, frozen, everyone still in it until the new one's there
 		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", w.old, true)
 		pcall(G.N, "ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", w.old, w.at[1], w.at[2],
 			w.at[3] + SWAP_LIFT_M, false, false, false, 0.0)
@@ -149,11 +195,12 @@ function Swap.tick_swap(dt: number)
 			local had = #G.trackers_on(w.new)
 			if had > 0 then G.remove_trackers(w.new); Now.say(string.format("swap: the build's tracker off (%d)", had)) end
 		end
-		-- the books move over, then you, then the old car goes
+		-- the books move over, then you and your riders, then the old car goes
 		local moved = vise.exports.has("real_garages.swap_car")
 			and select(2, pcall(vise.exports.call, "real_garages.swap_car", w.old, w.new)) == true
 		if not moved then Swap.swap_fail("Sunshine didn't take the new car"); return end
-		pcall(G.N, "PED::SET_PED_INTO_VEHICLE", "h,h,i32->", G.me(), w.new, -1)
+		seat_me(w, w.new)
+		seat_riders(w, w.new)
 		Trip.put_car(w.new, w.at, true)
 		Trip.put_car(w.new, w.at, false)
 		Visit.stop_game_drive(w.new)
@@ -163,9 +210,19 @@ function Swap.tick_swap(dt: number)
 	elseif w.phase == "seat" then
 		if w.t < 0.5 then return end
 		if G.current_vehicle() ~= w.new then
-			pcall(G.N, "PED::SET_PED_INTO_VEHICLE", "h,h,i32->", G.me(), w.new, -1)
-			if w.t < 3 then return end
+			seat_me(w, w.new)
+			if w.t < SEAT_WAIT_S then return end
 			Now.say("swap: couldn't seat you in the new car")
+		end
+		local out = not_seated(w, w.new)
+		if #out > 0 and w.t < SEAT_WAIT_S then
+			w.again_t = (w.again_t or SEAT_AGAIN_S) + dt
+			if w.again_t >= SEAT_AGAIN_S then w.again_t = 0; seat_riders(w, w.new) end
+			return
+		end
+		for _, r in out do
+			set_down(w, r)
+			Now.say(string.format("swap: seat %d wouldn't take its rider: set down beside the car", r.seat))
 		end
 		-- the old car: the delete (a car you drove in goes with it)
 		pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", w.old, false)

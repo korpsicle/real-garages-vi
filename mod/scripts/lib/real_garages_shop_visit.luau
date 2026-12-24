@@ -59,6 +59,7 @@ function Visit.open(car: string)
 	local keeps = papers.sunshine ~= nil or papers.game == true
 	local presets = Presets.preset_rows(papers.model_name)
 	local ver = papers.ver or papers.found_ver
+	Prices.bring_over(papers)
 	Prices.book_carry_over(car, papers, presets, ver)
 	Now.shop = {
 		car = car, cam = cam, title = papers.title or "Vehicle",

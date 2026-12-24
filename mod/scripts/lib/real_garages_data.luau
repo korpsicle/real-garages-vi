@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.20.0-beta.2", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.20.0-beta.3", -- keep in step with the repo's VERSION file and the app's footer
 	-- The VISE our plugins need: VISE_ABI_MINOR in the SDK they're built with (..\VISE\sdk\include\vise.h), and the first VISE
 	-- release that has it. An older VISE refuses all three. Change both, and the README, when building with a newer SDK.
 	vise_abi_minor = 8,

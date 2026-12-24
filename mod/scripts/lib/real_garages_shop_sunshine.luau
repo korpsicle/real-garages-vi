@@ -36,6 +36,13 @@ function Sunshine.tell_marv(what: string, h: string)
 	if vise.exports.has("real_garages.tell_marv") then pcall(vise.exports.call, "real_garages.tell_marv", what, h) end
 end
 
+-- Whether the save can take what's bought next (sunshine: the car is one of Marv's, so its parts are kept there too)
+function Sunshine.room(sunshine: boolean): boolean
+	if not vise.exports.has("real_garages.room") then return true end
+	local ok, room = pcall(vise.exports.call, "real_garages.room", sunshine)
+	return not (ok and room == false)
+end
+
 function Sunshine.hold(h: string?, skipped: { number }?, kept: { number }?)
 	if vise.exports.has("real_garages.garage_hold") then
 		pcall(vise.exports.call, "real_garages.garage_hold", h, skipped, kept)

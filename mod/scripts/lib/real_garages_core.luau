@@ -1,38 +1,9 @@
 -- Real Garages VI core: the ledger kept in each story save, and the rules on it. No game calls here, so it runs
 -- (and is tested) outside the game: tests/core_test.luau.
 --
--- The ledger is the save blob (vise.gameui.save_get/save_set, at most 4096 bytes). It reverts with the save: a fee
--- paid and then a quit without saving gives back both the cash (the game) and the record (us). It holds what must
--- roll back with the save: the LLC, owned lots, registered vehicles (model, lot, slot, state, look id). Looks
--- themselves are too big for it and live in the mod's own storage (real_garages_looks).
---
--- Format, one record a line, fields separated by spaces:
---   RGVI 1
---   llc
---   book <id>                   this playthrough's id (8 hex digits): the mod's look store remembers, per book, the
---                               looks its cars use, so playing another save never drops them (0.10.3)
---   story <id>                  the game's id of the story this ledger belongs to, folded to 8 hex digits (Core.story_id)
---   gift                        Marv's free registration, not used yet (the starter deal)
---   lot <lot id>
---   next <next vehicle id>
---   car <id> <model 0x...> <lot id> <slot> <p|o> <look id or -> [<engine>/<body> health, 0-100, or ->]
---       [<version>]             the model preset it was last made into (8 hex digits, Rafi's Presets or a standout
---                               registered as it was found): its name (Valiant Tempesta) is the car's (0.13.0)
---   out <car id> [<x> <y> <z> <heading>]   a vehicle that's out, least recently used first, and where it stands if you
---                               left it somewhere (whole metres would be too coarse: 0.1 m, heading 0.01 rad)
---   msgs <message> <message>... Marv's messages that have arrived, in the order they came (0.16.0), each
---                               [+|~]<message id>[:<parameter>[:<lot id>]]
---   said <hex>                  which of his texts about what you do he has sent (their numbers, four to a digit)
---   msg <message id> <u|r|s> <parameter or ->   how up to 0.15.1 wrote a message: still read
---   driver                      the personal driver & mechanic is hired
---   runs <day> <used>           the in-game day count, and the driver's free runs used that day
---   paid <kind> <dollars>       what's been spent on each kind (llc, lot, reg, delivery, repair, driver), all time
---   cost <car id> <dollars>     what's been spent on one registered vehicle (registration, deliveries, repairs)
---   tx <day> <kind> <dollars> <what>   a recent payment (the last Core.TX_KEEP), oldest first; what is the rest of
---                               the line, plain text (escaping doubled a lot's name; 0.6.0's first entries were
---                               %-escaped and still read). A negative amount is a refund.
--- p = parked at its lot, o = out in the world. A message is read, or + unread (u), or ~ settled without being sent (s: a listing that was
--- already on the market when the LLC was formed). Its parameter (a lot or vehicle name) is %-escaped to one word.
+-- The ledger is a table (Core.State) made from the save as it loads and written back with every change (real_garages_records), so it
+-- reverts with the save: a fee paid and then a quit without saving gives back both the cash (the game) and the record (us).
+-- It holds what must roll back with the save: the LLC, lots, vehicles, messages, spending, what each car had done at Rafi's.
 
 local Core = {}
 
@@ -45,177 +16,22 @@ export type Msg = { id: string, read: string, param: string?, lot: string? }
 export type Tx = { day: number, kind: string, amount: number, what: string }
 export type State = { llc: boolean, gift: boolean, lots: { [string]: boolean }, cars: { Car }, next: number, msgs: { Msg },
 	driver: boolean, day: number, runs: number, book: string?, story: string?, paid: { [string]: number }, cost: { [number]: number }, tx: { Tx },
-	said: { [number]: boolean } }
+	said: { [number]: boolean },
+	-- Rafi's, for the refund: "ss:<car id>:<model name>" (or "game:<model name>" for a car only the game registered) -> what was
+	-- spent on it and how much of that was cash. receipts_in: an older save's have been brought over (real_garages_shop_prices)
+	receipts: { [string]: Receipt }, receipts_in: boolean?,
+	extra: { any }? } -- what a newer version of the mod put in the save and this one doesn't know: written back as it was
+export type Receipt = { spent: number, cash: number }
 
-Core.MAX_BYTES = 4096
-Core.TX_KEEP = 6 -- (9 until the free space at the house and the story's id, 2026-12-23) recent payments kept in the save (the totals are kept for good); was 20 until the 17th space made the worst case too big (2026-12-19), 12 until the vehicles left out were written down (2026-12-22)
+Core.TX_KEEP = 20 -- recent payments kept in the save (the totals are kept for good)
 
 function Core.new(): State
 	return { llc = false, gift = false, lots = {}, cars = {}, next = 1, msgs = {}, driver = false, day = 0, runs = 0, paid = {},
-		cost = {}, tx = {}, said = {} }
+		cost = {}, tx = {}, said = {}, receipts = {} }
 end
 
 local function word_ok(s: string): boolean
 	return string.match(s, "^[%w_%-]+$") ~= nil
-end
-
--- A parameter as one word: anything but letters and digits becomes %XX.
-function Core.escape(s: string): string
-	return (string.gsub(s, "[^%w]", function(ch) return string.format("%%%02X", string.byte(ch)) end))
-end
-
-function Core.unescape(s: string): string
-	return (string.gsub(s, "%%(%x%x)", function(h) return string.char(tonumber(h, 16) :: number) end))
-end
-
-function Core.encode(s: State): string
-	local out = { "RGVI 1" }
-	if s.llc then table.insert(out, "llc") end
-	if s.gift then table.insert(out, "gift") end
-	if s.book then table.insert(out, "book " .. s.book) end
-	if s.story then table.insert(out, "story " .. s.story) end
-	local ids = {}
-	for id in s.lots do table.insert(ids, id) end
-	table.sort(ids)
-	for _, id in ids do table.insert(out, "lot " .. id) end
-	table.insert(out, "next " .. tostring(s.next))
-	if s.driver then table.insert(out, "driver") end
-	if s.day > 0 or s.runs > 0 then table.insert(out, string.format("runs %d %d", s.day, s.runs)) end
-	local kinds = {}
-	for k in s.paid do table.insert(kinds, k) end
-	table.sort(kinds)
-	for _, k in kinds do if s.paid[k] ~= 0 then table.insert(out, string.format("paid %s %d", k, s.paid[k])) end end
-	local cids = {}
-	for id in s.cost do table.insert(cids, id) end
-	table.sort(cids)
-	for _, id in cids do if s.cost[id] ~= 0 then table.insert(out, string.format("cost %d %d", id, s.cost[id])) end end
-	for _, t in s.tx do
-		local what = string.gsub(t.what, "[%c]", " ")
-		table.insert(out, string.format("tx %d %s %d %s", t.day, t.kind, t.amount, what))
-	end
-	for _, c in s.cars do
-		local health = if c.eng or c.body then string.format("%d/%d", c.eng or 100, c.body or 100) else "-"
-		table.insert(out, string.format("car %d %s %s %d %s %s %s%s", c.id, c.model, c.lot, c.slot,
-			if c.state == "parked" then "p" else "o", c.look or "-", health,
-			if c.ver then string.format(" %08X", c.ver) else ""))
-	end
-	for _, c in Core.out_cars(s) do
-		if c.pos then
-			table.insert(out, string.format("out %d %.1f %.1f %.1f %.2f", c.id, c.pos[1], c.pos[2], c.pos[3], c.pos[4] or 0))
-		elseif c.used then
-			table.insert(out, "out " .. c.id)
-		end
-	end
-	local msgs = {}
-	for _, m in s.msgs do
-		-- a settled listing of a lot you own by now can never come up again: not worth its bytes
-		local settled = if m.read == "s" then string.match(m.id, "^listed_(.+)$") else nil
-		if settled and s.lots[settled] then continue end
-		table.insert(msgs, (if m.read == "u" then "+" elseif m.read == "s" then "~" else "") .. m.id
-			.. (if m.param or m.lot then ":" .. (if m.param then Core.escape(m.param) else "") else "")
-			.. (if m.lot then ":" .. m.lot else ""))
-	end
-	if #msgs > 0 then table.insert(out, "msgs " .. table.concat(msgs, " ")) end
-	local top, hex = 0, {}
-	for n in s.said do top = math.max(top, n) end
-	for at = 1, top, 4 do
-		local d = 0
-		for i = 0, 3 do if s.said[at + i] then d += bit32.lshift(1, i) end end
-		table.insert(hex, string.format("%x", d))
-	end
-	if top > 0 then table.insert(out, "said " .. table.concat(hex)) end
-	return table.concat(out, "\n")
-end
-
--- nil payload (a save from before the mod, or one it never touched) is a fresh ledger.
-function Core.decode(payload: string?): (State?, string?)
-	local s = Core.new()
-	if payload == nil or payload == "" then return s, nil end
-	-- the M0 field test's notes ("test note #1, written in load generation 3") came before the ledger
-	if string.sub(payload, 1, 11) == "test note #" then return s, nil end
-	local lines = string.split(payload, "\n")
-	local outs = {}
-	if lines[1] ~= "RGVI 1" then return nil, "not a Real Garages VI ledger (or a newer version): " .. string.sub(lines[1], 1, 20) end
-	for i = 2, #lines do
-		local f = string.split(lines[i], " ")
-		local kind = f[1]
-		if kind == "llc" then
-			s.llc = true
-		elseif kind == "gift" then
-			s.gift = true
-		elseif kind == "book" and f[2] and word_ok(f[2]) then
-			s.book = f[2]
-		elseif kind == "story" and f[2] and string.match(f[2], "^%x%x%x%x%x%x%x%x$") then
-			s.story = f[2]
-		elseif kind == "lot" and f[2] and word_ok(f[2]) then
-			s.lots[f[2]] = true
-		elseif kind == "next" then
-			s.next = math.max(s.next, tonumber(f[2]) or 1)
-		elseif kind == "driver" then
-			s.driver = true
-		elseif kind == "runs" then
-			s.day, s.runs = math.max(0, tonumber(f[2]) or 0), math.max(0, tonumber(f[3]) or 0)
-		elseif kind == "car" and #f >= 7 then
-			local id, slot = tonumber(f[2]), tonumber(f[5])
-			if not (id and slot and string.match(f[3], "^0x%x+$") and word_ok(f[4])) then
-				return nil, "bad car record on line " .. i
-			end
-			local eng, body = nil, nil
-			if f[8] and f[8] ~= "-" then
-				local e, b = string.match(f[8], "^(%d+)/(%d+)$")
-				if e then eng, body = math.clamp(tonumber(e) :: number, 0, 100), math.clamp(tonumber(b) :: number, 0, 100) end
-				if eng == 100 and body == 100 then eng, body = nil, nil end
-			end
-			local ver = if f[9] and string.match(f[9], "^%x%x%x%x%x%x%x%x$") then tonumber(f[9], 16) else nil
-			table.insert(s.cars, {
-				id = id, model = "0x" .. string.upper(string.sub(f[3], 3)), lot = f[4], slot = slot,
-				state = if f[6] == "p" then "parked" else "out", look = if f[7] == "-" then nil else f[7],
-				eng = eng, body = body, ver = if ver and ver ~= 0 then ver else nil,
-			})
-			s.next = math.max(s.next, id + 1)
-		elseif kind == "out" and tonumber(f[2]) then
-			table.insert(outs, f) -- the car records may come after
-		elseif kind == "paid" and f[2] and word_ok(f[2]) and tonumber(f[3]) then
-			s.paid[f[2]] = tonumber(f[3]) :: number
-		elseif kind == "cost" and tonumber(f[2]) and tonumber(f[3]) then
-			s.cost[tonumber(f[2]) :: number] = tonumber(f[3]) :: number
-		elseif kind == "tx" and #f >= 5 and tonumber(f[2]) and word_ok(f[3]) and tonumber(f[4]) then
-			local what = table.concat(f, " ", 5)
-			if not string.find(what, " ", 1, true) and string.find(what, "%%%x%x") then what = Core.unescape(what) end
-			table.insert(s.tx, { day = tonumber(f[2]) :: number, kind = f[3], amount = tonumber(f[4]) :: number,
-				what = what })
-		elseif kind == "msg" and #f >= 3 and word_ok(f[2]) and (f[3] == "u" or f[3] == "r" or f[3] == "s") then
-			if not Core.msg(s, f[2]) then
-				table.insert(s.msgs, { id = f[2], read = f[3], param = if f[4] and f[4] ~= "-" then Core.unescape(f[4]) else nil })
-			end
-		elseif kind == "msgs" then
-			for k = 2, #f do
-				local flag, id, rest = string.match(f[k], "^([%+~]?)([%w_%-]+)(.*)$")
-				if id and not Core.msg(s, id) then
-					local param, lot = string.match(rest :: string, "^:([%w%%]*):?([%w_%-]*)$")
-					table.insert(s.msgs, { id = id, read = if flag == "+" then "u" elseif flag == "~" then "s" else "r",
-						param = if param and param ~= "" then Core.unescape(param) else nil,
-						lot = if lot and lot ~= "" then lot else nil })
-				end
-			end
-		elseif kind == "said" and f[2] and string.match(f[2], "^%x+$") then
-			for k = 1, #f[2] do
-				local d = tonumber(string.sub(f[2], k, k), 16) :: number
-				for b = 0, 3 do if bit32.btest(d, bit32.lshift(1, b)) then s.said[(k - 1) * 4 + b + 1] = true end end
-			end
-		elseif kind ~= "" and kind ~= nil then
-			-- a record kind from a newer version: ignored, never fatal
-		end
-	end
-	for i, f in outs do
-		local c = Core.car(s, tonumber(f[2]) :: number)
-		if c and c.state == "out" then
-			c.used = i
-			local x, y, z, h = tonumber(f[3]), tonumber(f[4]), tonumber(f[5]), tonumber(f[6])
-			if x and y and z and h then c.pos = { x, y, z, h } end
-		end
-	end
-	return s, nil
 end
 
 function Core.copy(s: State): State
@@ -231,6 +47,8 @@ function Core.copy(s: State): State
 	for k, v in s.paid do t.paid[k] = v end
 	for k, v in s.cost do t.cost[k] = v end
 	for _, x in s.tx do table.insert(t.tx, { day = x.day, kind = x.kind, amount = x.amount, what = x.what }) end
+	-- a receipt is never changed, only replaced
+	t.receipts, t.receipts_in, t.extra = table.clone(s.receipts), s.receipts_in, s.extra
 	return t
 end
 
@@ -274,7 +92,12 @@ end
 
 function Core.remove_car(s: State, id: number): boolean
 	for i, c in s.cars do
-		if c.id == id then table.remove(s.cars, i); s.cost[id] = nil; return true end
+		if c.id == id then
+			table.remove(s.cars, i)
+			s.cost[id] = nil
+			for k in table.clone(s.receipts) do if string.match(k, "^ss:(%d+):") == tostring(id) then s.receipts[k] = nil end end
+			return true
+		end
 	end
 	return false
 end
@@ -507,31 +330,18 @@ function Core.charge(s: State, kind: string, amount: number, what: string, car_i
 	while #s.tx > Core.TX_KEEP do table.remove(s.tx, 1) end
 end
 
--- The Spending list gives way first: past the blob's size, its oldest entries are dropped (the totals stay), so the
--- list can never stand in the way of a registration. Then Marv's oldest texts about what you did. Returns how many went.
-function Core.make_room(s: State): number
-	local n = 0
-	while #s.tx > 0 and #Core.encode(s) > Core.MAX_BYTES do
-		table.remove(s.tx, 1)
-		n += 1
-	end
-	local i = 1
-	while i <= #s.msgs and #Core.encode(s) > Core.MAX_BYTES do
-		if is_text(s.msgs[i].id) then table.remove(s.msgs, i); n += 1 else i += 1 end
-	end
-	return n
-end
-
--- A plain check that the ledger fits the save blob.
-function Core.fits(s: State): (boolean, number)
-	local n = #Core.encode(s)
-	return n <= Core.MAX_BYTES, n
+-- Makes the ledger smaller when the save has no room for it: the Spending list gives way first, oldest first (the totals stay), so
+-- it can never stand in the way of a registration. Then Marv's oldest texts about what you did. False when there's nothing left to drop.
+function Core.give_way(s: State): boolean
+	if #s.tx > 0 then table.remove(s.tx, 1); return true end
+	for i, m in s.msgs do if is_text(m.id) then table.remove(s.msgs, i); return true end end
+	return false
 end
 
 -- Rafi's book ------------------------------------------------------------------------------------------------------
--- What's been spent on each car at Rafi's, for the refund, is in his script's own storage. Its keys carry the
--- playthrough's id, so another save's car with the same number and model has its own. nil: nothing to book under yet
--- (no playthrough id, or a car on nobody's books). The second value is the key it had up to 0.14.0, without the id.
+-- What's been spent on each car at Rafi's, for the refund, goes in the save (real_garages_records) under the second value; nil
+-- for a car on nobody's books. The first is the key it had in the one file every playthrough shared (0.15.0 to 0.20.0-beta.2),
+-- with the playthrough's id; up to 0.14.0 that file had it without.
 function Core.book_key(book: string?, sunshine: any, game: boolean?, model: string?): (string?, string?)
 	local old = if sunshine then "ss:" .. tostring(sunshine) .. ":" .. tostring(model)
 		elseif game then "game:" .. tostring(model) else nil

@@ -503,10 +503,10 @@ function Menu.tick_shop(dt: number)
 				local b = Prices.book_get(s.book_key)
 				if b.spent > 0 then
 					G.refund(b.spent, b.cash)
-					Now.say(string.format("factory look: refunded %s for %d purchase(s)", Prices.money(b.spent), #b.log))
+					Now.say(string.format("factory look: refunded %s", Prices.money(b.spent)))
 					Sunshine.tell_marv("factory", s.car)
 				end
-				Prices.book_put(s.book_key, { spent = 0, cash = 0, log = {} })
+				Prices.book_put(s.book_key, { spent = 0, cash = 0 })
 				Now.say(string.format("factory look: on another kit; preset %08X on a fresh car", s.factory))
 				Swap.start_swap(s, { hash = s.factory, name = "Factory look", factory = true }, 0, 0)
 			elseif not s.factory_t then
@@ -530,13 +530,13 @@ function Menu.tick_shop(dt: number)
 					local b = Prices.book_get(s.book_key)
 					if b.spent > 0 then
 						G.refund(b.spent, b.cash)
-						Now.say(string.format("factory look: refunded %s for %d purchase(s)", Prices.money(b.spent), #b.log))
+						Now.say(string.format("factory look: refunded %s", Prices.money(b.spent)))
 						Sunshine.tell_marv("factory", s.car)
 						Now.note("Rafi: back to how it left the factory. " .. Prices.money(b.spent) .. " back.")
 					else
 						Now.note("Rafi: back to how it left the factory.")
 					end
-					Prices.book_put(s.book_key, { spent = 0, cash = 0, log = {} })
+					Prices.book_put(s.book_key, { spent = 0, cash = 0 })
 					Now.say(string.format("factory look: preset %08X applied", s.factory))
 					-- no version any more: plain "Tempesta" again
 					if s.ver then
@@ -564,7 +564,7 @@ function Menu.tick_shop(dt: number)
 				Now.note("Rafi: it's on the state's books. I can't swap that one out.")
 			elseif Swap.needs_new_car(s, p) then
 				local price = Prices.preset_price(s, p)
-				local paid, why, cash = G.pay(price)
+				local paid, why, cash = Prices.pay_for_work(s, price)
 				if not paid then
 					Now.note(why or "That didn't go through.")
 				else
@@ -574,7 +574,7 @@ function Menu.tick_shop(dt: number)
 				end
 			else
 				local price = Prices.preset_price(s, p)
-				local paid, why, cash = G.pay(price)
+				local paid, why, cash = Prices.pay_for_work(s, price)
 				if not paid then
 					Now.note(why or "That didn't go through.")
 				else
@@ -605,7 +605,7 @@ function Menu.tick_shop(dt: number)
 				price = Prices.price_of(s, slot, idx)
 			end
 			local paid, why, cash = true, nil, 0
-			if item ~= slot.original and s.keeps and price > 0 and not Slots.won_t_fit[item] then paid, why, cash = G.pay(price) end
+			if item ~= slot.original and s.keeps and price > 0 and not Slots.won_t_fit[item] then paid, why, cash = Prices.pay_for_work(s, price) end
 			if Slots.won_t_fit[item] then
 				paid = true
 				Now.note("Rafi: that one won't go on this vehicle.")

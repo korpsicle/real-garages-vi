@@ -14,12 +14,6 @@ function Books.note_health(c: Core.Car, h: string)
 	if (e :: number) >= 99 and (b :: number) >= 99 then c.eng, c.body = nil, nil else c.eng, c.body = e, b end
 end
 
-local function keep_set(): { [string]: boolean }
-	local keep = {}
-	if Live.state then for _, c in (Live.state :: Core.State).cars do if c.look then keep[c.look] = true end end end
-	return keep
-end
-
 -- Every handle we hold, so one car is never claimed twice.
 function Books.claimed(h: string, except: number?): boolean
 	for id, r in Live.R do
@@ -28,30 +22,34 @@ function Books.claimed(h: string, except: number?): boolean
 	return false
 end
 
--- Tells the look store which looks this save's cars use, under the save's book, so playing another save never drops them.
-function Books.pin_looks(s: Core.State)
-	if not s.book then return end
-	local ids = {}
-	for _, c in s.cars do if c.look then table.insert(ids, c.look) end end
-	pcall(Live.looks.pin, s.book, ids)
+-- The parts of a look of this save's, by its id.
+function Books.look(id: string?): { number }?
+	return if id then Live.records.look(id) else nil
 end
 
 function Books.new_book(): string
 	return string.format("%04x%04x", math.random(0, 0xFFFF), math.random(0, 0xFFFF))
 end
 
--- Writes the ledger into the save blob. The change counts only if this works.
+-- Writes the records into the save. The change counts only if this works.
+local said: string? = nil
 function Books.commit(s: Core.State): (boolean, string?)
 	if Live.gen == nil then return false, Live.closed end
 	if not s.book and #s.cars > 0 then s.book = Books.new_book() end
-	Core.make_room(s)
-	local text = Core.encode(s)
-	if #text > Core.MAX_BYTES then return false, "Sunshine's records are full." end
-	local ok, why = vise.gameui.save_set(Live.BLOB, Live.gen, text)
-	if not ok then return false, "Couldn't write Sunshine's records (" .. tostring(why) .. ")." end
+	local ok, why = Live.records.save(Live.gen :: number, s)
+	if not ok then
+		if why ~= said then vise.log("[real-garages] not saved: " .. tostring(why)) end
+		said = why
+		return false, why
+	end
+	said = nil
 	Live.state = s
-	Books.pin_looks(s)
 	return true, nil
+end
+
+function Books.store_pos()
+	Live.out_pos_book = if Live.state then (Live.state :: Core.State).book else nil
+	vise.storage.set("out_pos", { book = Live.out_pos_book, at = Live.out_pos })
 end
 
 function Books.remember_pos(id: number, h: string?)
@@ -63,7 +61,7 @@ function Books.remember_pos(id: number, h: string?)
 		if Live.out_pos[key] == nil then return end
 		Live.out_pos[key] = nil
 	end
-	vise.storage.set("out_pos", Live.out_pos)
+	Books.store_pos()
 end
 
 -- Reads the car's look; stores it if it's new. Returns true if the car's look id changed.
@@ -82,8 +80,10 @@ function Books.update_look(c: Core.Car, h: string): boolean
 		for _, x in items do if not skip[x] then table.insert(kept, x) end end
 		items = kept
 	end
-	local id = Live.looks.put(items, keep_set())
+	local id = Live.records.hold(items) -- written with the next commit
 	if id == c.look then return false end
+	-- this car's look couldn't be read, so it was made without: the save still has it, and keeps it
+	if c.look and Live.records.guarded(c.look) then return false end
 	c.look = id
 	return true
 end

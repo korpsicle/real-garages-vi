@@ -10,6 +10,7 @@ local Books = require("real_garages_books")
 local Sky = require("real_garages_sky")
 local Marks = require("real_garages_marks")
 local Mail = require("real_garages_mail")
+local Notices = require("real_garages_notices")
 
 local Session = {}
 
@@ -40,39 +41,34 @@ function Session.forget_world()
 	Live.R, Live.job, Live.painting, Live.delivery, Live.last_hour, Live.last_id = {}, nil, {}, nil, nil, {}
 end
 
-local last_gen: number? = nil -- the generation seen last, kept across a moment save_get can't answer
-
-function Session.sync()
-	local g, payload = vise.gameui.save_get(Live.BLOB)
-	if type(g) ~= "number" then
-		Live.gen = nil
-		Live.closed = "Load a story save to open Sunshine."
-		return
+-- The records of the save just loaded. Those of an older version take a few frames: its looks are brought over some at a time.
+local OLD_LOOKS_A_FRAME = 4
+local opening, opening_lost = nil :: Core.State?, 0
+function Session.open()
+	local s = opening :: Core.State
+	if Live.records.old then
+		local done, gone = Live.records.bring(OLD_LOOKS_A_FRAME)
+		opening_lost += gone
+		if not done then
+			Live.state = nil
+			Live.closed = "One moment. Sunshine is reading your records."
+			return
+		end
 	end
-	if g == Live.gen then return end
-	-- a story save was loaded (or the script just started)
-	Session.forget_world()
-	G.drop_owed()
-	if last_gen ~= nil and g ~= last_gen then
-		-- a load rebuilds the world: the cars we left out there are gone with it
-		Live.out_pos = {}
-		vise.storage.set("out_pos", Live.out_pos)
-	end
-	Live.gen, last_gen = g, g
-	Live.settle_t, Live.settle_wait = 0, 0
-	local s, err = Core.decode(payload)
-	if not s then
-		Live.state = nil
-		Live.closed = "Sunshine's records in this save can't be read: " .. tostring(err)
-		Live.say(Live.closed)
-		return
-	end
-	-- a ledger from before 0.10.3 has no book: one made from the ledger itself, so loading the same save again (before
-	-- it's saved with the book in it) names the same book
-	if not s.book and #s.cars > 0 then s.book = LooksLib.id(payload or "") end
+	local lost = opening_lost
+	opening = nil
 	Messages.tidy(s)
-	Books.pin_looks(s)
 	Live.state = s
+	if Live.out_pos_book ~= s.book and next(Live.out_pos) then Live.out_pos = {}; Books.store_pos() end
+	if Live.records.old then
+		-- in today's format, all of it, from the next save the player makes
+		local ok, why = Books.commit(s)
+		Live.say(if ok then "records from an older version brought over" else "records from an older version not brought over yet: " .. tostring(why))
+	end
+	if Live.records.unread then
+		Live.say("some looks in the save couldn't be read: they're kept as they are, and come back when it's loaded again")
+		Notices.sunshine("Builds not loaded. Load your save again.")
+	end
 	Live.pending, Live.next_msg_t = {}, Live.clock + Mail.MSG_GAP_S
 	table.clear(Mail.marv_queue)
 	-- a ledger from before messages (the LLC formed with no msg records): what's already happened is filed as read,
@@ -90,8 +86,57 @@ function Session.sync()
 	end
 	local owned = 0
 	for _ in s.lots do owned += 1 end
-	Live.say(string.format("records loaded: %s, %d lot(s), %d vehicle(s)", if s.llc then "LLC formed" else "no LLC yet",
-		owned, #s.cars))
+	Live.say(string.format("records loaded: %s, %d lot(s), %d vehicle(s)%s", if s.llc then "LLC formed" else "no LLC yet",
+		owned, #s.cars, if lost > 0 then string.format(", %d look(s) lost", lost) else ""))
+end
+
+local told_taken = false
+local last_gen: number? = nil -- the generation seen last, kept across a moment save_get can't answer
+
+function Session.sync()
+	local g, payload, unread = vise.gameui.save_get(Live.BLOB)
+	if type(g) ~= "number" then
+		Live.gen, opening = nil, nil
+		-- VISE has 16 names for all mods together: with none left, this one can't keep anything in the save
+		local taken = payload == "out_of_memory"
+		Live.closed = if taken then "Other mods use all the space VISE has in your save. Take one out and start the game again to open Sunshine."
+			else "Load a story save to open Sunshine."
+		if taken and not told_taken then
+			told_taken = true
+			Live.say("no name left for Sunshine's records in the save: other mods have all of VISE's")
+			Notices.sunshine("Closed. Other mods fill your save.")
+		end
+		return
+	end
+	if g == Live.gen then
+		if opening then Session.open() end
+		return
+	end
+	opening = nil
+	-- a story save was loaded (or the script just started)
+	Session.forget_world()
+	G.drop_owed()
+	if last_gen ~= nil and g ~= last_gen then
+		-- a load rebuilds the world: the cars we left out there are gone with it
+		Live.out_pos = {}
+		Books.store_pos()
+	end
+	Live.gen, last_gen = g, g
+	Live.settle_t, Live.settle_wait = 0, 0
+	local s, err, lost
+	if unread == "not_read" then err = "VISE couldn't read them, load the save again" -- not the same as none: never start empty
+	else s, err, lost = Live.records.load(g, payload) end
+	if not s then
+		Live.state = nil
+		Live.closed = "Sunshine's records in this save can't be read: " .. tostring(err)
+		Live.say(Live.closed)
+		return
+	end
+	-- a ledger from before 0.10.3 has no book: one made from the ledger itself, so loading the same save again (before
+	-- it's saved with the book in it) names the same book
+	if not s.book and #s.cars > 0 then s.book = LooksLib.id(payload or "") end
+	opening, opening_lost = s, lost or 0
+	Session.open()
 end
 
 -- A new game loads no save, so the ledger of the story before stays loaded and went into the new one's saves (seen
@@ -115,19 +160,14 @@ function Session.check_story()
 		if Books.commit(t) then Live.say("records tied to this story (" .. id .. ")") end
 		return
 	end
-	-- what's cleared is kept in our own storage, in case this is ever wrong: the last three
-	local kept = vise.storage.get("other_stories")
-	if type(kept) ~= "table" then kept = {} end
-	table.insert(kept, { story = old.story, records = Core.encode(old) })
-	while #kept > 3 do table.remove(kept, 1) end
-	pcall(vise.storage.set, "other_stories", kept)
+	-- nothing is lost by it: the older story's saves have their own records
 	Session.forget_world()
 	Live.out_pos = {}
-	vise.storage.set("out_pos", Live.out_pos)
+	Books.store_pos()
 	table.clear(Mail.marv_queue)
 	Live.pending, Live.next_msg_t = {}, Live.clock + Mail.MSG_GAP_S
 	local t = Core.new()
-	t.story = id
+	t.story, t.receipts_in = id, true
 	local ok, why = Books.commit(t)
 	Live.say(if ok then string.format("a new game (story %s, the records were %s's): Sunshine starts empty", id, tostring(old.story))
 		else "a new game, but its records couldn't be written: " .. tostring(why))

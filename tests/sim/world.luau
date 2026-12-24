@@ -352,8 +352,9 @@ local function from_script(name: string, p: any)
 	emit(name, p)
 end
 
-local save: { gen: number?, text: string? } = {}
-local saves: { string } = {}
+local save: { gen: number?, text: string?, blobs: { [string]: string } } = { blobs = {} } -- text: the ledger's blob
+local saves: { { [string]: string } } = {}
+local function load_blobs(b: { [string]: string }) save.blobs = table.clone(b); save.text = b["Real Garages VI"] end
 local storage: { [string]: { [string]: any } } = {}
 local function clone(v: any): any
 	if type(v) ~= "table" then return v end
@@ -400,6 +401,7 @@ local KIT = { GAME = {}, height = function() return 1080 end, width = function()
 	backend = function() return if kit_frames < 3 then nil else "game" end,
 	begin_frame = function() kit_frames += 1 end, end_frame = function() end }
 
+local on_old = OLD_MODULES ~= nil -- (run.py --update-from) the scripts of the version before the update
 local scripts: { any } = {}
 local function make_script(name: string): any
 	storage[name] = storage[name] or {}
@@ -432,7 +434,11 @@ local function make_script(name: string): any
 			table.insert(self.unload, function() local i = table.find(listeners[n], f); if i then table.remove(listeners[n], i) end end)
 		end, emit = from_script },
 		exports = { provide = function(n, f) exports[n] = f end, revoke = function(n) exports[n] = nil end, has = function(n) return exports[n] ~= nil end,
-			call = function(n, ...) trace("call " .. n); return exports[n](...) end },
+			call = function(n, ...)
+				trace("call " .. n)
+				local r = table.pack(exports[n](...)) -- copies, as between two real scripts
+				return table.unpack(clone(r), 1, r.n)
+			end },
 		input = { pad_axis = function(a) return axes[a] or 0 end, is_key_down = function(k) return keys[k] == true end, just_pressed = function(k) return keys[k] == true end,
 			pad_is_down = function(b) return pads[b] == true end, pad_just_pressed = function(b) return pads[b] == true end },
 		ui = { available = function() return true end, on_hud = function(f) table.insert(self.hud, f) end, viewport_size = function() return 1920, 1080 end,
@@ -440,8 +446,20 @@ local function make_script(name: string): any
 			measure_text = function(s) return #s * 9, 18 end },
 		gameui = { available = function() return true end, notice = traced("notice", 3), picture_load = traced("picture", "0xAA"), picture_release = traced("unpicture"),
 			texture_set = function() return true end, texture_set_release = traced("untexture"),
-			save_get = function() return save.gen, save.text end,
-			save_set = function(_, g, text) trace("save " .. g .. " " .. text); save.text = text; return true end,
+			save_get = function(name)
+				if save.taken then return false, "out_of_memory" end
+				if save.refuse then return save.gen, nil, "not_read" end
+				return save.gen, save.blobs[name]
+			end,
+			save_set = function(name, g, text)
+				trace("save " .. g .. " " .. name .. " " .. (if string.sub(text, 1, 7) == "RGVI 1\n" then text else #text .. " bytes"))
+				if #text > 4096 then note_error("a blob of " .. #text .. " bytes") end
+				if save.taken then return false, "out_of_memory" end
+				if save.refuse then return false, "not_found" end
+				save.blobs[name] = text
+				if name == "Real Garages VI" then save.text = text end
+				return true
+			end,
 			phone = { is_open = function() return world.phone end, app_dot = function() end, contact_add = traced("contact_add", 9), contact_remove = traced("contact_remove"),
 				contact_poll = function() return nil end } },
 	}
@@ -449,13 +467,14 @@ local function make_script(name: string): any
 	if plugin.kit then cache.ui_kit_draw = KIT end
 	local function req(n: string): any
 		if cache[n] == nil then
-			local f = MODULES[n] or error("no module " .. n)
+			local f = (if on_old then OLD_MODULES else MODULES)[n] or MODULES[n] or error("no module " .. n)
 			cache[n] = f(vise, req)
 		end
 		return cache[n]
 	end
 	self.req = req
-	SCRIPTS[name](vise, req)
+	local run = (if on_old then OLD_SCRIPTS else SCRIPTS)[name]
+	if run then run(vise, req) end -- (up to 0.9.0 there was no Rafi's Garage)
 	return self
 end
 
@@ -517,7 +536,7 @@ local function go(x: number, y: number, z: number, h: number?)
 end
 local function call(fn: string, a: any)
 	trace("== app " .. fn .. " " .. tostring(a))
-	emit("rgvi_phone.call", { id = clock, app = if string.sub(fn, 1, 8) == "ssr.dev_" then "ssr-dev" else "sunshine", fn = fn, args = { a } })
+	emit(if on_old and not listeners["rgvi_phone.call"] then "phone_kit.call" else "rgvi_phone.call", { id = clock, app = if string.sub(fn, 1, 8) == "ssr.dev_" then "ssr-dev" else "sunshine", fn = fn, args = { a } })
 end
 local function my_slot(): (any, { number })
 	local lot = pick(Data.lots)
@@ -537,6 +556,10 @@ local wait_t = 0 -- ticks the player stands by, so that what was started finishe
 local function my_cars(): { number }
 	local out = {}
 	for id in string.gmatch(save.text or "", "\ncar (%d+)") do table.insert(out, tonumber(id) :: number) end
+	if string.sub(save.text or "", 1, 7) == "RGVI 2\n" then
+		local s = scripts[1].req("real_garages_live").state
+		for _, c in (if s then s.cars else {}) do table.insert(out, c.id) end
+	end
 	return out
 end
 local function car_id(): number
@@ -616,12 +639,12 @@ local function act()
 	elseif r == 36 then world.wanted = if rnd(3) == 1 then 2 else 0
 	elseif r == 37 then world.hour = rnd(24) - 1; world.phone = rnd(3) == 1; axes.RY = if rnd(2) == 1 then 0.6 else 0
 	elseif r == 38 then
-		if save.text then table.insert(saves, save.text) end
+		if save.text then table.insert(saves, table.clone(save.blobs)) end
 		if rnd(3) == 1 then
 			-- a save is loaded: a new world, without what the scripts made
 			trace("== load")
 			for _, id in table.clone(order) do if id ~= me and rnd(3) > 1 then gone(id) end end
-			if #saves > 0 and rnd(4) > 1 then save.text = pick(saves) end
+			if #saves > 0 and rnd(4) > 1 then load_blobs(pick(saves)) end
 			save.gen = (save.gen :: number) + 1
 		end
 	elseif r == 39 then
@@ -631,7 +654,7 @@ local function act()
 		-- to Rafi's, in something
 		if not inside then visit(); enter(nearest()) end
 		if not inside or rnd(4) == 1 then local p = ents[me]; enter(ent(pick(model_list), p.x, p.y, p.z, 0, 8)) end
-		local d = Data.garage.door
+		local d = if Data.garage and Data.garage.door then Data.garage.door else { x = 0, y = 0, z = 0 }
 		go(d.x, d.y + 2, d.z, math.pi)
 	end
 end
@@ -654,6 +677,7 @@ local DOWN, UP, ENTER, BACK = 0x28, 0x26, 0x0D, 0x08
 
 -- A visit to Rafi's: a page, a row, a look at what's there, perhaps bought; then out, one way or another
 local function rafi(pages: number)
+	if not (Data.garage and Data.garage.door) then return end -- an old version, before there was a door
 	world.wanted, world.fade = 0, false
 	local d = Data.garage.door
 	go(d.x, d.y + 30, d.z, math.pi)
@@ -695,7 +719,8 @@ local function find_model(name: string): string
 	error("no model " .. name)
 end
 local function bring(name: string, lot: number, slot: number, preset: boolean?): string
-	local s = Data.lots[lot].slots[slot]
+	local l = Data.lots[lot] or Data.lots[1] -- (an old version has fewer)
+	local s = l.slots[slot] or l.slots[1]
 	inside = nil
 	ents[me].x, ents[me].y, ents[me].z = s[1] + 40, s[2], s[3]
 	local id = ent(find_model(name), s[1], s[2], s[3], s[4], 8)
@@ -732,12 +757,12 @@ local function story()
 	go(-2789, -4240, 3); wait(80)
 	go(-203, 2040, 2.3); wait(60); hurt(nearest(), 0.7, 0.45); wait(6)
 	-- a load: everything in the world is made again
-	table.insert(saves, save.text :: string)
+	table.insert(saves, table.clone(save.blobs))
 	for _, id in table.clone(order) do if id ~= me then gone(id) end end
 	save.gen = (save.gen :: number) + 1
 	wait(60); go(-203, 2040, 2.3); wait(90); go(503, 306, 5); wait(200)
 	-- cars where they shouldn't be
-	off(); local s = Data.lots[3].slots[2]
+	off(); local s = (Data.lots[3] or Data.lots[1]).slots[2]
 	bring("buffalo", 3, 2, true); call("ssr.register"); wait(3); leave_car(); off(); ent(find_model("mule"), s[1], s[2], s[3], 0, 6)
 	go(s[1] + 20, s[2], s[3]); wait(60)
 	call("ssr.gps", own(2)); wait(1); call("ssr.unregister", own(2)); wait(3)
@@ -762,14 +787,180 @@ for _ = 1, 60 do tick(0.1) end
 call("ssr.form_llc"); tick(0.1)
 for _, l in Data.lots do call("ssr.buy_lot", l.id); tick(0.1) end
 if SEED % 2 == 0 then story() end
-for _ = 1, 5 do
+-- The save as 0.20.0-beta.2 and before left it: the ledger as text, and every playthrough's looks and receipts in two shared files
+local function make_old(lose: boolean?)
+	local text, cars, book = save.text or "", {}, "none"
+	if on_old then -- it writes its own
+		for id, model in string.gmatch(text, "\ncar (%d+) (0x%x+)") do table.insert(cars, { id = id, model = model }) end
+		book = string.match(text, "\nbook (%x+)") or book
+	else
+		local Live, Looks = scripts[1].req("real_garages_live"), scripts[1].req("real_garages_looks")
+		local s = Live.state
+		cars, book = s.cars, s.book or book
+		for _, c in s.cars do
+			local items = if c.look then Live.records.look(c.look) else nil
+			if items and not (lose and rnd(2) == 1) then storage.real_garages["look:" .. c.look] = { s = 1, p = Looks.pack(items) } end
+		end
+		text = OLD_LEDGER(scripts[1].req("real_garages_core"), s)
+	end
+	local all = { ["other001:ss:1:tempesta"] = { spent = 5, cash = 0, log = {} } }
+	for _, c in cars do
+		local info = Models[c.model]
+		if info then all[book .. ":ss:" .. c.id .. ":" .. info[1]] = { spent = 7000, cash = 100, log = { { "Hood: Old One", 7000 } } } end
+	end
+	storage.real_garages_garage.book = all
+	load_blobs({ ["Real Garages VI"] = text })
+	save.gen = (save.gen :: number) + 1
+	wait(60)
+end
+
+for n = 1, 5 do
+	if n == 4 and SEED % 3 == 1 then make_old() end
 	-- a registered car (or not) at Rafi's
 	bring(pick({ "tempesta", "stanier", "granger", "zorrusso", "mule", "buffalo" }), pick({ 1, 3, 4 }), 1, rnd(3) == 1)
 	if rnd(5) > 1 then call("ssr.register"); wait(3) end
 	if rnd(4) == 1 and inside then ents[inside :: string].parts[0x8C570222] = 0xBCD8A25F; slot_of[0xBCD8A25F] = 0x8C570222 end
+	-- the last visit, two sessions in three: no room in the save, and Rafi takes no money for what couldn't be kept
+	local Live = if n == 5 and SEED % 3 ~= 0 and not on_old then scripts[1].req("real_garages_live") else nil
+	local function spent(): number
+		local all = 0
+		for _, r in (if Live.state then Live.state.receipts else {}) do all += r.spent end
+		return all
+	end
+	local before, room = if Live then spent() else 0, if Live then Live.records.room else nil
+	if Live then Live.records.room = function() return false, "a test" end end
 	rafi(if SEED % 2 == 0 then 3 else 12)
+	if Live then
+		if spent() > before then note_error("Rafi sold something the save had no room for") end
+		Live.records.room = room
+	end
 end
+if SEED % 3 == 1 and not on_old then
+	local had = 0
+	for _, x in scripts[1].req("real_garages_live").state.receipts do if x.spent == 7000 then had += 1 end end
+	trace("== old receipts in the save: " .. tostring(had > 0))
+end
+-- The update: the game closed with the old version, the new scripts put in, the game started and that save loaded
+local function update()
+	for _ = 1, 40 do if not in_shop() then break end; keys[BACK] = true; tick(0.12); let_go(); tick(0.12) end
+	inside = nil
+	wait(30)
+	local text = save.text or ""
+	local looks, cars, receipts, want = storage.real_garages, {}, storage.real_garages_garage.book or {}, 0
+	for line in string.gmatch(text, "\n(car [^\n]*)") do
+		local id, _, _, _, _, look = string.match(line, "^car (%d+) (%S+) (%S+) (%S+) (%S+) (%S+)")
+		cars[id] = { line = line, look = if look ~= "-" and looks["look:" .. look] then look else nil }
+	end
+	local book = string.match(text, "\nbook (%x+)")
+	-- the last words of the old version aren't ours to judge
+	table.clear(errors)
+	stop("shutdown")
+	table.clear(errors)
+	print("UPDATE from " .. tostring(scripts[1].req("real_garages_data").version))
+	on_old = false
+	for _, id in table.clone(order) do if id ~= me then gone(id) end end
+	Data, Models, SLOTS, Versions = nil, nil, nil, nil
+	save.gen = (save.gen :: number) + 1
+	start()
+	wait(3)
+	local Live = scripts[1].req("real_garages_live")
+	local function whole(when: string, receipts_too: boolean)
+		local n, l, r, s = 0, 0, 0, Live.state
+		for id, c in cars do
+			local now = nil
+			for _, x in (if s then s.cars else {}) do if tostring(x.id) == id then now = x end end
+			if not now or not string.find(c.line, now.model .. " " .. now.lot .. " " .. now.slot, 1, true) then note_error("update, " .. when .. ": lost " .. c.line); continue end
+			n += 1
+			if c.look then
+				if not Live.records.look(c.look) and now.look == c.look then note_error("update, " .. when .. ": lost the look of " .. c.line) else l += 1 end
+			end
+			for key, b in receipts do
+				local k = if book and string.sub(key, 1, #book + 1) == book .. ":" then string.sub(key, #book + 2) else nil
+				if k and string.match(k, "^ss:(%d+):") == id and receipts_too then
+					local got = s.receipts[k]
+					if not got or got.spent ~= b.spent then note_error("update, " .. when .. ": lost the receipt " .. key) else r += 1 end
+				end
+			end
+		end
+		print(string.format("UPDATE %s: %d vehicle(s), %d look(s)%s", when, n, l, if receipts_too then ", " .. r .. " receipt(s)" else ""))
+	end
+	whole("loaded", false)
+	if not (Live.state and #Live.state.cars > 0) then return end
+	-- Rafi's opens with the first vehicle of ours: the receipts come over
+	local d = Data.garage.door
+	for _ = 1, 4 do
+		if Live.state.receipts_in then break end
+		local list = {}
+		for m, info in Models do if info[1] == "tempesta" then table.insert(list, m) end end
+		enter(ent(list[1], d.x, d.y + 30, d.z, 0, 8))
+		rafi(0) -- only in and out: nothing bought
+		Live = scripts[1].req("real_garages_live") -- (the scripts may have been reloaded)
+	end
+	if not Live.state.receipts_in then note_error("update: Rafi never opened"); return end
+	whole("after Rafi's", true)
+	-- a receipt from before 0.14.0 had no playthrough in its key: it comes over when that car is at Rafi's with the part on
+	do
+		local Prices, Names = scripts[2].req("real_garages_shop_prices"), scripts[2].req("real_garages_shop_names")
+		local one = Live.state.cars[1]
+		local name = if Models[one.model] then Models[one.model][1] else "tempesta"
+		local papers = { sunshine = one.id, model_name = name, book = Live.state.book }
+		local h = ent(one.model, 9000, 9000, 0, 0, 8)
+		ents[h].parts = { [0x8C570222] = 0xBCD8A25F }
+		local key = "ss:" .. one.id .. ":" .. name
+		local was = Live.state.receipts[key]
+		Prices.book_put(key, { spent = 0, cash = 0 })
+		local kept = table.clone(save.blobs)
+		local all = clone(storage.real_garages_garage.book or {})
+		if Live.state.book then all[Live.state.book .. ":" .. key] = nil end
+		all[key] = { spent = 4321, cash = 21, log = { { "Hood: " .. Names.part_name(0xBCD8A25F), 4321 } } }
+		storage.real_garages_garage.book = all
+		for _, when in { "at first", "after going back to a save from before it" } do
+			Prices.book_carry_over(h, papers, {}, nil)
+			local got = Live.state.receipts[key]
+			if not got or got.spent ~= 4321 or got.cash ~= 21 then note_error("update: a receipt from before 0.14.0 didn't come over " .. when) end
+			load_blobs(kept)
+			save.gen = (save.gen :: number) + 1
+			wait(3)
+			if Live.state.receipts[key] then note_error("update: a receipt didn't go back with the save") end
+		end
+		local other = table.clone(papers)
+		other.book = "0badc0de"
+		Prices.book_carry_over(h, other, {}, nil)
+		if Live.state.receipts[key] then note_error("update: another playthrough took the receipt") end
+		if was then Prices.book_put(key, was) end
+		gone(h)
+		print("UPDATE a receipt from before 0.14.0: tried")
+	end
+	-- the player saves, and the old shared files are gone at the next start
+	stop("shutdown")
+	storage.real_garages, storage.real_garages_garage = {}, {}
+	local kept = table.clone(save.blobs)
+	load_blobs(kept)
+	save.gen = (save.gen :: number) + 1
+	start()
+	wait(3)
+	Live = scripts[1].req("real_garages_live")
+	whole("saved, and the old files gone", true)
+end
+if on_old then update() end
+
 for i = 1, TICKS do
+	-- one session in three: back to a save of an older version, with some of its looks gone from the shared file, so cars are made without one
+	if SEED % 3 == 0 and i % 400 == 0 and not in_shop() then make_old(true) end
+	-- one in four: a save VISE can't read, and then loaded again
+	if SEED % 4 == 0 and i % 300 == 0 and not in_shop() then
+		trace("== a save that can't be read")
+		local was = save.text
+		save.refuse = true
+		save.gen = (save.gen :: number) + 1
+		wait(3)
+		if scripts[1].req("real_garages_live").state ~= nil then note_error("a save that can't be read was opened") end
+		call("ssr.form_llc"); wait(1)
+		if save.text ~= was then note_error("a save that can't be read was written to") end
+		save.refuse = false
+		save.gen = (save.gen :: number) + 1
+		wait(3)
+	end
 	if in_shop() then
 		keys[BACK] = i % 40 < 20
 	else
@@ -786,6 +977,15 @@ for i = 1, TICKS do
 end
 stop("shutdown")
 stop("reload")
+-- other mods took every name VISE has for the save: closed, with the reason, and nothing breaks
+if not on_old then
+	save.taken = true
+	start()
+	wait(20)
+	local Live = scripts[1].req("real_garages_live")
+	if Live.state or not string.find(Live.closed, "Other mods", 1, true) then note_error("no name left in the save, and it doesn't say so") end
+	stop("shutdown")
+end
 if #lines > 0 then print(table.concat(lines, "\n")) end
 for e, n in errors do print("ERROR " .. n .. "x " .. e) end
 print(string.format("END seed %d: %d calls traced, %d app answers", SEED, total, replies))

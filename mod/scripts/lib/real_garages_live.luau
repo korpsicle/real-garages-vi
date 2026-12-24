@@ -4,14 +4,22 @@
 
 local Data = require("real_garages_data")
 local Core = require("real_garages_core")
-local LooksLib = require("real_garages_looks")
+local BitsLib = require("real_garages_bits")
+local LookCodes = require("real_garages_lookcodes")
+local Old = require("real_garages_oldsaves")
+local RecordsLib = require("real_garages_records")
 
 local Live = {}
 
 Live.BLOB = "Real Garages VI"
 Live.VERSION = Data.version
 
-Live.looks = LooksLib.new(vise.storage)
+-- The loaded save's records and its vehicles' looks. Nothing is shared between saves (2026-12-23).
+Live.records = RecordsLib.new({ Core = Core, Bits = BitsLib, Codes = require("real_garages_codes"), Looks = require("real_garages_looks"), Old = Old,
+	codec = LookCodes.new(BitsLib, require("real_garages_partcodes_0"), require("real_garages_partcodes_1")),
+	old_look = function(id: string) return Old.look(vise.storage, id) end },
+	function(name: string) return vise.gameui.save_get(Live.BLOB .. name) end,
+	function(name: string, gen: number, text: string) return vise.gameui.save_set(Live.BLOB .. name, gen, text) end)
 Live.LOTS = {}
 for _, l in Data.lots do Live.LOTS[l.id] = l end
 
@@ -105,8 +113,10 @@ Live.copies = {} :: { [string]: number } -- being cleared: handle -> when it was
 
 -- Where each out car was last seen (vise.storage, not the save): after a script reload or a game load the handle is
 -- gone, and a car a script created stays in the world, so it's looked for there before anything else.
-Live.out_pos = vise.storage.get("out_pos")
-if type(Live.out_pos) ~= "table" then Live.out_pos = {} end
+-- A note from this script to itself after a reload, for one playthrough (its id is with it); another's is thrown away.
+local noted = vise.storage.get("out_pos")
+Live.out_pos = if type(noted) == "table" and type(noted.at) == "table" then noted.at else {} :: any
+Live.out_pos_book = if type(noted) == "table" then noted.book else nil
 
 Live.clock = 0 -- seconds played with a save loaded
 Live.next_msg_t = 0 -- Marv's next message comes no sooner (on `clock`)

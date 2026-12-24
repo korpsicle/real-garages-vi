@@ -23,12 +23,35 @@ local function paint(h: string, items: { number }, what: string)
 	table.insert(Live.painting, { h = h, items = items, what = what, t = 0, next = 0, tries = 0 })
 end
 
+-- Its look isn't in the store any more: the version it was made into goes on again (it was paid for), and never a tracker,
+-- which a car the game makes can come with (2026-12-23: a delivered Tempesta had one).
+local BARE_S = 1.5
+local function paint_bare(h: string, ver: number?, what: string)
+	table.insert(Live.painting, { h = h, ver = ver, bare = true, what = what, t = 0, next = 0, tries = 0 })
+end
+
+local function tick_bare(p: any): boolean
+	p.next = p.t + 0.25
+	if p.ver and p.t > 0.25 then
+		pcall(G.N, "VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH", "h,u32->", p.h, p.ver)
+		p.ver, p.preset = nil, true
+	end
+	if #G.trackers_on(p.h) > 0 then G.remove_trackers(p.h); p.tracker = true end
+	if p.t < BARE_S then return false end
+	vise.log(string.format("[real-garages] %s: its saved look is gone from the store%s%s", p.what,
+		if p.preset then "; its preset put back on" else "", if p.tracker then "; a tracker taken off" else ""))
+	G.not_stolen(p.h)
+	return true
+end
+
 function Parked.tick_paint(dt: number)
 	for i = #Live.painting, 1, -1 do
 		local p = Live.painting[i]
 		p.t += dt
 		if not G.exists(p.h) then
 			table.remove(Live.painting, i)
+		elseif p.bare then
+			if p.t >= p.next and tick_bare(p) then table.remove(Live.painting, i) end
 		elseif p.t >= p.next then
 			p.next, p.tries = p.t + 0.25, p.tries + 1
 			local took, extra = G.apply_look(p.h, p.items)
@@ -136,8 +159,10 @@ function Parked.tick_spawn(dt: number)
 				local pok, perr = pcall(G.N, "VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH", "h,u32->", v, ver)
 				Live.say(string.format("%s: its version's kit put on first (%s)", Facts.car_title(c), if pok then "ok" else tostring(perr)))
 			end
-			local items = if c.look then Live.looks.get(c.look) else nil
-			if items and #items > 0 then paint(v, items, Facts.car_title(c) .. (if deliver then " delivered" elseif Live.job.stand then " where you left it" else " on its slot")) end
+			local items = Books.look(c.look)
+			local what = Facts.car_title(c) .. (if deliver then " delivered" elseif Live.job.stand then " where you left it" else " on its slot")
+			-- a version on another kit has its preset on already
+			if items and #items > 0 then paint(v, items, what) else paint_bare(v, if ver then nil else c.ver, what) end
 			local stand = Live.job.stand
 			Live.job = nil
 			if stand then

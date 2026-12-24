@@ -2,8 +2,8 @@
 -- they stay parked on its slots for real. Answers the Sunshine phone app (real_garages_phone.luau) with "ssr.*" calls.
 --
 -- Where things live (docs/DESIGN.md, "Save safety"):
---   the ledger (LLC, lots, vehicles) -> the story save's VISE blob, so it reverts with the save (real_garages_core)
---   vehicle looks                    -> this script's vise.storage, append-only (real_garages_looks)
+--   the records (LLC, lots, vehicles and their looks, Rafi's receipts) -> packed in the story save itself, so they go back
+--                                       with it (real_garages_core has the rules, real_garages_records how it's written)
 --   cars on the lot                  -> spawned while you're near, removed when you leave; never in the game's data
 --
 -- A registered vehicle is either

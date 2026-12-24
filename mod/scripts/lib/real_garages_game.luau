@@ -208,6 +208,12 @@ function G.driver_free(h: string): boolean
 	return ok and free == true
 end
 
+-- who sits there (-1 the driver's seat, then 0 to 14), or nil
+function G.ped_in_seat(h: string, seat: number): string?
+	local ok, ped = pcall(N, "VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", h, seat)
+	return if ok and G.exists(ped) then ped else nil
+end
+
 function G.on_screen(h: string): boolean
 	local ok, seen = pcall(N, "ENTITY::IS_ENTITY_ON_SCREEN", "h->b", h)
 	return ok and seen == true
@@ -955,6 +961,7 @@ G.NEEDED = {
 	"VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "VEHICLE::_GET_MOD_SLOTS_FOR_VEHICLE", "ENTITY::IS_ENTITY_ON_SCREEN",
 	"ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "ENTITY::SET_ENTITY_HEADING", "ENTITY::FREEZE_ENTITY_POSITION",
 	"VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "ENTITY::GET_ENTITY_POPULATION_TYPE", "VEHICLE::IS_VEHICLE_SEAT_FREE",
+	"VEHICLE::GET_PED_IN_VEHICLE_SEAT", "PED::SET_PED_INTO_VEHICLE", "TASK::CLEAR_PED_TASKS_IMMEDIATELY",
 	"PATH::IS_POINT_ON_ROAD", "PATH::_IS_POINT_NEAR_ROAD", "HUD::_SET_NEW_WAYPOINT_AT_COORD", "MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", "STREAMING::REQUEST_COLLISION_AT_COORD",
 	"PLAYER::GET_PLAYER_WANTED_LEVEL", "MAP::BLIP_ADD_FOR_COORDS", "MAP::SET_BLIP_COORDS", "MAP::REMOVE_BLIP",
 	"VEHICLE::SET_BOAT_ANCHOR", "WATER::GET_WATER_HEIGHT_NO_WAVES", "MISC::GET_MODEL_DIMENSIONS",

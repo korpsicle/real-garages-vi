@@ -86,7 +86,7 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.20.0-beta.2. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.20.0-beta.3. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -124,8 +124,8 @@ Delete these from the `scripts` folder:
 - `lib\real_garages_*.luau`
 - the `real_garages_phone` folder, and `phone_kit\apps\sunshine` (only that folder: the rest of `phone_kit` is phone-kit's)
 - `rgvi-jammer.asi`, `rgvi-loadout.asi`, `rgvi-phone.asi`, the `rgvi-phone` folder and `real-garages-vi.ini` from the `plugins` folder
-- `.data\real_garages.json` (your cars' paint and parts) and `.data\real_garages_garage.json` (Rafi's book),
-  only if you won't reinstall
+- `.data\real_garages.json` and `.data\real_garages_garage.json` (paint, parts and Rafi's book from before 0.20: your saves
+  have their own since), only if you won't reinstall
 
 Two harmless leftovers you can delete too: `real_garages_phone.log`, beside `vise.log`, and the phone app's browser data in
 `%LOCALAPPDATA%\real-garages-vi`.
@@ -173,8 +173,7 @@ that the game ignores; reinstall and everything is back as you left it. Without 
 - **Rafi's Garage, some slots can't go back to stock:** paints, colourways, tints, wheels and kits like Race Prep
   have no Stock row, because taking those parts off never shows on the car. Pick one you like, or use Back to
   Factory Look (which refunds what you spent on that car).
-- **Rafi's book** lives in the mod's own data, not the save: what he's written down stays if you go back to an older
-  save. A car only the game registered is booked by model (two of the same model share a book).
+- **Rafi's book** is in each save, like everything else: go back to an older save and it's as it was then. A car only the game registered is booked by model (two of the same model share a book).
 - **Some of Rafi's extra parts won't fit:** parts from a model's other factory versions show in slots the shop
   list leaves empty; the game refuses some of them, and those are marked WON'T FIT once previewed (until the
   scripts reload). Some of those slots have rough names, straight from the game's files.
@@ -192,7 +191,7 @@ Lots that make it in are credited in the release notes.
 
 ## Credits
 
-- Vehicle models, mod slots, part names, kit presets and factory-look parts: [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT; see
+- Vehicle models, mod slots, part names, the list of parts saves use, kit presets and factory-look parts: [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT; see
   [third_party/LICENSE-Kerosene.txt](third_party/LICENSE-Kerosene.txt)).
 - Registration fees: [gta6bible.com/vehicles](https://gta6bible.com/vehicles/), checked against the game's scanner.
 - **The phone app is built on [phone-kit](https://github.com/dazacode/phone-kit) by dazacode** (MIT or Apache-2.0). We ship a changed
@@ -208,7 +207,7 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## For developers
 
-- Tests: `python tests/sim/run.py <luau>` (the scripts in a pretend game), `luau tests/core_test.luau` (the [Luau CLI](https://github.com/luau-lang/luau/releases)), plus an in-game
+- Tests: `python tests/sim/run.py <luau>` (the scripts in a pretend game), `luau tests/core_test.luau` and `luau tests/save_test.luau` (the [Luau CLI](https://github.com/luau-lang/luau/releases)), plus an in-game
   run before a release: see [docs/TESTING.md](docs/TESTING.md).
 - `tools/install.ps1 -Dev` also installs a dev tools app (`dev/scripts`), for marking spots and placing a lot's spaces. Which tools
   it shows is set in `dev/scripts/lib/real_garages_dev.luau`.
@@ -216,6 +215,10 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.20.0-beta.3:** Every save now keeps all of its own records: vehicles with their paint and parts, lots, Marv's messages and Rafi's book. Before, paint and parts were in one
+  file for all your playthroughs, and with several of them and many cars some builds could get lost. Your saves come over by themselves when you load them.
+  Once you've saved with this version, older ones can't read that save's records: keep a copy of your saves if you may want to go back.
+  Fixed: a partner in the car fell when Rafi built a preset on a fresh car. If other mods leave no room in your save, Sunshine says so, and Rafi doesn't take your money.
 - **0.20.0-beta.2:** A beta, for finding bugs, and the first one published (beta.1 was only for our own testing). The scripts are reorganized inside.
   New: players without an LLC start with a free parking space in Key Lento and one free registration; the LLC comes later. Payments go the game's way:
   under $1,000 in cash (BuckMe if your pocket is short), from $1,000 with BuckMe. Body armor costs $110,000 to $150,000. The phone and the app stay up

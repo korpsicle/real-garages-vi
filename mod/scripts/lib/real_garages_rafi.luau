@@ -27,7 +27,8 @@ pcall(vise.exports.provide, "real_garages.garage", function(h: string?)
 	local out: any = { name = Data.garage.name, x = b[1], y = b[2], z = b[3], heading = b[4], radius = garage_radius(),
 		dev = App.DEV, open = Live.gen ~= nil, inside = Data.garage.inside, inside_max = Data.garage.inside_max,
 		long_exit = Data.garage.long_exit, long_min = Data.garage.long_min,
-		door = Data.garage.door, gen = Live.gen, free = Live.options.free, armor = Live.options.armor, book = if Live.state then (Live.state :: Core.State).book else nil }
+		door = Data.garage.door, gen = Live.gen, free = Live.options.free, armor = Live.options.armor, book = if Live.state then (Live.state :: Core.State).book else nil,
+		receipts_in = Live.state ~= nil and (Live.state :: Core.State).receipts_in == true }
 	if h and G.exists(h) then
 		out.title = Facts.title(G.model(h))
 		out.base_title = out.title
@@ -61,6 +62,34 @@ pcall(vise.exports.provide, "real_garages.book_id", function()
 	local ok, why = Books.commit(t)
 	if not ok then Live.say("no playthrough id for Rafi's book: " .. tostring(why)); return nil end
 	return t.book
+end)
+
+-- Rafi's receipts, for the refund: in the save with the rest of its records, so they go back with it (2026-12-23).
+pcall(vise.exports.provide, "real_garages.receipt", function(key: string)
+	return if Live.state and type(key) == "string" then (Live.state :: Core.State).receipts[key] else nil
+end)
+
+-- Whether the save has room for what Rafi is about to be paid for: his book, and the car's new look, are written after the payment.
+-- A look of 207 parts, the most seen, 21 of them in full, is under 300 bytes; the game keeps the parts of a car it registered itself.
+-- Without Sunshine's records it can't be told, and nothing of ours is at stake.
+local LOOK_BYTES, RECEIPT_BYTES = 400, 60
+pcall(vise.exports.provide, "real_garages.room", function(sunshine: boolean?)
+	if not Live.state or Live.gen == nil then return true end
+	local ok, why = Live.records.room(Live.gen :: number, Live.state, if sunshine then LOOK_BYTES + RECEIPT_BYTES else RECEIPT_BYTES)
+	if not ok then Live.say("no room in the save for more of Rafi's work: " .. tostring(why)) end
+	return ok
+end)
+
+-- b: { spent, cash } or nil for none. imported: with the last of what the old shared file had. True, or false and why.
+pcall(vise.exports.provide, "real_garages.receipt_set", function(key: string?, b: any, imported: boolean?)
+	if not Live.state then return false, Live.closed end
+	local s = Live.state :: Core.State
+	local id = if key then tonumber(string.match(key, "^ss:(%d+):")) else nil
+	if id and b and not Core.car(s, id) then return true end -- not on our books any more: nothing to keep
+	local t = Core.copy(s)
+	if key then t.receipts[key] = if b then { spent = b.spent, cash = b.cash } else nil :: any end
+	if imported then t.receipts_in = true end
+	return Books.commit(t)
 end)
 
 -- Rafi's Presets (0.13.0): h was made into version ver (0 or nil: Back to Factory Look, no version). Its name goes on

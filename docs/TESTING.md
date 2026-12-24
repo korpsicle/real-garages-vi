@@ -10,23 +10,29 @@ Needs the Luau command-line tools (`luau.exe`, `luau-analyze.exe`) from
 
 ```
 luau tests/core_test.luau
+luau tests/save_test.luau
+python tests/swap_test.py <luau>
 python tests/sim/run.py <path to luau>
 python tests/sim/run.py <path to luau> --against <commit>
+python tests/sim/run.py <path to luau> --update-from <commit>
 luau-analyze mod/scripts/lib/real_garages_core.luau mod/scripts/lib/real_garages_messages.luau mod/scripts/lib/real_garages_looks.luau mod/scripts/lib/real_garages_buttons.luau
 ```
 
-The first must end `N passed, 0 failed`. The second plays the scripts in a pretend game (`tests/sim/world.luau`: vehicles,
+The first two must end `N passed, 0 failed`. `sim/run.py` plays the scripts in a pretend game (`tests/sim/world.luau`: vehicles,
 shops, saves and a player who does a bit of everything) and must end `no errors`; with `--against` it plays another
 version too, and a refactor must end `the same, call for call`. It says nothing about how the real game reacts. The
 last must report no type errors (style warnings in the tests are
-fine). What the first covers:
+fine). What the first two cover:
 
 - **The ledger** (the mod's records in each story save): every record saves and loads back exactly; foreign data
   is refused; unknown or bad records are skipped, never fatal; older saves still read.
-- **The save's size.** The ledger has 4096 bytes. The worst case the mod can reach (every space of every lot taken
-  by a damaged car, every message, a full Spending list) must fit with a quarter to spare, and the test prints how
-  many more spaces there's room for. Adding a lot? Run it: if the room gets short, the ledger needs compacting
-  before the lot ships. Past the limit the Spending list gives way, oldest first; the totals stay.
+- **The save's size.** Each blob has 4096 bytes. `save_test` prints how many vehicles one holds, and the worst case the mod can reach (every space of every lot taken by a damaged car with the biggest build,
+  every message, a full Spending list). Past the limit the Spending list gives way, oldest first; the totals stay.
+- **The save's format:** every number, word and look comes back exactly; damaged, unread and missing blobs; parts from a newer version kept or refused; the lists of words, models and parts still
+  in the order saves were written with.
+- **Many saves:** 36 made-up players load, save over, copy and swap slots and folders, restart, and run out of names; every load must be what that slot was saved with, also when the game saved halfway through our writes.
+- **Updating:** a ledger of every format since 0.2, saved by the game after any one of our writes, is whole. `--update-from` plays on an old release's scripts, updates, and wants every vehicle,
+  look and receipt back, also with the old shared files gone afterwards. After changing how records are kept, run it from several releases, the oldest too.
 - **Prices:** registration fees (the scanner's own, the site's list, estimates, off the books at 3x for work
   vehicles only, boats and aircraft by length), delivery ($20 + $30 a mile), repairs (damage x 5% of the fee), Rafi's free runs.
 - **Spending:** totals by kind and by car, refunds, the list keeping the newest 12, a cancelled car.
@@ -200,5 +206,17 @@ and after each step glance at the app and at `vise.log`.
     back, light bar not, paint and wheels as before, still the same car with its things in the trunk. The same with Deliver to me, and Repair Vehicle at Rafi's. The log says "body parts fitted again".
 52. **To Rafi's with boats registered** (0.20). With boats on the piers, drive into Rafi's back door and out again, five times: no black screen that stays, and no "vehicle search faulted" in the log.
     Then go to the pier: every boat there once.
+53. **A fresh car with your partner along** (0.20). Drive to Rafi's with the other character in the car and buy a preset that needs a fresh car (Valiant Tempesta):
+    both of you sit in the new car, in the same seats, and leave in it. The log says "1 riding with you". The same with nobody along. (Your partner never drives in by themselves.)
+54. **Two playthroughs** (0.20). Play one with many cars and change a lot at Rafi's, then load the other and have its cars delivered: each wears what it had. `vise.log` says "parts took" for each,
+    never "its saved look is gone from the store". If it does say that: the car has its preset, no tracker, and Back to Factory Look pays its parts back.
+55. **An older save comes over** (0.20). Load a save from 0.17.2 or a beta before this one: `vise.log` says "records from an older version brought over", then "records loaded: ..." with no "look(s) lost". Every vehicle,
+    lot, message and payment is there, and delivered cars come with their paint and parts. Save, load it again: no "brought over" line this time, and all the same. Load another playthrough: its own lots and cars.
+    Then, game closed, move `scripts\.data\real_garages.json` away and load the new save: cars still come whole. (Put the file back.)
+56. **Rafi's book in the save** (0.20). At Rafi's, on a car with parts bought before the update: the log says "book: N car(s) brought over into the save", and Back to Factory Look offers what was spent. Buy a part,
+    save, buy another, load that save: only the first is on the car and in the refund, and the money matches. Take a car off the books and register it again: nothing to pay back. No "book not saved" line in `vise.log`.
+
+57. **Rafi asks for room first** (0.20). On a registered car buy a part, a preset, and a preset that needs a fresh car: each is paid for once, is on the car after a save and a load, and is in the refund. (Being
+    refused takes about 37 vehicles and other mods holding all of VISE's names: the offline tests do that.)
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

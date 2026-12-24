@@ -16,25 +16,13 @@ Everything the player sees uses the game's units: feet and miles (the map's), do
 ## Save safety: zero footprint
 Uninstalling the mod must leave every save exactly as playable as if the mod had never been there.
 
-- **Mod state lives in the mod's own files and in one VISE save blob** (`vise.gameui.save_set`, ours alone, ignored
-  and kept by the game; see research/m0-money-values-saves.md). The blob is the small ledger and reverts with the save;
-  the big data (vehicle looks, message history) is in our files, keyed by playthrough. Nothing in the game's own data.
-- **Everything the mod puts into the game is temporary and re-created each session:** the app tile, Marv's
-  messages, map markers, parked vehicles. On load the mod adds them again from its own files; if the
-  mod is gone, nothing is there to break.
-- **Allowed changes to the save are only vanilla ones**: cash spent on fees, a vehicle the player drives off with and
-  keeps the game's way. A plain save without the mod would hold the same kinds of values.
-- **Nothing is written into the game's own lists** (phone message threads, contacts, the game's garage, personal
-  vehicle) unless a test proves it never reaches the save, or the mod removes it before every save.
-- **Uninstall test**, required before any feature ships, and repeated for every new kind of thing the mod adds:
-  1. Back up a save. Install, play the feature, save in game (manual and autosave).
-  2. Remove the mod. Load that save: phone (messages, contacts, apps), map, garage, wardrobe, mission flow.
-  3. Compare the save files before and after for anything the mod alone could have put there.
+- **Mod state lives in the story save, in VISE's save blobs** (`vise.gameui.save_set`, ours alone, ignored and kept by the game;
+  see research/m0-money-values-saves.md), so it goes back with the save. Nothing in the game's own data, and nothing about a playthrough in files of ours.
 - **The mod never touches save files directly.**
 - **Money is final, like the game's own purchases.** Check everything first, charge last, refund at once if the last
   step fails. A quit without saving puts back both the money (the game) and our ledger (the save blob).
 - **Uninstalling (decided 2026-12-17):** (1) now: say plainly that registered vehicles live in the mod; their records
-  stay in the mod's files, and reinstalling brings them back as they were. (2) later: a "close the business" flow in
+  stay in the save, unread, and reinstalling brings them back as they were. (2) later: a "close the business" flow in
   the app that hands the vehicles out one by one so the player can put them in the game's own garages. (3) maybe,
   someday: hand them to the game's own garage system (needs research, touches the game's data).
 
@@ -76,8 +64,8 @@ phone-kit 0.3.0 (MIT OR Apache-2.0, `third_party/phone-kit`), with our freeze fi
   Rafi's menu reads up, down, A and B the same way, through the same file. Not its camera keys, nor G at his door.
 - **A new game starts empty** (2026-12-23). It loads no save, so the ledger of the story before stayed loaded and went into the new one's saves. The game has a random id per story,
   kept in its saves (research/m0-money-values-saves.md): `rgvi-loadout` 2.5.0 reads it (`rgvi.story.ask`, `rgvi.story`), the ledger keeps it (`story`, folded to 8 hex digits), and another
-  id four answers in a row (about 8 s, world loaded) means a new game (`Session.check_story`). A ledger without an id takes the current one. What's cleared is kept in our
-  own storage (`other_stories`, the last three). Without the plugin there's no check.
+  id four answers in a row (about 8 s, world loaded) means a new game (`Session.check_story`). A ledger without an id takes the current one. Nothing else is touched: the older
+  story's saves have their own records. Without the plugin there's no check.
 - **The starter deal** (user, 2026-12-23), so a new player can keep a car in chapter 1, with no BuckMe yet: Marv's first text gives one free space (`house`, `starter = true`
   in the data: never listed or sold, one land vehicle) and one free registration (`gift` in the ledger). Any other registration costs what it always did, so it waits for BuckMe. The LLC
   isn't needed for that space, and is for everything else: lots, the driver, listings. Marv pitches it once the free registration is used and BuckMe holds the fee; the app
@@ -214,8 +202,12 @@ native can do. The rest of the mod works without the plugins. `mod/scripts/` is 
 | `lib/real_garages_shop_prices.luau`, `_names` | Prices and each car's book; what a part is called. |
 | `lib/real_garages_shop_camera.luau`, `_light` | The camera and revving; clock, lamps, HUD, blocked controls. |
 | `lib/real_garages_shop_sunshine.luau`, `_jammer` | What it asks the main script; the jammer's zone. |
-| `lib/real_garages_core.luau` | The ledger and its rules (encode/decode, slots, fees). No game calls; `tests/core_test.luau`. |
-| `lib/real_garages_looks.luau` | Looks: pack, id, the append-only store. No game calls; tested with the core. |
+| `lib/real_garages_core.luau` | The ledger and its rules (slots, fees, spending). No game calls; `tests/core_test.luau`. |
+| `lib/real_garages_records.luau` | How a save's records are packed into its blobs: the format, loading, saving. No game calls; `tests/save_test.luau`. |
+| `lib/real_garages_bits.luau`, `_lookcodes` | Writing numbers in as few bits as they take; a vehicle's look as places in the list of parts. No game calls. |
+| `lib/real_garages_codes.luau`, `_partcodes_*` | The numbers a save uses for words, models and parts. **Their order is part of every save: only added to at the end.** |
+| `lib/real_garages_oldsaves.luau` | Reading what versions up to 0.20.0-beta.2 left: the only code there is for older saves. No game calls. |
+| `lib/real_garages_looks.luau` | A look's id. No game calls. |
 | `lib/real_garages_messages.luau` | Marv's messages and when each arrives. No game calls. |
 | `lib/real_garages_marv.luau` | Which of Marv's texts fits what you just did. No game calls. |
 | `lib/real_garages_marvtexts.luau` | Their words. Only added to at the end: the save remembers them by place. |
@@ -244,25 +236,54 @@ an edit, not a build): id, name, price, kinds, radius (how close you must be to 
 Sunshine's About page) marks spots and places slots in game and logs the lines to paste. It has its own tile, shows only the
 tools switched on in `real_garages_dev.luau`, and sits outside `mod/`, so a release can't include it.
 
-Per save (the ledger, in the save blob, at most 4096 bytes; the format is at the top of `lib/real_garages_core.luau`):
-LLC, owned lots, a playthrough id, Rafi's hire and free runs, Marv's messages, spending (totals, per car, the last 9
-payments), and each vehicle's id, model, lot, slot, state (`p`/`o`), look id, health and, since 0.13.0, the preset it was
-last made into (its name). The offline test measures the worst case: 3,056 bytes for today's 17 spaces, room for about 12
-more. Older ledgers must still decode.
+**Every save has all of its own records (2026-12-23, user: no master file), packed as small as they go (2026-12-24, user: one final format, one conversion).**
+VISE keeps named blobs of 4096 bytes in each story save, 16 names for all mods together. So everything goes in one blob for as long as it fits:
 
-Since 0.16.0 Marv's messages are one line of ids, and `said` remembers which of his texts have been sent. The words are never in
-the save. A text keeps only what it names (a model's name or a standout's preset hash, a lot's id), so it still reads right when
-the vehicle is gone. The newest 8 are kept; if the save ever fills up they go after the Spending list, before anything else.
+| Blob | What | Room |
+|---|---|---|
+| `Real Garages VI` | LLC, lots, vehicles, their looks, Rafi's receipts, Marv's messages, spending | about 37 vehicles with everything; 936 bytes at worst without the vehicles |
+| `Real Garages VI 2`, `3`... | looks only, when the first is full | 40 or more looks each |
 
-Looks (in `vise.storage`, 64 KiB, append-only): base64 of the fitted part hashes, keyed by a hash of that text. A
-fully modded car is about 1 KB. When the store passes 48 KB the oldest looks go, first those no save uses, then those only
-another save uses (0.10.3: each save's looks are remembered by its playthrough id).
+All 18 spaces of today, each at its longest, take two names; 150 vehicles at their longest fit, and 200 take nine names at most. The next name is asked for before it's needed (one first asked
+for late can be refused until the next load). `tests/save_test.luau` measures all of this. The format is at the top of `_records`:
 
-Rafi's book (what each car has had done, for the refund) is in his script's own `vise.storage`, keyed by the
-playthrough id, Sunshine's car id and model (`1a2b3c4d:ss:22:mule`; `...:game:<model>` for a car only the game registered).
+- The first blob is a mark, a check, and numbered parts (company, vehicles, looks, mail, spending, receipts for other cars), each written in bits.
+- **What a part says never changes. Something new gets a new part, with the next number.** A version that doesn't know a part writes it back as it was. A number of 128 or more means the save makes no
+  sense without it: an older version then says so and leaves the save alone. So no later version needs code for the ones between.
+- Words, models and vehicle parts are written as their place in a list (`_codes`, `_partcodes_*`). Those lists are only added to, at the end. What isn't in them is saved in full.
+
+**Looks.** Parts that go on the same vehicles stand side by side in the list of 39,450 (`tools/gen_partcodes.py`), and a look is the set of its parts' places, the middle one first, then each half the same way
+(binary interpolative coding). Real builds of about 140 parts take 85 bytes on average and 155 at most; four bytes a part would be 565. A look goes by its id, a hash of its parts: what comes back is right, or it isn't used.
+A look that can't be used right now (its blob wasn't read, or a newer version wrote it) stays in the save as it is, and the car made without it never replaces it. If a look is gone for good,
+the car is made with the preset it was last given, for free, and without a tracker. Back to Factory Look still pays back the parts.
+
+**The game can save between two of our writes.** The first blob is written in one go, so it's always whole. Looks go in the others before the first one names them, and leave only once it doesn't.
+A blob VISE couldn't read (`not_read`) is never written over: if it's the first, Sunshine stays closed until the next load.
+
+**No names left** (other mods have all 16): Sunshine is closed and says why. When only a further one can't be had, what fits still saves. Sunshine writes first and charges after, so a change
+that doesn't fit costs nothing. Rafi's book and the car's new look are written after the payment, so he
+asks first whether the biggest look there is would still fit (`Records.room`, 460 bytes), and doesn't take the money otherwise.
+When every blob is full the oldest payments in the Spending list go first, then Marv's oldest texts; totals, vehicles and receipts never do.
+
+**Saves from older versions** (0.2 to 0.20.0-beta.2): the ledger was text in the same blob, looks were in one file for all playthroughs and Rafi's receipts in another (`scripts\.data`). Loading such a save brings
+everything over, a few looks a frame because VISE limits a script's steps; it's in the new format from the next save the player makes. The old files are only read, and stay, so other old saves can still be loaded.
+What was bought at Rafi's was listed there too; only the totals come over, as nothing ever showed the list. **Going back to an older version:** it says the records can't be read, and leaves them alone.
+The formats tried on `refactor` on 2026-12-23 were never released or installed, and aren't read.
+
+**Many saves** (checked against VISE's `save_blob.cpp`, with a model of its rules in `tests/save_test.luau`): every slot holds a whole copy, so loading any, saving over any, and copying or swapping save
+folders with the game closed all give back what that slot was saved with. The game keeps blobs it doesn't know: a slot saved over with the mod off still has the Sunshine records it had before. Another
+playthrough's are known by the story's id and cleared; an older ledger without that id isn't.
+
+What's left outside the saves (`vise.storage`) isn't records: where out vehicles were last seen, for a script reload (one playthrough's, thrown away for another), whether Rafi's was open, and the dev tools' marks.
+
+`said` remembers which of Marv's texts have been sent. The words are never in the save. A text keeps only what it names (a model's name or a standout's preset hash, a lot's id), so it still reads right when
+the vehicle is gone. The newest 8 are kept.
+
+**Rafi's receipts** (what was spent on a car, and how much of it in cash) are kept by Sunshine's car id and model (`ss:22:mule`; `game:<model>` for a car only the game registered). His script asks the main one for them
+(`real_garages.receipt`, `receipt_set`), which holds the save. They go when the vehicle is taken off the books. Up to 0.20.0-beta.2 one file of his script had every playthrough's (`1a2b3c4d:ss:22:mule`): a save's own come over at its first visit.
 Up to 0.14.0 the key had no playthrough id, so one save's car could show another's spending (2026-12-22). Such an entry
 doesn't say whose it is and is worth a refund, so it's carried over only when something in its log is on the car, and stays
-unused otherwise. A save with no Sunshine car gets its id at the first purchase at Rafi's.
+unused otherwise.
 
 ## Fees
 **Registration matches the game's own fee, 1:1** (decided 2026-12-17): what the game's scanner quotes for that model.
@@ -363,6 +384,8 @@ without one, and a saved look never includes one.
   that exists: its body disappears. The game builds a **fresh car** from the preset instead, through `rgvi-loadout`, and the
   papers move over; about 4 s of black. The same goes for any preset, or the factory look, on a car already on another kit. If
   a step fails before the papers move, the old car comes back and the money is refunded.
+  Whoever rides with you moves over too, each to their own seat, and the old car only goes once nobody is left in it; someone
+  who won't sit is set down beside the car (2026-12-23: only the player was moved, and the partner fell to their death).
 - Rafi won't swap a car that's on the state's books: the game keeps that one.
 - **Police and military builds keep the game's law tag**, so getting in one can bring a wanted level. Left that way on
   purpose (2026-12-21): it's realistic.
