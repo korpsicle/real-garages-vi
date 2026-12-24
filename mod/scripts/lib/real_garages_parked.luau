@@ -1,0 +1,451 @@
+-- Real Garages VI: vehicles on their spaces: made when you're near, checked, repaired, taken away when you leave.
+
+local Core = require("real_garages_core")
+local G = require("real_garages_game")
+local Live = require("real_garages_live")
+local Facts = require("real_garages_facts")
+local Lots = require("real_garages_lots")
+local Books = require("real_garages_books")
+local Marks = require("real_garages_marks")
+
+local Parked = {}
+
+local SPAWN_M, DESPAWN_M, FIND_M = 120.0, 180.0, 2.5
+local MODEL_WAIT_S, FIND_WAIT_S, VERIFY_S = 6.0, 3.0, 1.0
+local BUILD_ANSWER_S, BUILT_WAIT_S = 2.0, 8.0 -- a car built from its preset: for the plugin's answer, and for the car to be there
+Parked.GONE_S = 20.0 -- a car gone this long is made again (STAND_NEAR_M in real_garages_out says why)
+-- A helicopter is made only this close: from further off the game's nearby list can't say whether one is there already
+-- (and only after this long there: the list is behind for a moment when you arrive in a hurry).
+local HELI_NEAR_M, HELI_WAIT_S = 45.0, 4.0
+
+-- Looks: a new car isn't ready on its first frame, so the look goes on again every 0.25 s until it all took.
+local function paint(h: string, items: { number }, what: string)
+	table.insert(Live.painting, { h = h, items = items, what = what, t = 0, next = 0, tries = 0 })
+end
+
+function Parked.tick_paint(dt: number)
+	for i = #Live.painting, 1, -1 do
+		local p = Live.painting[i]
+		p.t += dt
+		if not G.exists(p.h) then
+			table.remove(Live.painting, i)
+		elseif p.t >= p.next then
+			p.next, p.tries = p.t + 0.25, p.tries + 1
+			local took, extra = G.apply_look(p.h, p.items)
+			if (took == #p.items and extra == 0) or p.t > 5 then
+				vise.log(string.format("[real-garages] %s: %d of %d parts took%s (%d tries, %.1f s)", p.what, took,
+					#p.items, if extra > 0 then string.format(", %d extra", extra) else "", p.tries, p.t))
+				-- whether the game counts it as a law car (taking one is a crime): to tell an unmarked standout from a
+				-- Sunshine fault (Peppermint Stanier, 2026-12-21)
+				local lok, law = pcall(G.N, "VEHICLE::_IS_LAW_ENFORCEMENT_VEHICLE", "h->b", p.h)
+				if lok and law == true then vise.log(string.format("[real-garages] %s: the game counts it as a law car (getting in is a car theft)", p.what)) end
+				-- yours, once more: said to a car on its first frame it doesn't always take, and a build from a police preset
+				-- read as stolen and wanted a key cloner (Valiant Tempesta, 2026-12-23)
+				G.not_stolen(p.h)
+				table.remove(Live.painting, i)
+			end
+		end
+	end
+end
+
+-- The world ----------------------------------------------------------------------------------------------------
+
+local slot_clear: (c: Core.Car, r: Live.Run, s: { number }, inside: string?, d: number) -> boolean
+
+-- A version on another mod kit than the model's own (Valiant Tempesta: the police kit) is built by the game from its preset
+-- (rgvi-loadout), as at Rafi's. Put on a car already made, it takes the body off (after a load, 2026-12-23).
+local function kit_version(c: Core.Car): number?
+	local vs = if c.ver then Facts.versions_of(c.model) else nil
+	return if vs and c.ver and vs.k[c.ver] then c.ver else nil
+end
+
+pcall(vise.events.on, "rgvi.create.done", function(p: any)
+	local job = Live.job
+	if job and job.build == "asked" and type(p) == "table" and p.preset == job.preset then job.answer = tonumber(p.result) or -1 end
+end)
+
+-- Asks for it. "wait", "built" (it's on its way), or "no": made the plain way then, its preset put on after.
+local function build(job: any, ver: number, dt: number): string
+	if job.build == "no" then return "no" end
+	if job.build ~= "asked" then
+		job.build, job.answer, job.build_t, job.preset = "asked", nil, 0, string.format("%08X", ver)
+		if not pcall(vise.events.emit, "rgvi.create.preset", { preset = job.preset, x = job.x, y = job.y, z = job.z + 0.5, h = job.h }) then job.build = "no" end
+		return if job.build == "no" then "no" else "wait"
+	end
+	job.build_t += dt
+	if job.answer == 1 then job.build = "built"; return "built" end
+	if job.answer == 0 then job.build = nil; return "wait" end -- busy: again
+	if job.answer or job.build_t > BUILD_ANSWER_S then job.build = "no"; return "no" end
+	return "wait"
+end
+
+function Parked.tick_spawn(dt: number)
+	Live.job.t += dt
+	local c = Live.state and Core.car(Live.state :: Core.State, Live.job.id)
+	if not c or (if Live.job.stand then c.state ~= "out" else c.state ~= "parked" and not Live.job.deliver) then G.model_done(Live.job.model); Live.job = nil; return end
+	local r = Live.run(c.id)
+	if Live.job.phase == "load" then
+		if not G.model_loaded(Live.job.model) then
+			if Live.job.t > MODEL_WAIT_S then
+				Live.say(Facts.car_title(c) .. ": the model didn't load; not shown on the lot this time")
+				local d = Live.job.deliver
+				r.stopped = true; G.model_done(Live.job.model); Live.job = nil
+				if d then Live.drop_delivery("the model didn't load", "Called off. Try again.") end
+			end
+			return
+		end
+		local ver = kit_version(c)
+		local asked = if ver then build(Live.job, ver, dt) else "no"
+		if asked == "wait" and Live.job.t < MODEL_WAIT_S * 2 then return end
+		if asked == "built" then
+			Live.job.phase, Live.job.t = "find", 0
+			return
+		end
+		if ver and not Live.job.said then
+			Live.job.said = true
+			Live.say(Facts.car_title(c) .. ": rgvi-loadout couldn't build it from its preset; made the plain way")
+		end
+		local how, why = G.create(Live.job.model, Live.job.x, Live.job.y, Live.job.z + 0.5, Live.job.h)
+		if how == "wait" then return end
+		if how == "refused" then
+			Live.say(Facts.car_title(c) .. ": the game refused to create it (" .. tostring(why) .. ")")
+			local d = Live.job.deliver
+			r.stopped = true; G.model_done(Live.job.model); Live.job = nil
+			if d then Live.drop_delivery("the game refused to create it", "Called off. Try again.") end
+			return
+		end
+		Live.job.phase, Live.job.t = "find", 0
+	elseif Facts.search(Live.job.model) and Live.job.t < G.CREATE_REST_S + 0.1 then
+		return -- a boat or an aircraft half made must not be searched for (lib/real_garages_game, closest)
+	else
+		local boat = Facts.is_boat(Live.job.model)
+		-- a boat bobs and drifts as it lands on the water: looked for a little wider
+		local v = G.car_at(Live.job.x, Live.job.y, Live.job.z, if Facts.search(Live.job.model) then FIND_M * 2 else FIND_M, Live.job.model, Facts.search(Live.job.model))
+		if v and not Books.claimed(v) and not G.game_registered(v) then
+			local deliver = Live.job.deliver
+			G.claim(v)
+			G.not_stolen(v)
+			if boat then G.anchor(v, true) end
+			G.model_done(Live.job.model)
+			local ver = kit_version(c)
+			r.built = if Live.job.build == "built" then v else nil
+			if r.built then
+				Live.say(Facts.car_title(c) .. ": built from its preset")
+			elseif ver then
+				-- the plugin couldn't: only a freshly made car takes the kit change, so the preset goes on first, then the look
+				local pok, perr = pcall(G.N, "VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH", "h,u32->", v, ver)
+				Live.say(string.format("%s: its version's kit put on first (%s)", Facts.car_title(c), if pok then "ok" else tostring(perr)))
+			end
+			local items = if c.look then Live.looks.get(c.look) else nil
+			if items and #items > 0 then paint(v, items, Facts.car_title(c) .. (if deliver then " delivered" elseif Live.job.stand then " where you left it" else " on its slot")) end
+			local stand = Live.job.stand
+			Live.job = nil
+			if stand then
+				r.car, r.made, r.held, r.anchored, r.gone_t, r.far = v, v, true, boat, nil, nil
+				if c.eng or c.body then r.heal, r.keep_health = { t = 0, step = 0 }, true end
+				Live.say(Facts.car_title(c) .. ": put back where you left it")
+			elseif deliver then
+				r.made = v -- ours: when it's put away later, it gets the vehicle delete (the gentle one doesn't take)
+				Live.finish_delivery(c, r, v)
+			else
+				r.copy, r.theirs, r.made, r.born = v, false, v, Live.clock
+				-- Saved health is put back later, step by step (tick_heal): set at once on a freshly made car it wrecked
+				-- the car (a Patriot set to 66/58 read 100/100, then burned out, 2026-12-17).
+				if c.eng or c.body then r.heal = { t = 0, step = 0 } end
+			end
+		elseif Live.job.t > (if Live.job.build == "built" then BUILT_WAIT_S else FIND_WAIT_S) then
+			if Live.job.deliver then
+				G.model_done(Live.job.model); Live.job = nil
+				Live.drop_delivery("the car was made but not found", "Delivery called off. Try again.")
+				return
+			end
+			Live.say(Facts.car_title(c) .. ": created, but not found on its spot")
+			r.stopped = true; G.model_done(Live.job.model); Live.job = nil
+		end
+	end
+end
+
+-- The game parks its own cars in the street's spaces, ours included. A street car (population type 6, or 8: one the
+-- game placed, like a gang hangout's) on a slot, empty, not yours and not ours, is removed once it's off screen
+-- (and not right beside you) or you're 120 m off, so nothing vanishes in front of you; until then the car waits. Anything else on the slot (a car you've driven, a mission's, a spawner's)
+-- is left alone and the car isn't shown there.
+Parked.CLEAR_NEAR_M = 10.0
+Parked.CLEAR_FAR_M = 120.0
+
+slot_clear = function(c: Core.Car, r: Live.Run, s: { number }, inside: string?, d: number): boolean
+	-- never a car made on top of you: the game's nearest-car search skips the one you're in, so that's checked here
+	local px, py, pz = G.pos(if inside then inside else G.me())
+	if G.dist(px, py, pz, s[1], s[2], s[3]) < 5.0 then
+		local key = "you"
+		if r.blocked ~= key then
+			r.blocked = key
+			Live.say(string.format("%s: you're on slot %d; it's shown once you've moved off", Facts.car_title(c), c.slot))
+		end
+		return false
+	end
+	local v = G.any_car_at(s[1], s[2], s[3], Facts.clearance(c.model), Facts.search(c.model))
+	if not v or Books.claimed(v) then
+		r.blocked = nil
+		return true
+	end
+	local what = Facts.title(G.model(v))
+	local pop = G.pop_type(v)
+	-- 6: a street car; 8: one the game parks itself (an Impaler at the 10th Avenue Lot's gang house, 2026-12-17)
+	local ambient = (pop == 6 or pop == 8) and G.driver_free(v) and v ~= inside and v ~= G.last_vehicle() and not G.game_registered(v)
+	-- gone where you can't see it go: off screen and not right beside you, or far enough off that it's a dot
+	if ambient and ((d > Parked.CLEAR_NEAR_M and not G.on_screen(v)) or d > Parked.CLEAR_FAR_M) then
+		G.remove(v)
+		Live.say(string.format("cleared a parked %s off %s, slot %d", what, Live.LOTS[c.lot].name, c.slot))
+		r.blocked = nil
+		return false -- placed on the next tick, once it's gone
+	end
+	local why = if ambient then "waits till you look away" else string.format("left alone (type %d)", pop)
+	local key = tostring(v) .. why
+	if r.blocked ~= key then
+		r.blocked = key
+		Live.say(string.format("%s: slot %d is taken by a %s; it %s", Facts.car_title(c), c.slot, what, why))
+	end
+	return false
+end
+
+-- Puts a parked copy's saved body health back once it has stood a few seconds (it reads back after a moment: 58%
+-- set, 100 at once, 54 later), then checks the car is still whole. Engine health is not put back (see step 1). A step that wrecks the car is logged and not tried again
+-- this session, for any car. Each copy gets one try.
+local HEAL_WAIT_S = 3.0
+local heal_broken: { [string]: boolean } = {}
+
+function Parked.tick_heal(c: Core.Car, r: Live.Run, dt: number)
+	local hl = r.heal
+	local v = r.copy or r.car
+	if not hl or not G.exists(v) then r.heal = nil; return end
+	hl.t += dt
+	if hl.t < HEAL_WAIT_S then return end
+	hl.t = 0
+	local h = v :: string
+	if hl.step > 0 and G.wrecked(h) then
+		local part = if hl.step == 1 then "engine" else "body"
+		heal_broken[part] = true
+		r.heal = nil
+		Live.say(string.format("%s: putting its %s health back wrecked it; not done again this session", Facts.car_title(c), part))
+		return
+	end
+	hl.step += 1
+	if hl.step == 1 then
+		-- the engine isn't put back: below 1.0 the setter wrecks a car we made, and on the 0-1000 scale it's capped
+		-- at full (660 read back 1, 2026-12-17). The saved engine health only counts toward the repair bill.
+		return
+	elseif hl.step == 2 then
+		if heal_broken.body or not c.body or c.body >= 99 then return end
+		pcall(G.N, "VEHICLE::SET_VEHICLE_BODY_HEALTH", "h,f32->", h, math.max(30, c.body) / 100)
+		local _, b = G.health(h)
+		Live.say(string.format("%s: body health %d%% put back (reads %s)", Facts.car_title(c), c.body, tostring(b)))
+	else
+		r.heal = nil
+		local e, b = G.health(h)
+		Live.say(string.format("%s: health back on, still whole (reads %s/%s)", Facts.car_title(c), tostring(e), tostring(b)))
+	end
+end
+
+-- Whether a vehicle may be made at a spot d metres off: anything within `reach`, a helicopter once you've been close a
+-- moment, the game's last vehicle of its kind only when the game has had time to put it back itself.
+function Parked.may_make(c: Core.Car, r: Live.Run, d: number, reach: number, dt: number): boolean
+	local heli = Facts.kind_of(c.model) == "heli"
+	r.near_t = if d < (if heli then HELI_NEAR_M else reach) then (r.near_t or 0) + dt else 0
+	return (r.near_t :: number) >= (if (if c.state == "out" then Facts.is_last(c) else Facts.used_last(c)) then Parked.GONE_S elseif heli then HELI_WAIT_S else 0) and d < reach
+end
+
+function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: number, py: number, pz: number, dt: number)
+	-- you got into it: it's out, an ordinary game car from now on
+	if inside and r.copy == inside then
+		if Facts.is_boat(c.model) then G.anchor(inside, false) end
+		G.release(inside)
+		r.car, r.copy, r.other, r.look_t, r.held, r.fresh, r.gone_t = inside, nil, false, 0, nil, nil, nil
+		c.state, c.used, c.pos = "out", nil, nil
+		Core.touch(Live.state :: Core.State, c)
+		Books.commit(Live.state :: Core.State)
+		Live.say(Facts.car_title(c) .. " taken out of the lot")
+		return
+	end
+	local s = Lots.slot_of(c)
+	if not s then return end
+	local d = G.dist(px, py, pz, s[1], s[2], s[3])
+	if r.verify then
+		r.verify.t += dt
+		if r.verify.t > VERIFY_S then
+			-- a delete doesn't always take the first time (the same cars went and stayed on different days): tried
+			-- again, three times in all, before the car is left to the game
+			r.verify.tries = (r.verify.tries or 1)
+			-- never a car registered the game's way: its trunk opens the player's stash, and the game keeps it
+			if G.exists(r.verify.h) and r.verify.tries < 3 and G.last_vehicle() ~= r.verify.h
+				and not G.game_registered(r.verify.h) then
+				r.verify.tries += 1
+				r.verify.t = 0
+				if Facts.is_boat(c.model) then G.anchor(r.verify.h, false) end -- an anchored boat may not let go
+				-- a copy we made: the vehicle delete (never on a car the game made: that crashes it)
+				if r.built == r.verify.h and r.verify.tries == 3 then
+					G.remove_built(r.verify.h)
+				elseif r.made == r.verify.h then
+					r.verify.own = true
+					G.remove_own(r.verify.h)
+				else
+					G.remove(r.verify.h)
+				end
+				return
+			end
+			if G.exists(r.verify.h) then
+				-- one the game won't let go of (your last car, or a street car you drove there): it stays on the slot
+				-- until the game clears it; then a copy, with the saved health and look, takes its place
+				r.theirs = true
+				G.release(r.verify.h)
+				-- "the delete didn't take": under VISE 0.8.0 a script's delete clears the handle and the vehicle stays
+				-- (2026-12-18, even on a car the script just made). Harmless: it's kept and picked up again here.
+				local why = if G.game_registered(r.verify.h) then "it's registered with the state too; the game keeps it"
+					elseif G.last_vehicle() == r.verify.h then "it's your last car" else "the delete didn't take; it's kept here"
+				Live.say(Facts.car_title(c) .. ": you left; it stays on the slot (" .. why .. ") until the game clears it"
+					.. string.format(" [%d tries, %s]", r.verify.tries or 1, if r.made == r.verify.h then "ours: the vehicle delete" else "not made by us"))
+			else
+				r.copy = nil
+				Live.say(Facts.car_title(c) .. ": you left; put away until you're back" ..
+					(if (r.verify.tries or 1) > 1 then string.format(" (took %d tries%s)", r.verify.tries,
+						if r.verify.own then ", the vehicle delete" else "") else ""))
+			end
+			r.verify = nil
+		end
+		return
+	end
+	if r.heal and not r.verify then Parked.tick_heal(c, r, dt) end
+	if G.exists(r.copy) and G.wrecked(r.copy :: string) then
+		if r.heal and r.heal.step > 0 then
+			local part = if r.heal.step == 1 then "engine" else "body"
+			heal_broken[part] = true
+			Live.say(string.format("%s: putting its %s health back wrecked it; not done again this session", Facts.car_title(c), part))
+			r.heal = nil
+		end
+		if r.made == r.copy and r.born and Live.clock - r.born < 20 then
+			-- wrecked moments after we made it: it came out wrong (under something, in the ground), so it's not on
+			-- the books as damaged; removed, and not tried again this session
+			Live.say(Facts.car_title(c) .. " came out wrong on its slot (wrecked straight away); removed, not counted as damage")
+			G.remove_own(r.copy :: string)
+			r.copy, r.stopped, r.heal = nil, true, nil
+			return
+		end
+		-- burnt out or blown up on its space: a wreck isn't kept. Fully damaged on the books, and a fresh copy takes
+		-- its place (a delivery brings it back fixed, at the full repair cost or a free run).
+		c.eng, c.body = 0, 0
+		Books.commit(Live.state :: Core.State)
+		Live.say(Facts.car_title(c) .. " was wrecked on its slot; fully damaged on the books, not shown again this session")
+		G.remove(r.copy :: string)
+		G.release(r.copy :: string)
+		r.copy, r.stopped = nil, true -- never a chain of new copies: a delivery brings it back, fixed
+		return
+	end
+	-- a game car that turned up on top of ours (a gang hangout's, at the 10th Avenue Lot): cleared like one on a free
+	-- slot, once you can't see it go
+	if G.exists(r.copy) and not r.frozen then
+		r.guard_t = (r.guard_t or 0) - dt
+		if r.guard_t <= 0 then
+			r.guard_t = 2
+			local o = G.game_car_at(s[1], s[2], s[3], Facts.clearance(c.model) + 1.0, Facts.search(c.model))
+			if o and o ~= r.copy and o ~= inside and o ~= G.last_vehicle() and not Books.claimed(o) then
+				local pop = G.pop_type(o)
+				if (pop == 6 or pop == 8) and G.driver_free(o) and not G.game_registered(o) then
+					if (d > Parked.CLEAR_NEAR_M and not G.on_screen(o)) or d > Parked.CLEAR_FAR_M then
+						G.remove(o)
+						Live.say(string.format("cleared a %s that turned up on top of the %s at %s", Facts.title(G.model(o)),
+							Facts.car_title(c), Live.LOTS[c.lot].name))
+					elseif r.blocked ~= "on" .. tostring(o) then
+						r.blocked = "on" .. tostring(o)
+						Live.say(string.format("a %s turned up on top of the %s; cleared once you look away", Facts.title(G.model(o)), Facts.car_title(c)))
+					end
+				end
+			end
+		end
+	end
+	if G.exists(r.copy) and r.frozen and d < SPAWN_M then
+		-- collected from far away: frozen on the slot until the ground around it was loaded
+		r.frozen = false
+		G.settle(r.copy :: string, Facts.is_boat(c.model))
+	end
+	if G.exists(r.copy) then
+		if r.kept and d < SPAWN_M then
+			r.kept = nil
+			G.claim(r.copy :: string)
+			G.settle(r.copy :: string, Facts.is_boat(c.model))
+		end
+		if d > DESPAWN_M and not r.theirs and Facts.used_last(c) then
+			-- never deleted: the game would put it back beside the one we make. It goes once you've used another of its kind.
+			if not r.kept then
+				r.kept = true
+				if not Live.keeps then
+					-- without the plugin the game takes it away and brings it back itself: not held, or there are two
+					if Facts.is_boat(c.model) then G.anchor(r.copy :: string, false) end
+					G.release(r.copy :: string)
+				end
+				Live.say(Facts.car_title(c) .. ": you left; it's the last one you used, so it's left where it is")
+			end
+			return
+		end
+		if d > DESPAWN_M and not r.theirs then
+			r.kept = nil
+			if Facts.is_boat(c.model) then G.anchor(r.copy :: string, false) end -- an anchored boat may not let go
+			G.remove(r.copy :: string)
+			r.verify = { h = r.copy :: string, t = 0 }
+		end
+		return
+	end
+	r.copy, r.theirs, r.kept = nil, false, nil
+	-- the last one you used, gone all the same: the game puts it back where you left it, not always right on the space
+	if Facts.used_last(c) and d < SPAWN_M and not Live.job and not Facts.search(c.model) then
+		r.search_t = (r.search_t or 0) - dt
+		if (r.search_t :: number) <= 0 then
+			r.search_t = 0.5
+			local back = G.car_at(s[1], s[2], s[3], 10.0, c.model)
+			if back and back ~= inside and G.pop_type(back) == 8 and not Books.claimed(back, c.id) and not G.game_registered(back) and not G.wrecked(back) then
+				r.copy = back
+				G.claim(back)
+				G.not_stolen(back)
+				Live.say(Facts.car_title(c) .. ": the game put it back; that's the one we keep")
+				return
+			end
+		end
+	end
+	if Parked.may_make(c, r, d, SPAWN_M, dt) and not r.stopped and not Live.job then
+		local boat = Facts.is_boat(c.model)
+		local there = G.car_at(s[1], s[2], s[3], if Facts.search(c.model) then FIND_M * 2 else FIND_M, c.model, Facts.search(c.model))
+		if G.game_registered(there) then there = nil end -- the game's own registered car of that model: not ours
+		if there and there ~= inside and not Books.claimed(there, c.id) and G.wrecked(there) then
+			-- a wreck of it on the slot: removed once; if the game keeps it, the slot waits until the game clears it
+			if r.wreck ~= there then
+				r.wreck = there
+				if c.eng ~= 0 or c.body ~= 0 then c.eng, c.body = 0, 0; Books.commit(Live.state :: Core.State) end
+				G.remove(there)
+				Live.say(Facts.car_title(c) .. ": a wreck of it was on its slot; fully damaged on the books, removing it")
+			elseif not r.wreck_logged then
+				r.wreck_logged = true
+				Live.say(Facts.car_title(c) .. ": the game keeps the wreck; the slot waits until it's cleared")
+			end
+		elseif there and there ~= inside and not Books.claimed(there, c.id) then
+			r.copy = there
+			G.claim(there)
+			G.settle(there, boat) -- it may have been frozen there by a collection before a script reload
+			Live.say(Facts.car_title(c) .. ": still on its slot")
+		elseif slot_clear(c, r, s, inside, d) then
+			G.request_model(c.model)
+			-- a boat goes on the water's surface as the game has it now
+			local z = if boat then (G.water_z(s[1], s[2], s[3]) or s[3]) else s[3]
+			Live.job = { id = c.id, phase = "load", t = 0, model = c.model, x = s[1], y = s[2], z = z, h = s[4] }
+		end
+	end
+end
+
+function Parked.go_home(c: Core.Car, r: Live.Run, why: string)
+	Marks.drop_blip(r)
+	r.held, r.fresh, r.gone_t, r.far = nil, nil, nil, nil
+	Books.remember_pos(c.id, nil)
+	c.state, c.used, c.pos = "parked", nil, nil
+	r.car, r.other = nil, false
+	Books.commit(Live.state :: Core.State)
+	Live.say(Facts.car_title(c) .. " is back at " .. (if Live.LOTS[c.lot] then Live.LOTS[c.lot].name else c.lot) .. why)
+end
+
+return Parked

@@ -79,3 +79,23 @@ shop in mod-shop-door.md.
 ## Where the car is worked on
 - The game's own shop interiors don't work: the shop's script takes the car into its bay and opens the game's own mod
   screen. Rafi uses a car park roof.
+
+## Parts that fell off, and why a repair leaves them off (2026-12-23, decompiled; in game only where it says so)
+
+- In game: after `VEHICLE::SET_VEHICLE_FIXED` the dents are gone, but a hood, fender, spoiler or bumper that had come off stays off (user). A car made anew has it.
+- `SET_VEHICLE_FIXED` (0x144A93300 -> 0x144A9D780 -> 0x141D1B1C0 -> 0x145B65960) queues four jobs; the first (0x145DB04C0) does ask for every broken piece back. Why they stay
+  off isn't proven. Two guesses: the fitted parts aren't rebuilt because the car's list hasn't changed, or a later job (0x143D520B0) takes the pieces off again.
+- **No other repair found.** `_SET_CLEAR_VEHICLE_DAMAGE` is the same function. `_REPAIR_VEHICLE_PART` and the `_SET_VEHICLE_PART_*DAMAGE*` natives change damage numbers; nothing shows
+  them bringing a piece back. The game's own mod shop swaps the car for a new one of the same model (m0-lot.md).
+- `VEHICLE::GET_VEHICLE_NUM_OF_BROKEN_OFF_PARTS` (0x144A97CD0, `h->i32`): pieces the model has minus pieces still there (inferred). Not tried: it may not read 0 on a whole,
+  modified car.
+- Refitting a part that's still on the car's list does nothing (0x143D1E560 checks first). Removing it, waiting until `_GET_MOD_ITEMS_ON_VEHICLE` drops it and adding it does reach
+  the rebuild (0x143D435D0); whether that brings a broken piece back is untested.
+- **In game (2026-12-23, `rgvi_repair_lab`):** the repair works a moment after the call, not in the same frame. On a stock Ganado it brought every piece back (the broken-off count went
+  5 to 0, 6 to 0), also with our healths set in the same frame. On a Comet (1988) with a bought front bumper the count went 2 to 0 as well, but the bumper stayed off, though still on
+  the car's list. So the count is right for the model's own pieces and says nothing about bought parts, and a whole car reads 0, modified or not.
+- **The game's own shop** (user, same day): it put back a bought front bumper on a Jugular the game owns, but not the one on the Comet, a Sunshine car. Not proven why. A lead: rgvi-loadout
+  refuses to let the game store Sunshine's vehicles (it logged such a refusal around then), and a shop that swaps the car by storing and remaking it would need that.
+- **What works: taking the body parts off and fitting the same ones again** (user, in game, same day, the Comet above): bumper back, same car. Only the parts in the slot group "Body" isn't
+  enough (there just the spoiler and windows): the bumper is among parts named "Bodywork <n>", "Body Kit ..." and so on, so they're picked by name (`tools/gen_bodyparts.py`).
+  Which one holds the bumper isn't known. Taking 14 off dropped a 15th that hung on one of them, and refitting the 14 left the list one short (185 to 184): compare the whole list after.

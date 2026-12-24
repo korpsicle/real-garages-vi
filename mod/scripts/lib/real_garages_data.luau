@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.17.2", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.20.0-beta.2", -- keep in step with the repo's VERSION file and the app's footer
 	-- The VISE our plugins need: VISE_ABI_MINOR in the SDK they're built with (..\VISE\sdk\include\vise.h), and the first VISE
 	-- release that has it. An older VISE refuses all three. Change both, and the README, when building with a newer SDK.
 	vise_abi_minor = 8,
@@ -67,7 +67,7 @@ return {
 			preset = 4000, standout = 6000, -- a whole preset build, and a named one (a standout), times the class
 			-- Armor (only with armored_vehicles=yes): flat, no class and no cap. The game's shops don't sell it, and it's strong
 			-- (user, 2026-12-22). body: levels 1 to 4.
-			armor = { body = { 60000, 90000, 120000, 150000 }, tires = 150000, glass = 150000 },
+			armor = { body = { 110000, 125000, 140000, 150000 }, tires = 150000, glass = 150000 },
 			slots = {
 				{ "race prep", 6000 }, { "engine", 2500 }, { "turbo", 3000 }, { "transmission", 2000 },
 				{ "suspension", 1500 }, { "brake caliper", 400 }, { "brake", 1500 }, { "exhaust tip colo", 350 }, { "exhaust", 1000 },
@@ -94,6 +94,8 @@ return {
 	--   fees here: confirmed in game by us (by model name, or model key "0x..."); these win
 	--   real_garages_fees.luau: every model matched on gta6bible.com/vehicles (tools/gen_fees.py), 125 of them
 	--   category_fees: for a model with no known price; times off_books_x in the off_books categories
+	-- Jason's own car in chapter 1: the game doesn't mark it as registered, so before the LLC the model is refused.
+	story_cars = { ganado = true },
 	fees = {
 		zorrusso = 87400, -- scanned 2026-12-17, stock and modded
 		cavalcade3 = 28250, -- Cavalcade XL
@@ -161,6 +163,8 @@ return {
 			valkyrie = "attack", -- Valkyrie
 		},
 		unlisted = "gunship", -- armed (the game says so) but not in the list above
+		-- Never armed, whatever the game says: it counts the Duster's crop sprayer (user, 2026-12-23). The 300-H is its twin.
+		never = { duster = true, duster2 = true },
 	},
 
 	refused = {
@@ -177,6 +181,7 @@ return {
 	-- space_names (optional): what each space is called in the app, in slot order (else Space 1, 2, ...).
 	-- marker (optional): { x, y, z } where the lot is: its map marker, distances, and the middle of `radius`
 	-- (else the marker is the middle of its spaces and the radius counts from its first space).
+	-- starter: Marv gives it with his first text (real_garages_messages); it's never listed or sold.
 	lots = {
 		{
 			id = "noveltease",
@@ -303,6 +308,20 @@ return {
 				-- marked in game 2026-12-19
 				{ -2789.46, -4263.93, 3.02, 3.73 }, -- Stand 1
 				{ -2776.73, -4209.84, 3.41, 3.14 }, -- Helipad
+			},
+		},
+		{
+			id = "house",
+			name = "Jason's Place",
+			area = "Key Lento",
+			blurb = "The spot beside the house. It isn't on any lease, and Marv would know.",
+			price = 0,
+			starter = true,
+			kinds = { "land" },
+			radius = 60,
+			slots = {
+				-- clear of where the game keeps Jason's own car; from the car the user parked there, 2026-12-23
+				{ -2344.71, -5544.48, 2.30, 4.51 },
 			},
 		},
 	},

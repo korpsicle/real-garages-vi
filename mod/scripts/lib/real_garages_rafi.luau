@@ -1,0 +1,190 @@
+-- Real Garages VI: what Rafi's Garage (real_garages_garage.luau) asks of the main script, as VISE exports.
+
+local Data = require("real_garages_data")
+local Core = require("real_garages_core")
+local G = require("real_garages_game")
+local Live = require("real_garages_live")
+local Facts = require("real_garages_facts")
+local Lots = require("real_garages_lots")
+local Books = require("real_garages_books")
+local Mail = require("real_garages_mail")
+local Out = require("real_garages_out")
+local App = require("real_garages_app")
+
+local Rafi = {}
+
+-- Rafi's Garage ---------------------------------------------------------------------------------------------
+-- The shop is its own script (real_garages_garage.luau), so its camera and menu never share this script's step budget.
+-- It asks here where the bay is and whose car it's looking at, and tells us when to leave a car's look alone.
+
+local function garage_radius(): number
+	local b = vise.storage.get("garage_bay")
+	return if type(b) == "table" and #b >= 5 then b[5] else Data.garage.radius
+end
+
+pcall(vise.exports.provide, "real_garages.garage", function(h: string?)
+	local b = Lots.garage_bay()
+	local out: any = { name = Data.garage.name, x = b[1], y = b[2], z = b[3], heading = b[4], radius = garage_radius(),
+		dev = App.DEV, open = Live.gen ~= nil, inside = Data.garage.inside, inside_max = Data.garage.inside_max,
+		long_exit = Data.garage.long_exit, long_min = Data.garage.long_min,
+		door = Data.garage.door, gen = Live.gen, free = Live.options.free, armor = Live.options.armor, book = if Live.state then (Live.state :: Core.State).book else nil }
+	if h and G.exists(h) then
+		out.title = Facts.title(G.model(h))
+		out.base_title = out.title
+		local mi = Facts.info(G.model(h))
+		out.model_name = if mi then string.lower(mi[1]) else nil
+		out.class = if mi then mi[3] else nil
+		for id, r in Live.R do
+			if r.car == h or r.copy == h then out.sunshine = id end
+		end
+		local c = if out.sunshine and Live.state then Core.car(Live.state :: Core.State, out.sunshine) else nil
+		if c then
+			out.ver = c.ver
+			out.title = Facts.car_title(c)
+		else
+			local ver = Facts.standout_seen(h)
+			if ver then out.found_ver, out.title = ver, Facts.version_name(G.model(h), ver) or out.title end
+		end
+		out.game = G.game_registered(h)
+	end
+	return out
+end)
+
+-- This playthrough's id, for Rafi's book. A save with no Sunshine car has none until its first purchase at Rafi's (a car
+-- the game registered): made and put in the ledger then. nil when the ledger can't be written.
+pcall(vise.exports.provide, "real_garages.book_id", function()
+	if not Live.state then return nil end
+	local s = Live.state :: Core.State
+	if s.book then return s.book end
+	local t = Core.copy(s)
+	t.book = Books.new_book()
+	local ok, why = Books.commit(t)
+	if not ok then Live.say("no playthrough id for Rafi's book: " .. tostring(why)); return nil end
+	return t.book
+end)
+
+-- Rafi's Presets (0.13.0): h was made into version ver (0 or nil: Back to Factory Look, no version). Its name goes on
+-- the books with it. Returns the car's name now, or nil when h isn't one of ours.
+pcall(vise.exports.provide, "real_garages.set_version", function(h: string, ver: number?)
+	if not Live.state or not h then return nil end
+	local s = Live.state :: Core.State
+	for _, c in s.cars do
+		local r = Live.R[c.id]
+		if r and (r.car == h or r.copy == h) then
+			local new = if ver and ver ~= 0 then ver else nil
+			if c.ver ~= new then
+				c.ver = new
+				Books.commit(s)
+				Live.say(string.format("%s: version %s", Facts.car_title(c), if new then string.format("%08X", new) else "cleared"))
+			end
+			return Facts.car_title(c)
+		end
+	end
+	return nil
+end)
+
+-- Rafi's fresh-car swap (0.13.0): a build on another mod kit (Valiant Tempesta) only takes on a newly made car, so
+-- Rafi makes one, seats you in it and asks here to move the books over: old's record is new's now (same lot, same
+-- space). True when old was one of ours.
+pcall(vise.exports.provide, "real_garages.swap_car", function(old: string, new: string)
+	if not Live.state or not old or not new then return false end
+	for id, r in Live.R do
+		if r.car == old or r.copy == old then
+			if r.car == old then r.car = new end
+			if r.copy == old then r.copy = new end
+			if r.made == old then r.made = nil end
+			r.built = new
+			r.other, r.look_t = false, 0
+			local c = Core.car(Live.state :: Core.State, id)
+			Live.say((if c then Facts.car_title(c) else tostring(id)) .. ": swapped for a fresh car at Rafi's")
+			return true
+		end
+	end
+	return false
+end)
+
+-- Rafi's swap, the fallback: an old car Rafi's delete and the plugin's (which removes only cars no script holds)
+-- both left is deleted by Sunshine, which may hold it. Off its books first (swap_car did that), never the car you're in.
+pcall(vise.exports.provide, "real_garages.drop_car", function(h: string)
+	if not h or not G.exists(h) then return true end
+	if h == G.current_vehicle() then Live.say("drop_car: not the car you're in"); return false end
+	for id, r in Live.R do
+		if r.car == h or r.copy == h then Live.say("drop_car: still on the books (" .. tostring(id) .. ")"); return false end
+	end
+	pcall(G.N, "ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, false)
+	pcall(G.N, "ENTITY::DETACH_ENTITY", "h,b,b->", h, false, false)
+	G.remove(h)
+	if G.exists(h) then G.remove_own(h) end
+	return not G.exists(h)
+end)
+
+-- Registering at Rafi's (0.11.0). offer: what Marv would charge for h and the lots it could go to. register: puts h
+-- on the books at that lot (its first free space). The shop takes the tracker out right after.
+local function rafi_offer(h: string): any
+	if not Live.state then return { why = "Sunshine isn't open: " .. tostring(Live.closed) } end
+	local s = Live.state :: Core.State
+	if not Core.in_business(s) then return { why = "Marv: we haven't met. I'll be in touch." } end
+	if not G.exists(h) then return { why = "No car here." } end
+	local o = App.current_offer(s, h)
+	if o and o.registered then return { registered = o.registered } end
+	return o or { why = "No car here." }
+end
+
+pcall(vise.exports.provide, "real_garages.reg_offer", function(h: string)
+	local o = rafi_offer(h)
+	return { ok = o.ok == true, fee = o.fee, why = o.why, lots = o.lots, registered = o.registered,
+		off_books = o.off_books, estimate = o.estimate }
+end)
+
+-- What Rafi did to h, for Marv to write about: "preset", "factory", "tracker", "spent" or "armor".
+pcall(vise.exports.provide, "real_garages.tell_marv", function(what: string, h: string)
+	if not Live.state or not h or not G.exists(h) then return false end
+	for _, c in (Live.state :: Core.State).cars do
+		local r = Live.R[c.id]
+		if r and (r.car == h or r.copy == h) then Mail.tell_marv(what, c); return true end
+	end
+	if what == "tracker" then Mail.tell_marv(what, { model = G.model(h) }) end -- one of yours or not, he took it out
+	return true
+end)
+
+pcall(vise.exports.provide, "real_garages.reg_register", function(h: string, lot_id: string, tracker: number?)
+	local o = rafi_offer(h)
+	if o.registered then return { ok = false, why = "Already registered." } end
+	-- tracker: Rafi takes it out once this is paid; his price, on the same bill
+	if not tracker and #G.trackers_on(h) > 0 then return { ok = false, why = "Marv: take the tracker out first." } end
+	if not o.ok then return { ok = false, why = o.why or "Marv can't take this one." } end
+	local pick = nil
+	for _, l in o.lots or {} do if l.id == lot_id and l.slot then pick = l end end
+	if not pick then return { ok = false, why = "No free space there." } end
+	local ok, why = App.register_car(Live.state :: Core.State, h, Live.LOTS[pick.id], pick.slot, o, tracker)
+	if not ok then return { ok = false, why = why } end
+	return { ok = true, lot = pick.name, space = pick.space, fee = o.fee }
+end)
+
+-- h: the car going into the bay (its look is left alone until it leaves); nil: it left, so read what it kept now.
+-- skipped: when the car leaves, the parts it was shown but didn't buy (to leave out of its look); kept: the ones bought.
+pcall(vise.exports.provide, "real_garages.garage_hold", function(h: string?, skipped: { number }?, kept: { number }?)
+	local was = Live.garage_hold
+	Live.garage_hold = h
+	if h == nil and was then
+		local set = Books.unwanted[was] or {}
+		for _, x in skipped or {} do set[x] = true end
+		for _, x in kept or {} do set[x] = nil end
+		Books.unwanted[was] = if next(set) then set else nil
+	end
+	if h == nil and was and Live.state then
+		for _, c in (Live.state :: Core.State).cars do
+			local r = Live.R[c.id]
+			if r and r.car == was and G.exists(was) then
+				if Books.update_look(c, was) then
+					Books.commit(Live.state :: Core.State)
+					Live.say(Facts.car_title(c) .. ": Rafi's work kept")
+				end
+				r.look_t = Out.LOOK_EVERY_S - 1.5 -- and again shortly: the game fits parts a little after it's asked
+			end
+		end
+	end
+	return true
+end)
+
+return Rafi

@@ -1,11 +1,15 @@
 -- Real Garages VI: thin wrappers over the game's natives. Every function here must run inside vise.on_tick.
 -- What each call does and the traps found in M0 are in docs/research/m0-lot.md.
 
+local Core = require("real_garages_core")
+local Refit = require("real_garages_refit")
+local BODY = require("real_garages_bodyparts")
 local SLOTS = require("real_garages_slots") -- every mod slot: { hash, group, name } (from Kerosene, MIT)
 
 local G = {}
 
 G.BANK = 0x545AA73A -- PATHSET_PLAYER_CURRENCY_BANK
+G.WALLET = 0x96F2DE61 -- PATHSET_PLAYER_CURRENCY
 G.NEAREST_FLAGS = 70 -- GET_CLOSEST_VEHICLE flags that find cars we created (0 doesn't)
 
 local function N(name: string, sig: string, ...: any): ...any
@@ -59,6 +63,20 @@ function G.world_ready(): boolean
 		if ok and on == true then return false end
 	end
 	return true
+end
+
+-- Not in a mission (the game's own flag), a cutscene, a conversation or on the phone (from picking it up to putting it away).
+-- A game call that isn't there counts as no.
+function G.free_roam(): boolean
+	for _, name in { "VISE::_IS_MISSION_ACTIVE", "ANIMSCENE::_IS_CUTSCENE_PLAYING" } do
+		local ok, on = pcall(N, name, "->b")
+		if ok and on == true then return false end
+	end
+	local tok, talk = pcall(N, "AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_ONGOING", "b->b", false)
+	if tok and talk == true then return false end
+	local pok, phone = pcall(N, "PED::IS_PED_RUNNING_MOBILE_PHONE_TASK", "h,b->b", G.me(), false)
+	if pok and phone == true then return false end
+	return G.world_ready()
 end
 
 function G.last_vehicle(): string?
@@ -218,13 +236,22 @@ end
 -- check with exists() a second later (DOES_ENTITY_EXIST lags a frame). Never pass "h->": DELETE_ENTITY takes a
 -- pointer to the handle, and a handle faulted the game (2026-12-17).
 function G.remove(h: string)
+	if G.game_registered(h) then return end -- never one the game registered: its trunk opens the player's stash
 	pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", h, true, true)
 	pcall(N, "ENTITY::DELETE_ENTITY", "buf->", buf(h))
+end
+
+-- A car the game built from a preset (rgvi-loadout): let go first, the plugin only removes one no script holds.
+function G.remove_built(h: string)
+	if G.game_registered(h) then return end -- never one the game registered: its trunk opens the player's stash
+	G.release(h)
+	pcall(vise.events.emit, "rgvi.delete", { car = (string.gsub(h, ".", function(ch) return string.format("%02x", string.byte(ch)) end)) })
 end
 
 -- The vehicle delete, for a car this mod made only: VISE's notes (entity-lifecycle) say it crashes the game on world
 -- cars and is fine on cars a script created. The fallback when G.remove doesn't take on one of our copies.
 function G.remove_own(h: string)
+	if G.game_registered(h) then return end -- never one the game registered: its trunk opens the player's stash
 	pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", h, true, true)
 	pcall(N, "VEHICLE::DELETE_VEHICLE", "buf->", buf(h))
 end
@@ -390,7 +417,7 @@ function G.wrecked(h: string): boolean
 	return ok and drives == false
 end
 
--- A full repair: bodywork, engine, body and tank.
+-- A full repair: bodywork, engine, body and tank. A fitted part that came off needs G.refit after it.
 function G.repair(h: string)
 	pcall(N, "VEHICLE::SET_VEHICLE_FIXED", "h->", h)
 	pcall(N, "VEHICLE::SET_VEHICLE_ENGINE_HEALTH", "h,f32->", h, 1.0)
@@ -610,6 +637,12 @@ function G.bank(): number
 	return N("VISE::_ADD_CASH", "u32,i64->i64", G.BANK, 0)
 end
 
+-- What's in the pocket of whoever you're playing: -1 when it can't be read.
+function G.cash(): number
+	if not vise.native.resolve("VISE::_ADD_CASH") then return -1 end
+	return N("VISE::_ADD_CASH", "u32,i64->i64", G.WALLET, 0)
+end
+
 -- VISE 0.9.7+ books through BuckMe's own transactions. _ADD_CASH writes the balance past the game's books, and VISE's docs
 -- say the game then refuses BuckMe (ATMs, purchases charged to it) until the next load: only for an older VISE.
 local function buckme(): boolean
@@ -620,44 +653,76 @@ end
 
 -- One payment at a time: the game books a debit a moment later, and until then VISE refuses the next one (-1, nothing
 -- taken). So never pay twice in one frame; add the sums up.
-function G.pay(amount: number): (boolean, string?)
-	if amount == 0 then return true, nil end -- everything_free in the settings file
+G.payments = 0 -- counts up with each one BuckMe took: the game shows its own money display then
+-- An account that isn't there yet (chapter 1) reads as an empty one: the words fit both.
+local function short(amount: number, bank: number): string
+	if amount < Core.CASH_BELOW then return "Not enough cash, and not enough in BuckMe." end
+	return if bank <= 0 then "This takes BuckMe. You don't have it yet, or it's empty." else "Not enough in BuckMe."
+end
+
+-- Whether G.pay would take this, and why not.
+function G.can_pay(amount: number): (boolean, string?)
+	if amount == 0 or Core.in_cash(amount, G.cash()) then return true, nil end
+	local bank = G.bank()
+	if bank < 0 then return false, "BuckMe can't be reached right now." end
+	if amount > bank then return false, short(amount, bank) end
+	return true, nil
+end
+
+-- Small bills in cash, the rest with BuckMe (Core.in_cash). Third: how much of it was cash, for G.refund.
+function G.pay(amount: number): (boolean, string?, number)
+	if amount == 0 then return true, nil, 0 end -- everything_free in the settings file
+	local wallet = G.cash()
+	if Core.in_cash(amount, wallet) then
+		local left = N("VISE::_ADD_CASH", "u32,i64->i64", G.WALLET, -amount)
+		if left == wallet - amount then return true, nil, amount end
+		vise.log("[real-garages] your pocket didn't give up $" .. amount .. " (" .. tostring(left) .. ")")
+		return false, "That didn't go through. Try again in a moment.", 0
+	end
+	local can, no = G.can_pay(amount)
+	if not can then return false, no, 0 end
 	local before = G.bank()
-	if before < 0 then return false, "The bank can't be reached right now." end
-	if amount > before then return false, "Not enough money in the bank." end
 	if buckme() then
 		-- the balance still shows the old figure right after: only the return value counts
 		local took = N("VISE::_BANK_DEBIT", "i64->i64", amount)
-		if took == amount then return true, nil end
-		if took == 0 then return false, "Not enough money in the bank." end
+		if took == amount then G.payments += 1; return true, nil, 0 end
+		if took == 0 then return false, short(amount, before), 0 end
 		vise.log("[real-garages] the bank didn't take $" .. amount .. " (" .. tostring(took) .. ")")
-		return false, "The bank's busy. Try again in a moment."
+		return false, "BuckMe's busy. Try again in a moment.", 0
 	end
 	local after = N("VISE::_ADD_CASH", "u32,i64->i64", G.BANK, -amount)
-	if after ~= before - amount then return false, "The bank didn't take the payment." end
-	return true, nil
+	if after ~= before - amount then return false, "BuckMe didn't take the payment.", 0 end
+	return true, nil, 0
 end
 
 -- Refunds the bank couldn't take yet: tried again by G.pay_owed, and after OWED_MAX_S put on the balance the old way, so
 -- the money is never lost. A load drops them (G.drop_owed): the payment rolled back with the save.
 local OWED_EVERY_S, OWED_MAX_S = 0.5, 30.0
-local owed: { { amount: number, t: number } } = {}
+local owed: { { amount: number, t: number, cash: boolean } } = {}
 local owed_t = 0
 
 -- Pays in; true once it's settled.
-local function credit(amount: number): boolean
+local function credit(amount: number, cash: boolean): boolean
+	if cash then
+		local ok, now = pcall(N, "VISE::_ADD_CASH", "u32,i64->i64", G.WALLET, amount)
+		return ok and type(now) == "number" and now >= 0
+	end
 	local ok, got = pcall(N, "VISE::_BANK_CREDIT", "i64->i64", amount)
 	if not ok or type(got) ~= "number" or got < 0 then return false end
 	if got < amount then vise.log("[real-garages] refund of $" .. amount .. ": the bank had room for $" .. got) end
 	return true
 end
 
-function G.refund(amount: number)
+-- cash: how much of it was paid in cash (G.pay's third): that goes back in your pocket, the rest to BuckMe.
+function G.refund(amount: number, cash: number?)
+	local pocket = math.clamp(cash or 0, 0, math.max(0, amount))
+	if pocket > 0 and not credit(pocket, true) then table.insert(owed, { amount = pocket, t = 0, cash = true }) end
+	amount -= pocket
 	if amount <= 0 then return end
 	if not buckme() then
 		pcall(N, "VISE::_ADD_CASH", "u32,i64->i64", G.BANK, amount)
-	elseif not credit(amount) then
-		table.insert(owed, { amount = amount, t = 0 })
+	elseif not credit(amount, false) then
+		table.insert(owed, { amount = amount, t = 0, cash = false })
 	end
 end
 
@@ -668,7 +733,7 @@ function G.pay_owed(dt: number)
 	if owed_t < OWED_EVERY_S then return end
 	owed_t = 0
 	local o = owed[1]
-	if credit(o.amount) then
+	if credit(o.amount, o.cash) then
 		table.remove(owed, 1)
 	elseif o.t >= OWED_MAX_S then
 		table.remove(owed, 1)
@@ -898,6 +963,15 @@ G.NEEDED = {
 	"CAMERA::GET_GAMEPLAY_CAM_COORD", "CAMERA::GET_GAMEPLAY_CAM_ROT", "CAMERA::GET_GAMEPLAY_CAM_FOV", "ENTITY::GET_ENTITY_SPEED",
 	"CAMERA::CREATE_CAMERA_WITH_PARAMS", "CAMERA::SET_CAM_COORD", "CAMERA::SET_CAM_ROT", "CAMERA::RENDER_SCRIPT_CAMS",
 }
+
+-- Brings back fitted body parts that came off: start(car) after G.repair, tick every frame, busy(car) until it's done.
+G.refit = Refit.new({
+	exists = G.exists,
+	parts_on = G.parts_on,
+	add_part = G.add_part,
+	drop_part = function(h: string, x: number) pcall(N, "VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", h, x) end,
+	say = function(line: string) vise.log("[real-garages] " .. line) end,
+}, BODY)
 
 function G.missing(): { string }
 	local list = {}

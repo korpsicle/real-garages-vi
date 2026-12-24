@@ -39,6 +39,8 @@ the game clears the old one ("back at the lot") -> come back: one copy on the sl
 - **Don't search for a boat that's being made** (2026-12-22): `GET_CLOSEST_VEHICLE` with the boat flags a frame after
   `VISE::_CREATE_VEHICLE` faulted at 0x144AAD563 (read of 8), twice: once the screen stayed black, once the game crashed. Both
   times createwatch 1.0.0 was in, which slowed the create; without it the same steps had worked all evening.
+- **Nor right after the player is moved far** (2026-12-23): on Rafi's trip to the roof, within 2 s of the move, the same search (flags 12294) faulted again (read of 0x650) and the
+  game stayed on a black screen. Most likely a boat still streaming in; which one isn't known. After a jump, boats and aircraft are now left alone for 3 s, and all through a visit.
 - **Never call `CLEAR_LAST_DRIVEN_VEHICLE`** (0x142B2A3E0): the name is wrong. The pool it empties (0x14A922EC8) is the game's
   script instances: `SCRIPT::_IS_INSTANCE_VALID`, `ITEMDATABASE::_GET_INSTANCE_ITEMS`, `MISC::_SET_INSTANCE_STATE` and
   `SCRIPT::_TRY_BEGIN_SCRIPT_INSTANCE_FOR_GUID` all work on it. Called once in game (2026-12-22): both "last vehicle" calls
@@ -57,6 +59,17 @@ the game clears the old one ("back at the lot") -> come back: one copy on the sl
   the very last one, a street car was there on return.
 - The Comet, left at a contested place where the police turned up while the player was away, stood a little way off on return.
   The log has no move by Sunshine and the game used the same handle for it before and after: the same car. What moved it isn't known.
+- **A state stored before the car was ours** (2026-12-23: an Animus and a Rebel off the street, registered on a lot, parked, left by
+  teleport; a second one 2.2 m from ours on return, same parts, type 8). The log shows no store asked for between registering
+  and returning, so it was stored while still a street car. `_BAKE_VEHICLE_SETUP_FROM_STORED_STATE` (0x144A7F180 -> 0x144ABCCC0,
+  state number in, setup number or 0 out; 0 for an unknown number). The states: count at 0x14A4B9C2C, pointers at 0x14A4B9C30, each
+  number at +0x10. `_CREATE_VEHICLE_FROM_SETUP_ASYNC` is 0x144A80260 -> 0x144AB82C0 (a token comes back; what a refusal should
+  look like isn't known, so it's left alone). A `rgvi-loadout` 2.4.0, since taken back,
+  answered 0 to the bake for such a state. **Tried: not the cause.** For a
+  Granger the plugin found and blocked such a state, the game never asked to build from it, and the twin came all the same. The two
+  handles were consecutive: the game put its own back at the moment Sunshine made one, on arriving. What did it: Sunshine had deleted
+  the last car the player used ("if something deletes it the game puts it back", above). Now it's left standing: one truck on every return
+  (user, same day).
 - `_SET_VEHICLE_TRACKED_FOR_PLAYER` (0x144A9C040) only sets two flags on the vehicle; what reads them isn't known.
 - **Its marker** (static reading, 2026-12-22): `MAP::GET_BLIP_FROM_ENTITY` (`h,u32->i32`, impl 0x1444D1690) looks up a blip on
   an entity by style. `HUD::SET_BLIP_SCALE` (impl 0x1444F7DB0), `BLIP_ADD_MODIFIER` (0x1444F8BA0) and `_CLEAR_BLIP`

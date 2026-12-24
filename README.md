@@ -58,7 +58,7 @@ Also: repairs, and the parts the game's shop lists leave out (a Mule's truck bed
 
 **Settings** are in `real-garages-vi.ini`, in VISE's `plugins` folder, for players who don't mind the balance. Both are off
 (`no`); change one to `yes` and restart the game:
-- `armored_vehicles`: Rafi also sells body armor in four levels ($60,000 to $150,000), and bulletproof tires and
+- `armored_vehicles`: Rafi also sells body armor in four levels ($110,000 to $150,000), and bulletproof tires and
   bulletproof glass ($150,000 each). Motorcycles only take the tires. No shop in the game sells these, and they're strong.
 - `everything_free`: lots, registration, deliveries, repairs and everything at Rafi's cost nothing.
 
@@ -86,7 +86,7 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.17.2. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.20.0-beta.2. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -208,7 +208,7 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## For developers
 
-- Tests: `luau tests/core_test.luau` (the [Luau CLI](https://github.com/luau-lang/luau/releases)), plus an in-game
+- Tests: `python tests/sim/run.py <luau>` (the scripts in a pretend game), `luau tests/core_test.luau` (the [Luau CLI](https://github.com/luau-lang/luau/releases)), plus an in-game
   run before a release: see [docs/TESTING.md](docs/TESTING.md).
 - `tools/install.ps1 -Dev` also installs a dev tools app (`dev/scripts`), for marking spots and placing a lot's spaces. Which tools
   it shows is set in `dev/scripts/lib/real_garages_dev.luau`.
@@ -216,6 +216,15 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.20.0-beta.2:** A beta, for finding bugs, and the first one published (beta.1 was only for our own testing). The scripts are reorganized inside.
+  New: players without an LLC start with a free parking space in Key Lento and one free registration; the LLC comes later. Payments go the game's way:
+  under $1,000 in cash (BuckMe if your pocket is short), from $1,000 with BuckMe. Body armor costs $110,000 to $150,000. The phone and the app stay up
+  through a repair or a vehicle going home. Vehicles are back within seconds of loading a save. Marv's texts wait until you're out of missions, cutscenes and
+  phone calls. Vehicles already registered with the game are refused, and never deleted.
+  Fixed: a repair puts back a bumper or other part from Rafi's that had come off. Starting a new game carried your lots and vehicles over from the last
+  one (needs the new `rgvi-loadout.asi`). A second copy of a parked car you'd just used. Parts lost after Back to Factory Look and then a preset; Rafi's
+  fresh police builds losing their body after a load, or asking for a key cloner. The stats panel missing from the vehicle menu after Rafi's. A rare freeze on a black screen
+  on the way into Rafi's. The Duster charged as an armed plane.
 - **0.17.2:** A vehicle that was delivered, sent home or put back is no longer left frozen in place until you get in, and boats are anchored
   again (since 0.15.1). If the app can't start, Sunshine now says why: VISE is out of date, or files are missing.
 - **0.17.1:** Rafi's menu always shows. With VISE 0.9.0 or later, frame generation on and no plugin like Kerosene, his shop could open with no

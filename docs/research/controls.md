@@ -93,3 +93,30 @@ nor the named light switches light them: they're the car's **auxiliary lights**,
 - The game's vehicle menu calls `_SET_VEHICLE_ACTION_STATE(car, index, option, slot)` (0x128FB78EEF05D67F), traced as 10, 2: a row of the menu's own
   list, which changes with what the car has, and the option picked in it. slot 1 picks; 2 and 3 put the row on a shortcut (0x1438197D0, 0x1405D87B0). No use to us.
 - `_GET_VEHICLE_ACTIONS` reads the calling script's data with no check (0x143826CF0): don't call it from VISE.
+
+## Holding the player, and the vehicle menu's stats panel (2026-12-23, decompiled)
+
+- **`PLAYER::SET_PLAYER_CONTROL(player, kind, name)` only adds a hold** (0x144507D60 -> 0x141A33B30, `i32,i32,i32->`). Kept per script thread and name. Kind 0 frozen, 1 can't
+  be hurt, 2 no collision, 3 invisible, 6 the police ignore you, 7 everyone does. `PLAYER::_CLEAR_PLAYER_CHARACTER_STATE_REQUEST` (0x1444FD680 -> 0x1419D0A70,
+  `i32,i32,i32->`) takes off the one with the same kind, name and thread; the effect ends when the last of its kind is gone.
+  Rafi's passed 1 for "control back on" up to 0.17.2: that left "frozen" on and added "can't be hurt", and **the stats panel was gone from
+  the vehicle menu until a load**. With the holds taken off it stays (user, in game). Which of the two hid it wasn't tried.
+- **The stats panel** is part of the UI app `hud_quick_select` (0x2C790E9C), filled by a game script through data object 0xAAE9639C (trace `roofbar-1`). As it opens
+  the script calls `VEHICLE::_GET_RESULT_OF_VEHICLE_QUERY_ASYNC` four times: (0,0), (1,0), (0,1), (1,1). The game's mod shop makes the same calls. That these are the
+  panel's numbers is inference. No native found that shows the panel, and no condition in the exe that hides it.
+- **The query** (0xD4FDD90280068F62, 0x144A85B50 -> 0x144AACF80, `h,i32,b,b,u64,i32->u64`): the int picks one of two rating sets, the first bool stored values or the car as it is, the
+  second counts boost. Worked out in 0x140D95960; 24 bytes out through 0x1457143C0: an overall score, four ratings (which is which isn't known) and a sixth
+  value. **Never from Luau:** the last two arguments are a callback in the calling script. A plugin could: build the 0x8C-byte job with 0x14582FD40 and call
+  0x140D95960 until it returns 1; the thread that's safe on isn't known.
+- `VEHICLE::GET_VEHICLE_ESTIMATED_MAX_SPEED` (`h->f32`, m/s) works from Luau; whether it follows fitted parts is untested.
+
+## Putting the phone away (2026-12-23; tried, not used)
+
+- **`MOBILE::_DESTROY_MOBILE_PHONE_FOR_PED(ped, false, false)`** (`h,b,b->`, 0x144C12E30 -> 0x144C1A2F0): what the game's phone script calls when B is pressed on the home
+  screen (trace `buckme-1` 43, seq 345-347), and the phone opened again after. It plays the put-away animation. (true, false) ends the phone task at once: the game's mod shop does
+  that as it takes over. **From our script it isn't enough** (in game): the character puts the phone away, but the
+  phone's script doesn't know and takes it out again; once its screen was still there after 4 s. That script leaves on a message: `TEMP_EXIT_SCREEN` (0xDE4D21CB) on channel 0xC44A10D7,
+  queued by the UI through 0x141B96760(manager, channel, record). The 24-byte record's other fields aren't known, and sending it takes a plugin. Dropped: Sunshine
+  stays open instead (user).
+- `_SET_MOBILE_PHONE_STATE_FOR_PED` (`h,i32->`) with -1 does the same on the player. `_SET_MOBILE_PHONE_TASK_STATE_FOR_PED` and `_SET_PLAYER_MOBILE_PHONE_MODE` don't put it
+  away. `_IS_PED_MOBILE_PHONE_ACTIVE` read 0 with the phone out: no use as a test.

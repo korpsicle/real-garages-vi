@@ -28,7 +28,11 @@
 //   rgvi.untag          in   {"car":"<32 hex>","tag":"XXXXXXXX","on":false|true}: a vehicle tag off or on (1.6.0;
 //                            unused: the law tag stays as the game has it)
 //   rgvi.untagged       out  {"result":1|0|-1}
+//   rgvi.story.ask      in   any: answered with rgvi.story (2.5.0)
+//   rgvi.story          out  {"id":"<16 hex>"}: the game's own id of the story being played, zeros when there is none
 //
+// 2.5.0: a new game loads no save, so the scripts can't see it start. The game gives every story a random id, keeps it in the
+// story's saves and puts it back on a load (docs/research/m0-money-values-saves.md); only read here.
 // 2.3.0: the game's script for your last vehicle stores its state when you leave it (VEHICLE::_ADD_VEHICLE_TO_STORED_STATES)
 // and builds a copy from that every 30 s while you're near, also with the real one standing there (research/m0-lot.md). For
 // the vehicles in rgvi.own the store answers 0, as it does itself when it has no room; every other vehicle goes to the game.
@@ -54,13 +58,19 @@
 
 namespace {
 
-constexpr const char* kVersion = "2.3.0";
+constexpr const char* kVersion = "2.5.0";
 
 // fn 0x1407BA630: entity from a script handle (16 bytes), or null; checks the entity class itself.
 constexpr uint64_t kEntityFromHandleRva = 0x007BA630;
 constexpr uint8_t kEntityFromHandleStart[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x96, 0xCC, 0xC7, 0xFF,
                                               0x48, 0x85, 0xC0, 0x74, 0x1E, 0x48, 0x89, 0xC6, 0x48, 0x8B,
                                               0x00, 0xBA, 0xF1, 0xD2, 0x1D, 0x29};
+// fn 0x145EA66C0: the id of the story being played (u64, no arguments), 0 while there is none.
+constexpr uint64_t kStoryIdRva = 0x05EA66C0;
+constexpr uint8_t kStoryIdStart[] = {0x48, 0x8B, 0x05, 0xD1, 0xE6, 0xF7, 0x03, 0x48, 0x85, 0xC0, 0x74, 0x08,
+                                     0x48, 0x8B, 0x80, 0x78, 0x01, 0x00, 0x00, 0xC3, 0x31, 0xC0, 0xC3};
+using StoryIdFn = uint64_t();
+StoryIdFn* g_story = nullptr;
 // fn 0x144EB3780: the CVehicleLockComponent of an entity (by its ECS id at entity +0x9C), or null.
 constexpr uint64_t kLockComponentRva = 0x04EB3780;
 constexpr uint8_t kLockComponentStart[] = {0xB8, 0x11, 0x05, 0x00, 0x00, 0x48, 0x8D, 0x15, 0x24, 0xBC, 0xD0, 0x05,
@@ -368,12 +378,15 @@ void resolve()
         g_entity = reinterpret_cast<EntityFromHandleFn*>(base + kEntityFromHandleRva);
         g_lock = reinterpret_cast<LockComponentFn*>(base + kLockComponentRva);
         g_on = true;
-        log("rgvi-loadout 2.3.0: Sunshine cars get the trunk Loadout");
+        log("rgvi-loadout 2.5.0: Sunshine cars get the trunk Loadout");
     } else {
         g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle records aren't where this build expects them "
                                  "(another game version?); Loadout on Sunshine cars is off");
     }
     g_base = base;
+    if (matches(base + kStoryIdRva, kStoryIdStart, sizeof kStoryIdStart)) g_story = reinterpret_cast<StoryIdFn*>(base + kStoryIdRva);
+    else g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's story id isn't where this build expects it; a new game keeps "
+                                  "Sunshine's records of the last one");
     if (matches(base + kVehCompRva, kVehCompStart, sizeof kVehCompStart) &&
         matches(base + kTagIndexRva, kTagIndexStart, sizeof kTagIndexStart) &&
         matches(base + kTagTestRva, kTagTestStart, sizeof kTagTestStart) &&
@@ -780,6 +793,25 @@ void VISE_CALL on_untag(void*, vise_str_view_t, vise_str_view_t payload)
     g_api.emit_event("rgvi.untagged", line, VISE_EVENT_EMIT_DEFERRED);
 }
 
+uint64_t story_id()
+{
+    if (!g_story) return 0;
+    __try {
+        return g_story();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_story = nullptr;
+        return 0;
+    }
+}
+
+void VISE_CALL on_story(void*, vise_str_view_t, vise_str_view_t)
+{
+    resolve();
+    char line[48];
+    std::snprintf(line, sizeof line, "{\"id\":\"%016llX\"}", static_cast<unsigned long long>(story_id()));
+    g_api.emit_event("rgvi.story", line, VISE_EVENT_EMIT_DEFERRED);
+}
+
 bool matches(uintptr_t at, const uint8_t* bytes, size_t n)
 {
     __try {
@@ -833,7 +865,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     api.subscribe_event("rgvi.untag", &on_untag, nullptr, &h);
     api.subscribe_event("rgvi.car.preset", &on_car_preset, nullptr, &h);
     api.subscribe_event("rgvi.delete", &on_delete, nullptr, &h);
+    api.subscribe_event("rgvi.story.ask", &on_story, nullptr, &h);
     on_hello(nullptr, {}, {});
-    api.log(VISE_LOG_INFO, "rgvi-loadout 2.3.0 loaded");
+    api.log(VISE_LOG_INFO, "rgvi-loadout 2.5.0 loaded");
     return VISE_OK;
 }

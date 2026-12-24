@@ -20,6 +20,7 @@ export type Ctx = {
 	slots: (lot: any) -> number, -- spaces on a lot
 	title: (model: string) -> string, -- a vehicle's display name
 	driver_price: string?, -- "$25,000"
+	can_form: (() -> boolean)?, -- whether BuckMe has the LLC's fee
 	armed: ((model: string) -> string?)?, -- an aircraft's weapons class (data.armed), or nil
 }
 
@@ -31,16 +32,60 @@ local function used(s: any, lot: string): number
 	return n
 end
 
+local function starter_owned(s: any, ctx: Ctx): boolean
+	for _, l in ctx.lots do if l.starter and s.lots[l.id] then return true end end
+	return false
+end
+
+-- The first lot you bought (not the free space).
 local function first_owned(s: any, ctx: Ctx): any?
-	for _, l in ctx.lots do if s.lots[l.id] then return l end end
+	for _, l in ctx.lots do if s.lots[l.id] and not l.starter then return l end end
 	return nil
 end
 
 -- The messages, in the order a new player meets them.
 local FIXED = {
 	{
-		id = "intro", delay = 8,
-		when = function(_s, _ctx) return true end,
+		-- the starter deal (2026-12-23): a free space and one free registration, before any LLC. Arriving gives them (grants).
+		id = "house", delay = 8,
+		when = function(s, ctx) return not s.llc and not starter_owned(s, ctx) end,
+		preview = "Marv Tolliver, attorney. I handle Brian's paperwork.",
+		text = "Marv Tolliver, attorney. I handle Brian's paperwork, which is a full-time job and a cry for help. There's a "
+			.. "parking space at the house in Key Lento that isn't on any lease. It's yours, no charge. Put a car on it and I'll "
+			.. "file the first one free. Brian says you're reliable. Brian says that about everybody, but I'm an optimist.",
+		link = "lot/house",
+	},
+	{
+		id = "house_too", delay = 30, -- the same space for a company from before the starter deal
+		when = function(s, ctx) return s.llc and not starter_owned(s, ctx) end,
+		preview = "Found you a parking space.",
+		text = "Found you a parking space. It's at the house in Key Lento, it isn't on any lease, and I'd know, I do Brian's "
+			.. "paperwork. It's the company's now. No charge. Don't get used to it.",
+		link = "lot/house",
+	},
+	{
+		id = "free_car", delay = 30, -- the free registration, used (instead of first_car: a car gets one of the two)
+		when = function(s, ctx)
+			local c = s.cars[1]
+			return not s.llc and not s.gift and c ~= nil and starter_owned(s, ctx), if c then ctx.title(c.model) else nil
+		end,
+		preview = "The {car} is on file.",
+		text = "The {car} is on file. If anybody asks, you've always owned it. That's the last free thing you'll ever get from a "
+			.. "lawyer, so frame it. The next one costs what the state charges, and I take BuckMe.",
+	},
+	{
+		id = "pitch", delay = 30, -- the LLC, once the free registration is used and BuckMe can pay for it
+		when = function(s, ctx)
+			return not s.llc and not s.gift and starter_owned(s, ctx) and ctx.can_form ~= nil and ctx.can_form()
+		end,
+		preview = "Remember the free parking? That was me being friendly.",
+		text = "Remember the free parking? That was me being friendly. This is me being a lawyer. You've outgrown Brian's "
+			.. "driveway. My letter's in the Sunshine app.",
+		link = "letter",
+	},
+	{
+		id = "intro", delay = 8, -- the first text up to 0.17: only shown in saves that have it
+		when = function(_s, _ctx) return false end,
 		preview = "Got a business idea for you. My letter's in the Sunshine app.",
 		text = "Got a business idea for you. Read my letter in the Sunshine app, then we talk money.",
 		link = "letter",
@@ -50,7 +95,7 @@ local FIXED = {
 		when = function(s, _ctx) return s.llc end,
 		preview = "Paperwork's filed. You're a corporation now.",
 		text = "Paperwork's filed. Congratulations, you're a corporation. Corporations need real estate, so I "
-			.. "took the liberty: the listings are in the app. The sellers prefer cash. Everybody prefers cash.",
+			.. "took the liberty: the listings are in the app. The sellers take BuckMe. Everybody takes BuckMe.",
 		link = "market",
 	},
 	{
@@ -68,7 +113,8 @@ local FIXED = {
 		id = "first_car", delay = 40,
 		when = function(s, ctx)
 			local c = s.cars[1]
-			return c ~= nil, if c then ctx.title(c.model) else nil
+			for _, m in s.msgs do if m.id == "free_car" then return false, nil end end
+			return s.llc and c ~= nil, if c then ctx.title(c.model) else nil
 		end,
 		preview = "The {car} is company property now.",
 		text = "The {car} is officially company property. If anybody asks, it's a business expense. If the cops "
@@ -78,8 +124,8 @@ local FIXED = {
 		id = "driver", delay = 45, -- the personal driver & mechanic offer, once you own land
 		when = function(s, ctx) return first_owned(s, ctx) ~= nil and not s.driver end,
 		preview = "About who's been bringing your cars around.",
-		text = "About deliveries. The guy who's been bringing your cars around is a cousin of a client. Cash, $20 "
-			.. "and $30 a mile, no receipts, smells like a bowling alley. He'll fix a dent if you pay for the parts "
+		text = "About deliveries. The guy who's been bringing your cars around is a cousin of a client. $20 "
+			.. "and $30 a mile, BuckMe if you're short on cash, writes 'pizza' in the note, smells like a bowling alley. He'll fix a dent if you pay for the parts "
 			.. "and don't ask where they came from. You're a corporation now. Corporations have staff. For "
 			.. "{price}, one time, I'll put Rafi on retainer: driver and mechanic, five runs a day on the house, every "
 			.. "car comes back running like the showroom. And if one of yours ends up at a crime scene, Rafi gets "
@@ -172,7 +218,9 @@ end
 
 local function all(ctx: Ctx): { any }
 	local out = table.clone(FIXED)
-	for _, l in ctx.lots do for _, m in per_lot(l) do table.insert(out, m) end end
+	for _, l in ctx.lots do
+		if not l.starter then for _, m in per_lot(l) do table.insert(out, m) end end
+	end
 	return out
 end
 
@@ -195,12 +243,30 @@ function Messages.due(s: any, ctx: Ctx): { Due }
 	return out
 end
 
+-- Up to 0.17 Marv opened with his business idea (intro). Now he introduces himself first (house), and the LLC comes later
+-- (pitch): a save that has both loses the old one. True if it did.
+function Messages.tidy(s: any): boolean
+	local intro, house = nil, false
+	for i, m in s.msgs do if m.id == "intro" then intro = i elseif m.id == "house" then house = true end end
+	if not (intro and house) then return false end
+	table.remove(s.msgs, intro)
+	return true
+end
+
+-- The texts that come with the starter space: what they change in the ledger. True if this is one.
+function Messages.grants(id: string, s: any, ctx: Ctx): boolean
+	if id ~= "house" and id ~= "house_too" then return false end
+	for _, l in ctx.lots do if l.starter then s.lots[l.id] = true end end
+	if id == "house" then s.gift = true end
+	return true
+end
+
 -- What arriving does to the ledger beyond the message itself: forming the LLC settles every listing already on
 -- the market, so only lots added later are announced as new.
 function Messages.settles(id: string, ctx: Ctx): { string }
 	local out = {}
 	if id == "llc" then
-		for _, l in ctx.lots do table.insert(out, "listed_" .. l.id) end
+		for _, l in ctx.lots do if not l.starter then table.insert(out, "listed_" .. l.id) end end
 	end
 	return out
 end

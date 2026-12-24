@@ -246,7 +246,7 @@
     <div class="gap"></div>
     <div class="paper">
       <div class="lh"><div class="firm">TOLLIVER &amp; ASSOCIATES</div><div class="what">Attorneys at Law · Business Formation · Discretion</div></div>
-      <p>Word is you've got more cars than parking. In Leonida that's a problem: tickets, tows, the impound, and a DMV
+      <p>You're about to have more cars than parking. In Leonida that's a problem: tickets, tows, the impound, and a DMV
         that takes it personally.</p>
       <p>Here's my idea. We form a company: <b>Sunshine Storage &amp; Registry LLC</b>. Your company buys the lots,
         your company registers the cars, and when the state comes asking, it asks a filing cabinet in my office.</p>
@@ -276,6 +276,8 @@
 
     <div class="section">Sunshine</div>
     <div class="stack">
+      <button class="row" id="to-letter" hidden><span class="ic sun"><span data-svg="store"></span></span>
+        <div class="tx"><div class="t">Form your LLC</div><div class="d">Marv's letter · <span class="llc-fee">$25,000</span></div></div><span class="chev" data-svg="chev"></span></button>
       <button class="row" id="to-market"><span class="ic sun"><span data-svg="store"></span></span>
         <div class="tx"><div class="t">Lots for Sale</div><div class="d" id="market-d"></div></div><span class="chev" data-svg="chev"></span></button>
       <button class="row" id="to-mail"><span class="ic"><img src="marv.png" alt=""></span>
@@ -287,7 +289,7 @@
       <button class="row" id="to-tools"><span class="ic"><span data-svg="info"></span></span>
         <div class="tx"><div class="t" id="tools-t">About</div><div class="d" id="tools-d">Activity, version</div></div><span class="chev" data-svg="chev"></span></button>
     </div>
-    <div class="about" id="about">korpsicle/real-garages-vi v0.17.2</div>
+    <div class="about" id="about">korpsicle/real-garages-vi v0.20.0-beta.2</div>
   </section>
 
   <!-- Lots for sale -->
@@ -346,7 +348,7 @@
     <div class="row static" id="spend-empty"><span class="ic"><span data-svg="receipt"></span></span>
       <div class="tx"><div class="t">Nothing yet</div><div class="d">Fees and deliveries show up here.</div></div></div>
     <div class="fine">Sunshine keeps its own books: these payments aren't in the bank's history. Totals are kept for good,
-      the list holds the last 20.</div>
+      the list holds the latest.</div>
   </section>
 
   <!-- Marv's messages -->
@@ -382,7 +384,7 @@
 <div class="toast" id="toast" hidden></div>
 
 <script>
-  const VERSION = '0.17.2'; // keep in step with the repo's VERSION file
+  const VERSION = '0.20.0-beta.2'; // keep in step with the repo's VERSION file
   const $ = (id) => document.getElementById(id);
   const dollars = (n) => '$' + Number(n).toLocaleString('en-US');
   const price = (n) => (Number(n) === 0 ? 'Free' : dollars(n));
@@ -477,7 +479,11 @@
     setText($('sh-k'), k); setText($('sh-t'), t); setText($('sh-d'), d || '');
     setText($('sh-amount'), amount == null ? '' : price(amount)); show($('sh-amount'), amount != null);
     const bank = last && last.bank >= 0 ? last.bank : null;
-    setText($('sh-bal'), amount != null && bank != null ? `Bank balance ${dollars(bank)} · after ${dollars(bank - amount)}` : '');
+    // as the game does it: under $1,000 in cash while your pocket has it, else BuckMe (Core.in_cash)
+    const cash = last && last.cash >= 0 ? last.cash : 0;
+    const from = amount > 0 && amount < 1000 && cash >= amount ? ['Cash', cash] : ['BuckMe', bank];
+    setText($('sh-bal'), amount == null || from[1] == null ? '' : from[1] < amount ? from[1] ? `BuckMe ${dollars(from[1])} · not enough` : 'This takes BuckMe'
+      : `${from[0]} ${dollars(from[1])} · after ${dollars(from[1] - amount)}`);
     setText($('sh-yes'), yes);
     $('sh-yes').style.background = danger ? '#C62D3A' : '';
     const opener = focused;
@@ -579,7 +585,7 @@
     let r = route();
     let screenId;
     if (!s || !s.open) screenId = 's-closed';
-    else if (!s.llc) screenId = 's-letter';
+    else if (!s.llc && !s.lots.some((l) => l.owned)) screenId = 's-closed'; // Marv hasn't written yet
     else if (r.name === 'letter') screenId = 's-letter';
     else if (r.name === 'mail') screenId = 's-thread';
     else if (r.name === 'market' || r.name === 'tools' || r.name === 'spend') screenId = 's-' + r.name;
@@ -592,14 +598,14 @@
     }
 
     if (s && s.open) fill(s, r);
-    if (!s || !s.open) setText($('closed-why'), s ? s.why : 'Our script is not running.');
+    if (screenId === 's-closed') setText($('closed-why'), !s ? 'Our script is not running.' : s.open ? "We don't know you yet. Somebody will be in touch." : s.why);
 
     // the header: the wordmark at home, a title elsewhere
     const nSale = s && s.lots ? s.lots.filter((l) => !l.owned).length : 0;
     const titles = { 's-market': `${nSale} Lot${nSale === 1 ? '' : 's'} for Sale`, 's-tools': 'About',
       's-letter': 'Tolliver & Associates', 's-thread': 'Messages', 's-car': 'My Vehicle', 's-lot': 'My Lot', 's-spend': 'Spending' };
     const t = titles[screenId];
-    show($('bar-word'), !t || (screenId === 's-letter' && s && !s.llc)); show($('bar-title'), !!t && !(screenId === 's-letter' && s && !s.llc));
+    show($('bar-word'), !t); show($('bar-title'), !!t);
     setText($('bar-title'), t || '');
     if (s && s.open && s.bank >= 0) { setText($('bank'), dollars(s.bank)); show($('bank'), true); } else show($('bank'), false);
 
@@ -614,7 +620,7 @@
   function fill(s, r) {
     for (const el of document.querySelectorAll('.llc-fee')) setText(el, (el.tagName === 'B' ? dollars : price)(s.llc_fee));
     show($('paid'), !!s.llc); show($('form-llc'), !s.llc);
-    if (!s.llc) return;
+    show($('to-market'), !!s.llc); show($('to-letter'), !s.llc);
 
     // the vehicle you're sitting in
     const box = $('offer-box');
@@ -644,7 +650,7 @@
       setText(el.querySelector('.big'), o.title);
       if (kind === 'ok') {
         setText(el.querySelector('.d'), `${sizeLine(o)} · kept at ${o.lot}`);
-        setText(el.querySelector('.fee'), price(o.fee) + (o.estimate ? ' est.' : ''));
+        setText(el.querySelector('.fee'), price(o.fee) + (o.gift ? ' · on Marv' : o.estimate ? ' est.' : ''));
       } else if (kind === 'registered') {
         setText(el.querySelector('.k'), 'On file'); setText(el.querySelector('.d'), 'This vehicle is registered with Sunshine.');
       } else {
@@ -783,7 +789,7 @@
             : 'Waiting on its space. Get in and drive it away whenever you like.',
           with_you: isAir(c) ? 'Set it down on a free spot at its helipad or hangar to put it away, or leave it anywhere: it stays there, marked on your map.'
             : 'Bring it back to a free space at your lot to park it, or leave it anywhere: it stays there, marked on your map.',
-          out: isBoat(c) || isAir(c) || isBike(c) ? `It stays where you left it, marked on your map, until you use another ${isBoat(c) ? 'boat' : isHeli(c) ? 'helicopter' : isAir(c) ? 'plane' : 'motorcycle'} of yours.`
+          out: isBoat(c) || isAir(c) || isBike(c) ? `It stays where you left it, marked on your map, until you use another ${isBoat(c) ? 'boat' : isHeli(c) ? 'helicopter' : isAir(c) ? 'plane' : 'motorcycle'} of yours.${isAir(c) ? ' Sunshine doesn\'t deliver aircraft.' : ''}`
             : `It stays where you left it, marked on your map. Sunshine leaves ${s.keep || 2} cars out: one more, and the one you haven\'t used the longest goes back to its space.`,
           home: 'Sunshine is bringing it back to its space.',
           wrecked: q.action === 'replace' ? 'Sunshine can replace it right here, with its paint and parts.'
@@ -930,7 +936,7 @@
           amount: q.total, yes: rep ? 'Pay & Repair' : 'Pay & Replace' });
         if (!ok) return;
       }
-      if (await act('ssr.deliver', [c.id])) phone.close(); // the phone goes away for the look at the sky
+      act('ssr.deliver', [c.id]); // the app stays open through the look at the sky (user, 2026-12-23)
       return;
     }
     if (q.action === 'rebuild') {
@@ -946,13 +952,13 @@
       const parts = [`Delivery ${price(q.delivery)} (${q.miles} mi)`];
       if (q.repair > 0) parts.push(`repairs ${dollars(q.repair)}`);
       const ok = await confirmSheet({ k: 'Sunshine Delivery', t: `Deliver the ${c.title}?`,
-        d: parts.join(' + ') + (q.total ? '. Cash to the driver. Brought' : '. Brought') + ' to a road near you and marked on your map.' + (c.sends ? ` Your ${c.sends} goes back to its space.` : ''), amount: q.total, yes: q.total ? 'Pay & Deliver' : 'Deliver' });
+        d: parts.join(' + ') + '. Brought' + ' to a road near you and marked on your map.' + (c.sends ? ` Your ${c.sends} goes back to its space.` : ''), amount: q.total, yes: q.total ? 'Pay & Deliver' : 'Deliver' });
       if (!ok) return;
     }
     const dr = last.driver;
-    const sent = act('ssr.deliver', [c.id], q.free ? `${dr.name} is bringing your ${c.title}.` : `Your ${c.title} is on its way.`,
+    const back = c.sends ? ` Your ${c.sends} goes back to its space.` : '';
+    act('ssr.deliver', [c.id], (q.free ? `${dr.name} is bringing your ${c.title}.` : `Your ${c.title} is on its way.`) + back,
       q.free ? `${dr.name} is on the way.` : 'Delivery on its way.');
-    if (c.sends && await sent) phone.close(); // another goes home behind the look at the sky
   });
   $('car-cancel').addEventListener('click', async () => {
     const c = last && last.cars.find((x) => String(x.id) === route().id);
@@ -970,6 +976,7 @@
     if (ok) act('ssr.hire_driver', [], `${dr.name} is on the payroll.`, `${dr.name} is on the payroll.`.slice(0, 40));
   }
   $('to-driver').addEventListener('click', () => { if (last && last.driver && !last.driver.hired) hireDriver(); });
+  $('to-letter').addEventListener('click', () => go('letter'));
   $('to-market').addEventListener('click', () => go('market'));
   $('to-mail').addEventListener('click', () => go('mail'));
   $('to-tools').addEventListener('click', () => go('tools'));

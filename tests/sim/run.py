@@ -1,0 +1,181 @@
+"""Runs the scripts offline in a pretend game (world.luau) and compares versions of them.
+
+  python tests/sim/run.py LUAU                      the scripts here: any error, and how much of them ran
+  python tests/sim/run.py LUAU --against COMMIT     the same sessions on COMMIT's scripts too: every game call, log line and
+                                                    save must be the same, in the same order
+  --seeds N (default 12), --ticks N (default 1200)   how many sessions, and how long
+
+LUAU is the luau program (github.com/luau-lang/luau releases). Sessions run side by side. It proves nothing about the
+real game: only that nothing errors and that a refactor changed nothing.
+"""
+import argparse
+import hashlib
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+ORDERED = '''local function before(a: any, b: any): boolean
+	if type(a) ~= type(b) then return type(a) == "number" end
+	return a < b
+end
+local function ORDERED(t: any, a: any, b: any): any
+	if t == next then t = a end
+	if type(t) ~= "table" or getmetatable(t) then return t, a, b end
+	local keys, i = {}, 0
+	for k in t do table.insert(keys, k) end
+	if #keys ~= #t then table.sort(keys, before) end
+	return function(): any
+		i += 1
+		while keys[i] ~= nil and t[keys[i]] == nil do i += 1 end
+		return keys[i], t[keys[i]]
+	end
+end
+'''
+ENTRIES = ('real_garages', 'real_garages_garage')
+
+
+def sources(commit):
+    """name -> text, from the working folder or from a commit"""
+    out = {}
+    if commit is None:
+        for p in [*(ROOT / 'mod/scripts').glob('*.luau'), *(ROOT / 'mod/scripts/lib').glob('*.luau')]:
+            out[p.stem] = p.read_text(encoding='utf-8')
+    else:
+        names = subprocess.run(['git', 'ls-tree', '-r', '--name-only', commit, 'mod/scripts'], cwd=ROOT, capture_output=True,
+                               text=True, check=True).stdout.split()
+        for n in names:
+            if re.fullmatch(r'mod/scripts/(lib/)?[a-z0-9_]+\.luau', n):
+                out[pathlib.PurePosixPath(n).stem] = subprocess.run(['git', 'show', f'{commit}:{n}'], cwd=ROOT,
+                                                                    capture_output=True, check=True).stdout.decode('utf-8')
+    out['real_garages_dev'] = ('return { tools = { mark = true, near = true, slots = true, bay = true, messages = true, '
+                               'driver = true } }')
+    return out
+
+
+def ordered(text):
+    """Luau walks a table's names in an order that depends on when memory was last cleaned up: sorted here instead"""
+    return re.sub(r'\bfor ([^=\n]*?) in (.+?) do\b', r'for \1 in ORDERED(\2) do', text)
+
+
+def bundle(src, seed, ticks, path):
+    """one file: each script and module as a function, then the world. Returns the first line of each part."""
+    parts, at, line = [], {}, 1
+
+    def add(text):
+        nonlocal line
+        parts.append(text)
+        line += text.count('\n')
+
+    add(f'local SEED, TICKS = {seed}, {ticks}\nlocal MODULES: any, SCRIPTS: any = {{}}, {{}}\n' + ORDERED)
+    for name, text in sorted(src.items()):
+        if name == 'real_garages_phone':
+            continue
+        table = 'SCRIPTS' if name in ENTRIES else 'MODULES'
+        add(f'{table}["{name}"] = function(vise: any, require: any): any\n')
+        at[name] = (line, text.count('\n') + 1)
+        add(re.sub(r'^(\s*)export type', r'\1type', ordered(text), flags=re.M).rstrip('\n') + '\nend\n')
+    # types can't leave a function: the bundle runs without them
+    whole = ''.join(parts)
+    at['world'] = (line, 0)
+    path.write_text(whole + ordered((ROOT / 'tests/sim/world.luau').read_text(encoding='utf-8')), encoding='utf-8')
+    return at
+
+
+def session(luau, path, coverage):
+    cwd = path.parent / path.stem
+    cwd.mkdir(exist_ok=True)
+    args = [luau] + (['--coverage'] if coverage else []) + [str(path)]
+    r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    # an error names a line of the bundle, which moves between versions
+    lines = []
+    for x in (r.stdout + r.stderr).split('\n'):
+        if x.startswith('Coverage dump written'):
+            continue
+        if '.luau:' in x:
+            x = re.sub(r'[^\s"=]*[\\/](?:new|old)\d+\.luau:(\d+)', r'line \1' if coverage else 'line', x)
+        lines.append(x)
+    return '\n'.join(lines), cwd / 'coverage.out'
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('luau')
+    ap.add_argument('--against')
+    ap.add_argument('--seeds', type=int, default=12)
+    ap.add_argument('--ticks', type=int, default=1200)
+    ap.add_argument('--keep', help='folder for the traces (default: a temporary one, deleted)')
+    ap.add_argument('--missed', action='store_true', help='list the lines no session reached')
+    a = ap.parse_args()
+    luau = str(pathlib.Path(a.luau).resolve())
+    tmp = None if a.keep else tempfile.TemporaryDirectory(prefix='rgvi-sim-')
+    work = pathlib.Path(a.keep or tmp.name).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    new = sources(None)
+    old = sources(a.against) if a.against else None
+    jobs, maps = [], {}
+    for seed in range(1, a.seeds + 1):
+        for tag, src in (('new', new), ('old', old)):
+            if src is not None:
+                p = work / f'{tag}{seed}.luau'
+                maps[tag, seed] = bundle(src, seed, a.ticks, p)
+                jobs.append((tag, seed, p))
+    # every session is a program of its own; two cores are left for the rest of the PC
+    with ThreadPoolExecutor(max(1, min(8, (os.cpu_count() or 4) - 2))) as pool:
+        done = list(pool.map(lambda j: session(luau, j[2], j[0] == 'new'), jobs))
+    out = {(t, s): r for (t, s, _), r in zip(jobs, done)}
+    bad = 0
+    hits = {}
+    for seed in range(1, a.seeds + 1):
+        text, cov = out['new', seed]
+        last = text.rstrip().rsplit('\n', 1)[-1]
+        errs = [x for x in text.split('\n') if x.startswith('ERROR ')]
+        if not last.startswith('END '):
+            bad += 1
+            print(f'seed {seed}: stopped early:\n  ' + '\n  '.join(text.rstrip().split('\n')[-6:])[:1500])
+        else:
+            print(last[4:] + f', trace {hashlib.sha1(text.encode()).hexdigest()[:10]}')
+        for e in errs[:8]:
+            bad += 1
+            print('  ' + e[:300])
+        if a.keep:
+            (work / f'new{seed}.txt').write_text(text, encoding='utf-8')
+        if old is not None:
+            was = out['old', seed][0]
+            if a.keep:
+                (work / f'old{seed}.txt').write_text(was, encoding='utf-8')
+            same = re.sub(r'\bline \d+(?=: )', 'line', text)
+            if was != same:
+                bad += 1
+                x, y = was.split('\n'), same.split('\n')
+                i = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
+                print(f'  NOT THE SAME, from line {i + 1}:')
+                for k in range(max(0, i - 3), min(i + 2, max(len(x), len(y)))):
+                    print('    was ' + (x[k] if k < len(x) else '(end)')[:200])
+                    print('    now ' + (y[k] if k < len(y) else '(end)')[:200])
+        if cov.exists():
+            for m in re.finditer(r'^DA:(\d+),(\d+)', cov.read_text(), re.M):
+                n = int(m[1])
+                hits[n] = hits.get(n, 0) + int(m[2])
+    ran = total = 0
+    lines_of = maps['new', 1]
+    for name, (start, count) in lines_of.items():
+        if name == 'world' or re.match(r'real_garages_((modelparts|partnames)_\d|(fees|models|presets|versions|extras|slots|bodyparts|marvtexts)$)', name):
+            continue
+        mine = {n - start + 1: h for n, h in hits.items() if start <= n < start + count}
+        ran += sum(1 for h in mine.values() if h)
+        total += len(mine)
+        if a.missed:
+            gone = [n for n, h in sorted(mine.items()) if not h]
+            print(f'{name}: {len(mine) - len(gone)} of {len(mine)} lines ran; not: {gone}')
+    if total:
+        print(f'{ran} of {total} lines of code ran ({100 * ran // total}%)')
+    print('FAILED' if bad else ('the same, call for call' if old is not None else 'no errors'))
+    sys.exit(1 if bad else 0)
+
+
+main()

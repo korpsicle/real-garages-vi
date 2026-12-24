@@ -1,0 +1,377 @@
+-- Real Garages VI: drawing Rafi's menu, notes and black screen.
+
+local G = require("real_garages_game")
+local Now = require("real_garages_shop_now")
+local Trip = require("real_garages_shop_trip")
+local Visit = require("real_garages_shop_visit")
+local Menu = require("real_garages_shop_menu")
+
+local Draw = {}
+
+-- Drawing ---------------------------------------------------------------------------------------------------------
+-- Two painters with the same calls. NATIVE: the game's own script sprites, through VISE's ui_kit_draw (0.9.x; not shipped
+-- with us), in the game's font and button icons, on the tick: it needs no overlay, so frame generation stays on.
+-- OVERLAY: VISE's overlay in its HUD callback, for a VISE without the kit. A font is a table: { size, face } or { id }.
+local ACCENT = { 0.96, 0.65, 0.14 } -- Sunshine's orange
+-- The game's mod shops, measured on 2576x1449 screenshots (2026-12-23), in units of a screen 1080 high
+local NAVY = { 0.125, 0.125, 0.173 } -- the dark side, and the words on the highlight
+local WHITE = { 0.976, 0.976, 0.976 }
+local LOOK = { x = 32, w = 488, text_x = 49, head_y = 33, head_step = 42, head_cap = 27, rows_y = 157, row_h = 62.5,
+	solid = 380, dark_w = 900, foot_pad = 14,
+	-- the balance: its right edge and the badge's middle, from the right of the screen; the middle of the line; badge size
+	money_right = 77, badge_right = 48, money_mid = 45, badge = 33, money_cap = 23 }
+-- BuckMe's own app icon, drawn from the player's game (docs/research/controls.md). Not there: the balance stands alone.
+local BUCKME: any = { name = "app_icon_payment", key = nil, held = false }
+function BUCKME.draw(W: number, H: number, x: number, y: number, size: number)
+	local g = vise.gameui
+	if BUCKME.failed or type(g) ~= "table" or type(g.texture_set) ~= "function" then return end
+	BUCKME.key = BUCKME.key or vise.mm3_64(BUCKME.name)
+	local ok, loaded, why = pcall(g.texture_set, BUCKME.key)
+	if ok and loaded ~= nil then BUCKME.held = true end
+	if ok and loaded then
+		ok, why = pcall(G.N, "GRAPHICS::_DRAW_SPRITE_WITH_UV", "u64,u64,f32,f32,f32,f32,f32,i32,i32,i32,i32,f32,f32,f32,f32->",
+			BUCKME.key, BUCKME.key, x / W, y / H, size / W, size / H, 0.0, 255, 255, 255, 255, 0.0, 0.0, 1.0, 1.0)
+	end
+	if not ok or (loaded == nil and why == "not_found") then
+		BUCKME.failed = true
+		Now.say("BuckMe's icon isn't drawn: " .. tostring(if ok then why else (why or loaded)))
+	end
+end
+function BUCKME.release()
+	if not BUCKME.held then return end
+	BUCKME.held = false
+	pcall(vise.gameui.texture_set_release, BUCKME.key)
+end
+local STANDOUT = { 0.878, 0.271, 0.482 } -- standouts: the Sunshine app's pink (#E0457B), never the highlight's orange
+
+local KEYS = { { { "btn_a" }, "Select" }, { { "btn_b" }, "Back" }, { { "btn_rs" }, "Turn" }, { { "btn_lt", "btn_rt" }, "Zoom" } }
+-- the hints for the page: B leaves from the first one, the right trigger revs on the engine's
+local REV_KEY, EXIT_KEY = { { "btn_rt" }, "Rev" }, { { "btn_b" }, "Hold to exit" }
+local function keys_now(): { any }
+	local s = Now.shop
+	return { KEYS[1], if s and s.level == 1 then EXIT_KEY else KEYS[2], KEYS[3], if s and s.rev then REV_KEY else KEYS[4] }
+end
+
+local OVERLAY: any = {}
+do
+	-- The font: Windows' own Bahnschrift, copied next to the scripts by tools/install.ps1 (not shipped with the mod);
+	-- without it, the overlay's default font.
+	local fonts: any = nil
+	function OVERLAY.fonts(h: number): any
+		if fonts and fonts.h == h then return fonts end
+		local function load(px: number): any
+			local ok, f = pcall(vise.ui.load_font, "fonts/rg_bahnschrift.ttf", math.clamp(math.floor(px), 8, 128))
+			return { id = if ok then f else nil }
+		end
+		fonts = { h = h, title = load(h * 0.036), row = load(h * 0.023), small = load(h * 0.018), money = load(h * 0.030) }
+		return fonts
+	end
+	function OVERLAY.rect(...) vise.ui.draw_rect(...) end
+	function OVERLAY.line(...) vise.ui.draw_line(...) end
+	-- a colour going out to the right: the overlay has no such picture, so in steps
+	function OVERLAY.fade(x: number, y: number, w: number, h: number, r: number, g: number, b: number, a: number)
+		for i = 0, 23 do vise.ui.draw_rect(x + w * i / 24, y, w / 24, h, r, g, b, a * (1 - (i + 0.5) / 24), 0) end
+	end
+	function OVERLAY.money(W: number, u: number, s: string)
+		local f = OVERLAY.fonts(1080 * u).money
+		local w, h = OVERLAY.measure(s, f)
+		local x, y = W - LOOK.money_right * u - w, LOOK.money_mid * u - h / 2
+		OVERLAY.text(x + 2 * u, y + 2 * u, s, 0, 0, 0, 0.9, f)
+		OVERLAY.text(x, y, s, WHITE[1], WHITE[2], WHITE[3], 1, f)
+	end
+	function OVERLAY.tick(x: number, y: number, size: number)
+		vise.ui.draw_line(x + size * 0.15, y + size * 0.5, x + size * 0.4, y + size * 0.8, ACCENT[1], ACCENT[2], ACCENT[3], 1, 2.5)
+		vise.ui.draw_line(x + size * 0.4, y + size * 0.8, x + size * 0.9, y + size * 0.2, ACCENT[1], ACCENT[2], ACCENT[3], 1, 2.5)
+	end
+	function OVERLAY.text(x: number, y: number, s: string, r: number, g: number, b: number, a: number, f: any)
+		vise.ui.draw_text(x, y, s, r, g, b, a, f.id)
+	end
+	function OVERLAY.measure(s: string, f: any): (number, number) return vise.ui.measure_text(s, f.id) end
+	function OVERLAY.keys(W: number, H: number, pad: number)
+		local F = OVERLAY.fonts(H)
+		local keys = "A  Select     " .. (if Now.shop and Now.shop.level == 1 then "Hold B  Exit" else "B  Back") .. "     Right stick  Turn     " .. (if Now.shop and Now.shop.rev then "RT  Rev" else "LT / RT  Zoom")
+		local kw, kh = OVERLAY.measure(keys, F.small)
+		local kx, ky = W - kw - W * 0.03, H * 0.93
+		OVERLAY.rect(kx - pad, ky - pad * 0.6, kw + pad * 2, kh + pad * 1.2, 0, 0, 0, 0.6, 4)
+		OVERLAY.text(kx, ky, keys, 1, 1, 1, 0.9, F.small)
+	end
+end
+
+local kit_ok, Kit: any = pcall(require, "ui_kit_draw")
+local NATIVE: any = nil
+if kit_ok and type(Kit) == "table" then
+	NATIVE = {}
+	local H = Kit.height()
+	pcall(function() Kit.GAME.max_per_frame = 390 end) -- the kit keeps to 360 of the game's 400; nobody else draws in the shop
+	local fonts: any = nil
+	-- sizes by the height of the capitals: they differ between the game's font and the kit's own
+	function NATIVE.fonts(_: number): any
+		if not fonts or fonts.source ~= Kit.font_source() then
+			local function font(cap: number, face: string): any return { size = Kit.cap_size(cap, face), face = face } end
+			fonts = { source = Kit.font_source(), title = font(LOOK.head_cap, "condensed"), row = font(17.6, "plain"),
+				small = font(14, "plain"), money = font(20, "heavy"), hint = font(17, "heavy") }
+		end
+		return fonts
+	end
+	local function color(r: number, g: number, b: number, a: number): { number } return { r * 255, g * 255, b * 255, a } end
+	function NATIVE.rect(x: number, y: number, w: number, h: number, r: number, g: number, b: number, a: number, _round: number?)
+		Kit.rect(x, y, w, h, color(r, g, b, a))
+	end
+	function NATIVE.line(x1: number, y1: number, x2: number, y2: number, r: number, g: number, b: number, a: number, thick: number)
+		Kit.line(x1, y1, x2, y2, thick, color(r, g, b, a))
+	end
+	function NATIVE.text(x: number, y: number, s: string, r: number, g: number, b: number, a: number, f: any)
+		Kit.text(s, x, y, { size = f.size, face = f.face, color = color(r, g, b, a) })
+	end
+	function NATIVE.measure(s: string, f: any): (number, number)
+		return Kit.measure(s, f.size, f.face), Kit.line_height(f.size, f.face)
+	end
+	function NATIVE.fade(x: number, y: number, w: number, h: number, r: number, g: number, b: number, a: number)
+		Kit.shape("fade_right", x, y, w, h, color(r, g, b, a))
+	end
+	-- the bank balance where the game's shops have it, BuckMe's icon beside it (the face: the user's pick of the kit's four)
+	function NATIVE.money(W: number, _u: number, s: string)
+		local size = Kit.cap_size(LOOK.money_cap, "bold")
+		local x, y = W - LOOK.money_right, LOOK.money_mid - LOOK.money_cap / 2
+		local function put(dx: number, dy: number, c: any)
+			Kit.text(s, x + dx, y + dy, { size = size, face = "bold", color = c, align = "right", capline = true })
+		end
+		put(1.5, 1.5, color(0, 0, 0, 0.8))
+		put(0, 0, color(WHITE[1], WHITE[2], WHITE[3], 1))
+		BUCKME.draw(W, H, W - LOOK.badge_right, LOOK.money_mid, LOOK.badge)
+	end
+	function NATIVE.tick(x: number, y: number, size: number)
+		Kit.shape("circle", x, y, size, size, color(WHITE[1], WHITE[2], WHITE[3], 1))
+		Kit.shape("check", x + size * 0.18, y + size * 0.18, size * 0.64, size * 0.64, color(NAVY[1], NAVY[2], NAVY[3], 1))
+	end
+	-- WORD (button), from the right edge, nothing behind them but a shadow
+	function NATIVE.keys(W: number, _H: number, _pad: number)
+		local f, size = NATIVE.fonts(H).hint, 31
+		local x, y = W - 40, 1022
+		local list = keys_now()
+		-- a full page of long names: the words go without their shadow, or the notice under the list loses its last letters
+		-- (396 pieces on a Shifter, 2026-12-23)
+		local shadow = Kit.count() <= 240
+		for i = #list, 1, -1 do
+			local k = list[i]
+			for j = #k[1], 1, -1 do
+				local bw, bh = Kit.button_size(k[1][j], size)
+				x -= bw
+				Kit.icon(k[1][j], x, y + (size - bh) / 2, bw, bh)
+				x -= if j > 1 then 5 else 11
+			end
+			local word = string.upper(k[2])
+			x -= Kit.measure(word, f.size, f.face)
+			local ty = y + (size - Kit.line_height(f.size, f.face)) / 2
+			if shadow then NATIVE.text(x + 1.5, ty + 1.5, word, 0, 0, 0, 0.8, f) end
+			NATIVE.text(x, ty, word, WHITE[1], WHITE[2], WHITE[3], 1, f)
+			if i == 2 and Now.shop and Now.shop.back_t and Now.shop.back_t > 0.15 then
+				-- how far the hold is, under the hint
+				local full = Kit.measure(word, f.size, f.face) + 11 + size
+				Kit.rect(x, y + size + 5, full * math.clamp(Now.shop.back_t / Menu.HOLD_EXIT_S, 0, 1), 3, color(WHITE[1], WHITE[2], WHITE[3], 1))
+			end
+			x -= 18
+		end
+	end
+	Now.paint_ready = function() return Kit.backend() == "game" end
+	Now.paint_starting = function() return Kit.backend() == nil end
+end
+
+local P: any = OVERLAY -- the painter in use while something is being drawn
+
+local function text(x: number, y: number, s: string, r: number, g: number, b: number, a: number, f: any)
+	P.text(x, y, s, r, g, b, a, f)
+end
+
+local function text_right(xr: number, y: number, s: string, r: number, g: number, b: number, a: number, f: any)
+	P.text(xr - P.measure(s, f), y, s, r, g, b, a, f)
+end
+
+-- s, cut to max_w. What was cut is kept: the same rows are drawn every frame, and measuring costs steps.
+local cuts: { [string]: string } = {}
+local cuts_n = 0
+local function forget_cuts() table.clear(cuts); cuts_n = 0 end
+local function fit(s: string, max_w: number, f: any): string
+	if P.measure(s, f) <= max_w then return s end
+	local key = string.format("%s|%d|%s", s, max_w, tostring(f))
+	if cuts[key] then return cuts[key] end
+	local cut = s
+	while #cut > 1 and P.measure(cut .. "...", f) > max_w do cut = string.sub(cut, 1, #cut - 1) end
+	if cuts_n > 200 then forget_cuts() end
+	cuts[key] = cut .. "..."
+	cuts_n += 1
+	return cuts[key]
+end
+
+-- A notice in as many lines as it needs, broken between words. The last one is kept: it's drawn every frame.
+local wrapped = { s = "", w = 0, f = nil :: any, lines = {} :: { string } }
+local function wrap(s: string, max_w: number, f: any): { string }
+	if wrapped.s == s and wrapped.w == max_w and wrapped.f == f then return wrapped.lines end
+	local lines, line = {}, ""
+	for word in string.gmatch(s, "%S+") do
+		local longer = if line == "" then word else line .. " " .. word
+		if line ~= "" and P.measure(longer, f) > max_w then
+			table.insert(lines, line)
+			line = word
+		else
+			line = longer
+		end
+	end
+	table.insert(lines, line)
+	wrapped = { s = s, w = max_w, f = f, lines = lines }
+	return lines
+end
+
+local function draw_all(W: number, H: number)
+	-- the trip's black, over everything: nothing else is worth its sprites meanwhile
+	if Trip.fade.alpha > 0 then
+		P.rect(0, 0, W, H, 0, 0, 0, Trip.fade.alpha, 0)
+		return
+	end
+	local F = P.fonts(H)
+	local v = Now.view
+
+	if Now.toast then
+		local a = math.min(1, Now.toast.t / 0.4)
+		local tw, th = P.measure(Now.toast.text, F.row)
+		local x, y = (W - tw) / 2, H * 0.08
+		P.rect(x - H * 0.015, y - H * 0.008, tw + H * 0.03, th + H * 0.016, NAVY[1], NAVY[2], NAVY[3], 0.9 * a, 4)
+		text(x, y, Now.toast.text, 1, 1, 1, a, F.row)
+	end
+
+	if not v then return end
+	if v.prompt then
+		local s = "Rafi's Garage    [D-pad right]"
+		local tw, th = P.measure(s, F.row)
+		local x, y = (W - tw) / 2, H * 0.86
+		P.rect(x - H * 0.02, y - H * 0.01, tw + H * 0.04, th + H * 0.02, 0, 0, 0, 0.7, 4)
+		P.rect(x - H * 0.02, y - H * 0.01, H * 0.006, th + H * 0.02, ACCENT[1], ACCENT[2], ACCENT[3], 1, 0)
+		text(x, y, s, 1, 1, 1, 1, F.row)
+		return
+	end
+
+	-- as the game's own mod shops: no box, a dark left side the scene shows through
+	local u = H / 1080
+	local x, w = LOOK.x * u, LOOK.w * u
+	local pad = 12 * u
+	P.rect(0, 0, LOOK.solid * u, H, NAVY[1], NAVY[2], NAVY[3], 0.86, 0)
+	P.fade(LOOK.solid * u, 0, (LOOK.dark_w - LOOK.solid) * u, H, NAVY[1], NAVY[2], NAVY[3], 0.86)
+
+	local hy = LOOK.head_y * u
+	if v.parent then
+		text(x, hy, v.parent .. " /", 0.6, 0.6, 0.62, 1, F.title)
+		text(x, hy + LOOK.head_step * u, fit(v.title, w * 1.3, F.title), WHITE[1], WHITE[2], WHITE[3], 1, F.title)
+	else
+		text(x, hy, v.title, WHITE[1], WHITE[2], WHITE[3], 1, F.title)
+		if v.sub then text(x, hy + LOOK.head_step * u, fit(v.sub, w * 1.3, F.title), 0.6, 0.6, 0.62, 1, F.title) end
+	end
+	if v.bank then
+		P.money(W, u, v.bank)
+	end
+
+	local y, row_h = LOOK.rows_y * u, LOOK.row_h * u
+	local line = math.max(1, 1.5 * u)
+	local last = math.min(#v.rows, v.top + Menu.ROWS_SHOWN - 1)
+	for i = v.top, last do
+		local row = v.rows[i]
+		local sel = i == v.sel
+		if sel then
+			-- white, going see-through to the right
+			P.rect(x, y, w, row_h, WHITE[1], WHITE[2], WHITE[3], 0.6, 0)
+			P.rect(x, y, w * 0.45, row_h, WHITE[1], WHITE[2], WHITE[3], 1, 0)
+			P.fade(x + w * 0.45, y, w * 0.55, row_h, WHITE[1], WHITE[2], WHITE[3], 1)
+		else
+			P.rect(x, y + row_h - line, w, line, 1, 1, 1, 0.16, 0)
+		end
+		if row.standout then
+			-- a standout: Vice pink down the row's edge (the Sunshine app frames them the same colour)
+			P.rect(x, y, 5 * u, row_h - line, STANDOUT[1], STANDOUT[2], STANDOUT[3], 1, 0)
+		end
+		local c = if sel then NAVY else WHITE
+		local left = LOOK.text_x * u
+		local right = row.right or ""
+		if right ~= "" then
+			right = fit(right, w * 0.42, F.small)
+			local _, sh = P.measure(right, F.small)
+			text_right(x + w - pad, y + (row_h - sh) / 2, right, c[1], c[2], c[3], if sel then 1 else 0.75, F.small)
+		end
+		if row.tick then
+			-- the part on the car now
+			P.tick(left, y + (row_h - 24 * u) / 2, 24 * u)
+			left += 34 * u
+		end
+		local _, rh = P.measure(row.text, F.row)
+		if row.standout and not sel then c = STANDOUT end
+		local room = x + w - left - pad * 2 - (if right ~= "" then P.measure(right, F.small) else 0)
+		text(left, y + (row_h - rh) / 2, fit(row.text, room, F.row), c[1], c[2], c[3], 1, F.row)
+		y += row_h
+	end
+	if #v.rows > Menu.ROWS_SHOWN then
+		-- more above / below
+		local h = 5 * u
+		y += 8 * u
+		P.rect(x, y, w, h, 1, 1, 1, 0.12, 0)
+		local bar = math.max(w * Menu.ROWS_SHOWN / #v.rows, w * 0.06)
+		P.rect(x + (w - bar) * (v.top - 1) / math.max(1, #v.rows - Menu.ROWS_SHOWN), y, bar, h, 1, 1, 1, 0.55, 0)
+		y += h
+	end
+	y += LOOK.foot_pad * u
+	text(LOOK.text_x * u, y, string.format("%d / %d", v.sel, #v.rows), 0.8, 0.8, 0.82, 1, F.row)
+	local _, count_h = P.measure("0", F.row)
+	y += count_h + LOOK.foot_pad * u
+
+	P.keys(W, H, pad)
+
+	-- a message is up: its letters come out of the same 400 (358 seen on a full page, 2026-12-23), so the notice waits
+	if Now.toast and P ~= OVERLAY then return end
+
+	-- the notice under the list: whether this car keeps what it gets, or a warning
+	P.rect(x, y, w, line, 1, 1, 1, 0.16, 0)
+	y += LOOK.foot_pad * u
+	local foot = v.warn or (if v.keeps then "Registered: Rafi's work stays on this car."
+		else "Not registered: look all you like, Sunshine cars keep parts.")
+	local _, fh = P.measure(foot, F.small)
+	for i, l in wrap(foot, w - pad * 2, F.small) do
+		text(LOOK.text_x * u, y + (i - 1) * fh * 1.15, l, 0.85, 0.85, 0.87, 1, F.small)
+	end
+end
+
+local kit_font: string? = nil
+local native_failed = false
+function Draw.draw_native(dt: number)
+	if not Now.shop then BUCKME.release() end
+	if not NATIVE or native_failed then return end
+	if not (Now.view or Now.toast or Now.shop or Now.near_bay or Trip.fade.alpha > 0) then return end
+	local ok, err = pcall(function()
+		Kit.begin_frame(dt)
+		if Kit.backend() ~= "game" then return end
+		local font = Kit.font_source()
+		if font ~= kit_font then
+			-- the kit's own font until the game's is read: other widths
+			kit_font = font
+			forget_cuts()
+			wrapped.s = ""
+		end
+		P = NATIVE
+		draw_all(Kit.width(), Kit.height())
+		Kit.end_frame()
+	end)
+	if not ok then
+		native_failed = true
+		Now.paint_ready = function() return false end
+		Now.paint_starting = Now.paint_ready
+		Now.say("drawing in the game failed, on to the overlay: " .. tostring(err))
+		if Now.shop and Now.since_draw >= Now.NO_DRAW_S then pcall(Visit.close, "nothing to draw with") end
+	end
+end
+
+vise.ui.on_hud(function()
+	local W, H = vise.ui.viewport_size()
+	if not W or W <= 0 then return end
+	Now.since_draw = 0
+	if Now.paint_ready() then return end -- the game draws it
+	P = OVERLAY
+	draw_all(W, H)
+end)
+
+return Draw

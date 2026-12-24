@@ -74,7 +74,20 @@ phone-kit 0.3.0 (MIT OR Apache-2.0, `third_party/phone-kit`), with our freeze fi
   each is allowed, read and blocked again in one go (from phone-kit's PR #7, by Swoy). Tried on one layer so far. The game's own
   on-screen hint for Back showed R whatever was bound; it isn't ours.
   Rafi's menu reads up, down, A and B the same way, through the same file. Not its camera keys, nor G at his door.
+- **A new game starts empty** (2026-12-23). It loads no save, so the ledger of the story before stayed loaded and went into the new one's saves. The game has a random id per story,
+  kept in its saves (research/m0-money-values-saves.md): `rgvi-loadout` 2.5.0 reads it (`rgvi.story.ask`, `rgvi.story`), the ledger keeps it (`story`, folded to 8 hex digits), and another
+  id four answers in a row (about 8 s, world loaded) means a new game (`Session.check_story`). A ledger without an id takes the current one. What's cleared is kept in our
+  own storage (`other_stories`, the last three). Without the plugin there's no check.
+- **The starter deal** (user, 2026-12-23), so a new player can keep a car in chapter 1, with no BuckMe yet: Marv's first text gives one free space (`house`, `starter = true`
+  in the data: never listed or sold, one land vehicle) and one free registration (`gift` in the ledger). Any other registration costs what it always did, so it waits for BuckMe. The LLC
+  isn't needed for that space, and is for everything else: lots, the driver, listings. Marv pitches it once the free registration is used and BuckMe holds the fee; the app
+  offers it on the home screen all along. A company from before 0.20 gets the space with a text of its own, without the free registration.
+  - No text of his arrives in a mission, a cutscene, a conversation or while you're on the phone, or within 10 s of one (`G.free_roam`, `Mail.tick_free`): the story opens with a character who has no phone.
+  - The Ganado is refused until there's an LLC: it's the player's story car in chapter 1, and the game doesn't mark it as registered.
+- **Payments go the game's way** (user, 2026-12-23): $1 to $999 in cash, or with BuckMe when your pocket is short; $1,000 and up only with BuckMe (`Core.in_cash`, `G.pay`).
+  Never split. A refund goes back where it was paid from: Rafi's book keeps how much of a car's total was cash. The app's sheet says which one pays.
 - **The bank balance at Rafi's has BuckMe's own icon** (2026-12-23), drawn from the player's game files, not a copy or a look-alike of ours.
+  It goes away for 6 s when money moves: the game shows its own display in that corner then (0.20, user).
   The digits are in the game's bold menu font: its own money font is out of a script's reach (docs/research/controls.md).
 - **Rafi's camera goes to the part you're browsing** (2026-12-23): a side of the car per kind of part (`lib/real_garages_views`, by words in the
   slot's name), placed by the model's own box and wheel bones, so it fits any vehicle. Backing out of a part goes back to the three-quarter
@@ -117,25 +130,24 @@ phone-kit 0.3.0 (MIT OR Apache-2.0, `third_party/phone-kit`), with our freeze fi
   With an older VISE: the app's inbox and the game's card notice, as before.
 
 ## Onboarding: forming the LLC
-1. **First contact.** After loading a save with the mod installed (and once the phone is available in the story), a
-   game notice says a lawyer is trying to reach you, and the Sunshine app opens on his message (the app's inbox, see
-   Phone app): a short, in-character welcome. Leonida's vehicle laws are a nightmare, a company
-   with its own lots and registry would solve that, and they can set it up. This is how players learn the app belongs
-   to the mod.
-2. **The fee.** Forming *Sunshine Storage & Registry LLC* costs a one-time lawyer fee, paid with the game's cash
-   (from the app or in reply to the lawyer). Until then the app shows only the pitch and the fee.
+1. **First contact** (reworked 2026-12-23: the starter deal, under decisions). Once you're free to roam, Marv texts: a free space at a house in Key Lento, and your
+   first registration on him. Before that the app says somebody will be in touch.
+2. **The fee.** Forming *Sunshine Storage & Registry LLC* costs a one-time lawyer fee, paid with BuckMe from the app. Marv pitches it once the free registration is used
+   and BuckMe holds the fee; his letter is in the app all along.
 3. **Established.** A confirmation text ("paperwork's filed, you're in business"), and the app unlocks: lot listings,
-   then registration and the fleet once a lot is owned.
+   then registration and the fleet at the lots you buy.
 4. **Once only per save.** The LLC is part of that save's state, like everything else the mod records.
 
 Decided: Marv is messages only, no calls (he's in Contacts since 0.15.1: the objection was the save, and VISE's contacts
-aren't in it), the fee is $25,000, and his first message comes as soon as a story
-save is loaded.
+aren't in it), the fee is $25,000, and his first message comes about 10 s into
+free roam.
 
 ## Goal
 A garage system that feels like part of the game:
 - Buy lots (empty parking lots or unused land) from a phone app.
 - At a lot you own, register a vehicle from the phone app for a fee, separate from the game's own registration.
+  One the game has registered is refused (user, 2026-12-23): the game keeps and brings it itself, and Sunshine putting it away lost
+  the one car whose trunk opens the stash. The delete calls in `_game` never touch such a car, also one on both books from before.
 - Pick which lot a registered vehicle is kept at.
 - Lot vehicles are physically parked there: walk up and drive one away, or ask the phone to deliver it
   (like the game's own vehicle delivery).
@@ -162,11 +174,15 @@ A garage system that feels like part of the game:
    The game still puts a copy of the last one beside it on some returns. Ours is the real one, with its trunk: it can't be
    damaged from when you're 100 m off until 45 s after you're back, and a copy that turned up while you were away (same model,
    paint and parts, within 30 m, not there before) is deleted.
+   Parked on a space, the same rule: the one of its kind you used last isn't taken away when you leave, or the game puts it back
+   beside the one Sunshine makes (user, 2026-12-23). It goes once you've used another of its kind.
    One more of its kind out and the one you've gone longest without using goes back to its space, never the one you're in or
    the game's last: after a delivery behind the look at the sky, else (driving, wanted, taken off a lot, or it was the last
    one until now) once it's off screen and 50 m away, or 400 m away.
    The real car is always moved, never deleted (the game refuses to delete a car you've driven, research/m0-lot.md). So
    delivering one that's still out brings that very car, with whatever is in its trunk, and sends nothing home.
+   After a load, one left out is there about 3 s after the loading screen goes (with `rgvi-loadout`; 20 s more without it, in case the
+   game brings it back itself). Boats and aircraft take 3 s longer (0.20).
    The save keeps the order of use and where each stands (`out` records). If the game loses one anyway, or after a load, it's
    made again on its spot when you come within 100 m, from its look: without its trunk's contents.
 5. **Vehicle kinds from day one:** `land`, `water`, `air`. A lot lists the kinds it takes; each slot has a kind.
@@ -179,8 +195,25 @@ native can do. The rest of the mod works without the plugins. `mod/scripts/` is 
 
 | File (under `mod/scripts/`) | Job |
 | --- | --- |
-| `real_garages.luau` | The entry: the save ledger's sync, the app's `ssr.*` calls, the lot world (spawn, park, take out), delivery, and which cars get the trunk Loadout. |
-| `real_garages_garage.luau` | Rafi's Garage: door, camera, menu, prices, presets, the jammer's zone. Its own script, so its per-frame work has its own step budget. |
+| `real_garages.luau` | The entry: what runs every frame and in what order, and the clean-up. The work is in the modules below it, down to `_loadout`. |
+| `lib/real_garages_live.luau` | What's going on right now (the loaded ledger, the handles, the delivery, the settings), shared by those modules. |
+| `lib/real_garages_session.luau` | Which save is loaded, and letting go of the world when it changes. |
+| `lib/real_garages_books.luau` | Writing the ledger to the save, looks, health, paying. |
+| `lib/real_garages_facts.luau` | What a vehicle is: name, kind, size, preset, price. |
+| `lib/real_garages_lots.luau` | The lots in the world: spaces, map markers, street parking, entrance notes. |
+| `lib/real_garages_parked.luau`, `_out`, `_marks` | Vehicles on their spaces; vehicles out in the world and the game's copies of them; their map markers. |
+| `lib/real_garages_delivery.luau`, `_sky` | Delivery, repairs, replacements; the look at the sky that hides them. |
+| `lib/real_garages_app.luau`, `_screen` | The app's `ssr.*` calls; the right stick and the missing-host notice. |
+| `lib/real_garages_mail.luau`, `_notices` | When Marv's messages arrive; the game's notices with our pictures. |
+| `lib/real_garages_rafi.luau`, `_loadout` | What Rafi's script asks; what `rgvi-loadout.asi` is told and tells. |
+| `real_garages_garage.luau` | Rafi's Garage: what runs every frame. Its own script, so that work has its own step budget. The rest is in `lib/real_garages_shop_*`. |
+| `lib/real_garages_shop_now.luau` | What's going on at Rafi's right now, shared by the modules below. |
+| `lib/real_garages_shop_visit.luau`, `_door`, `_trip` | Opening and closing the shop; the back door; the black screen and moving the car. |
+| `lib/real_garages_shop_menu.luau`, `_draw` | The menu's pages, buttons and buying; drawing them. |
+| `lib/real_garages_shop_slots.luau`, `_parts`, `_presets`, `_swap` | What can be sold for a car; putting parts on; presets; the fresh car for a preset of another kit. |
+| `lib/real_garages_shop_prices.luau`, `_names` | Prices and each car's book; what a part is called. |
+| `lib/real_garages_shop_camera.luau`, `_light` | The camera and revving; clock, lamps, HUD, blocked controls. |
+| `lib/real_garages_shop_sunshine.luau`, `_jammer` | What it asks the main script; the jammer's zone. |
 | `lib/real_garages_core.luau` | The ledger and its rules (encode/decode, slots, fees). No game calls; `tests/core_test.luau`. |
 | `lib/real_garages_looks.luau` | Looks: pack, id, the append-only store. No game calls; tested with the core. |
 | `lib/real_garages_messages.luau` | Marv's messages and when each arrives. No game calls. |
@@ -191,7 +224,7 @@ native can do. The rest of the mod works without the plugins. `mod/scripts/` is 
 | `lib/real_garages_game.luau` | Thin wrappers over game natives (vehicles, looks, money). |
 | `lib/real_garages_data.luau` | Everything to tune: fees, refusals, lots and their slots, Rafi's prices. |
 | `lib/real_garages_boats.luau`, `_aircraft` | Lengths measured in game, for prices by length. |
-| `lib/real_garages_fees.luau`, `_models`, `_modelparts_*`, `_partnames_*`, `_presets`, `_versions`, `_extras` | Generated by `tools/gen_*.py` (Kerosene's data, MIT; the game's own preset records). |
+| `lib/real_garages_fees.luau`, `_models`, `_modelparts_*`, `_partnames_*`, `_presets`, `_versions`, `_extras`, `_bodyparts` | Generated by `tools/gen_*.py` (Kerosene's data, MIT; the game's own preset records). |
 | `lib/real_garages_slots.luau` | Every mod slot (from Kerosene, MIT). |
 | `real_garages_phone/apps/sunshine/` | The phone app. |
 | `real_garages_phone.luau`, `lib/real_garages_buttons.luau`, `lib/real_garages_input.luau` | The phone runtime (tile, handset screen); what a press is; where buttons are read. |
@@ -281,7 +314,7 @@ reads it, sends both with `rgvi.loadout.ready`, and makes the file when it's mis
 and so is everything without the plugin. The release includes the file; it's in the repo as `plugin/real-garages-vi.ini`, and
 the plugin holds the same text. Read when the game or the scripts start.
 - **`everything_free`:** every price Sunshine, Marv or Rafi asks is 0. One function per script decides (`cost` in
-  real_garages.luau, `s.free` in Rafi's), so prices shown and charged can't differ. Free things aren't booked, so nothing free
+  `_live`, `s.free` in Rafi's), so prices shown and charged can't differ. Free things aren't booked, so nothing free
   is ever refunded; what was paid before still is. Rafi's free runs aren't used up.
 - **`armored_vehicles`:** see Rafi's Garage.
 
@@ -302,7 +335,7 @@ the plugin holds the same text. Read when the game or the scripts start.
 - **Armor** (2026-12-22): a group of its own with Body Armor (four levels), Bulletproof Tires and Bulletproof Glass, the
   game's own parts that no shop lists (research/mod-parts.md). Only with `armored_vehicles=yes` (Settings, above): the
   tires and glass can't be shot out and level 4 takes a great many bullets, which is out of balance and nothing the game sells (user). Flat prices, no class and no $10,000 cap: body
-  $60,000 / $90,000 / $120,000 / $150,000, tires and glass $150,000 each. Cars and trucks get all three, motorcycles only
+  $110,000 / $125,000 / $140,000 / $150,000 (all over BuckMe silver's $100,000 limit, user 2026-12-23), tires and glass $150,000 each. Cars and trucks get all three, motorcycles only
   tires, boats and aircraft none. They're ordinary parts, so they save with the look, and stay on a vehicle when the setting
   goes back to no. Back to Factory Look takes them off itself, before the preset: no kit owns them, so the preset might leave them
   on after the refund.
@@ -321,6 +354,9 @@ without one, and a saved look never includes one.
   stripe; the app marks standout cars the same way. $4,000, a standout $6,000, times the car's class, same cap.
 - A preset takes bought armor off. Its price stays on the book, so Back to Factory Look pays it back; the Presets page says so.
   Carrying armor over was turned down: too much code, above all for fresh-car builds (user, 2026-12-22).
+- What a visit leaves out of the car's look (parts only tried, what Back to Factory Look took off, trackers) is `Core.visit_parts`.
+  A preset or factory look bought puts its own parts back in the look, also ones left out before it (2026-12-23: a preset
+  bought after the factory look came back from a load without the parts the two share).
 - **The car takes the name of the last preset bought**; parts fitted after keep it, Back to Factory Look clears it
   (decided 2026-12-21).
 - **A build on another mod kit** (police versions, Valiant Tempesta, Enforcer Coquette, Alpha Bison...) can't go on a car
@@ -330,6 +366,8 @@ without one, and a saved look never includes one.
 - Rafi won't swap a car that's on the state's books: the game keeps that one.
 - **Police and military builds keep the game's law tag**, so getting in one can bring a wanted level. Left that way on
   purpose (2026-12-21): it's realistic.
+- Sunshine makes such a car the same way when it has to make it again (after a load, on its space, a delivery): from the preset, then the
+  saved parts on top (2026-12-23: the preset put on a plain Tempesta left a Valiant without a body). Without the plugin, the plain way.
 - Which builds need a fresh car comes from the game's data, not a list of models, so a game update sorts itself once the
   version tables are generated again.
 
@@ -376,6 +414,9 @@ storage starts empty (seen in game on a Patriot, 2026-12-22).
   engine health below 1.0 wrecks a car we made, and 660 on the old 0-1000 scale is capped at full. So a parked
   car comes back with its body damage (weaker, no dents) but a healthy engine; the engine damage only counts
   toward the repair bill. A wreck counts as fully damaged.
+  The game's repair leaves a fitted part that came off (a bought bumper) off, so after a repair the car's body parts are taken off and
+  fitted again (`lib/real_garages_refit.luau`, 2026-12-23): near you behind the look at the sky, on a delivery of the same car, and at
+  Rafi's. Only what's on the car then goes back on: a part taken off at Rafi's stays off. The look isn't saved until it's done.
   Near you the app offers something else than delivery (2026-12-22, user; as Scooter Bros does): within `near_m` (150 m) of a
   vehicle that's out, or at its lot, a damaged one gets Repair and a wrecked one Replace, for the repair alone or one of
   Rafi's free runs; an undamaged one gets nothing. The view tilts up at the sky while it happens: our own camera, copied from

@@ -61,6 +61,12 @@ calls; the loot trunk ran none of them.
 
 - **Decorator 0x05C88851** reads true on the game-registered car, absent on Sunshine's. Setting it on a Sunshine car
   doesn't switch the trunk. It is a readable way to tell a game-registered car (`DECOR_EXIST_ON`, "h,i32->b").
+  It's asked of the car alone: neither the owner nor the driver is part of the question. Seen on cars registered at a mod shop and
+  on summoned ones, and on both characters' cars with either of them driving (user, 2026-12-23); absent on a street car.
+  A preset Rafi put on such a car (a Manana, parts only, no fresh car) looked the same after a save and load: the game saves it (user, 2026-12-23).
+  So do Bulletproof Tires, Bulletproof Glass and Body Armor, and its trunk still opens the stash.
+  No native answers "registered": the hash is nowhere in the exe, so only scripts set and clear it, and what happens when a registration ends is in one. A second
+  check if ever needed: `ENTITY::_GET_INFO_FOR_ITEM_ON_ENTITY` (0x143E85C80, try `h,buf,buf->`) reads the car's own link to an inventory item (lab 11).
 - **The vehicle setup is the registered car's saved state.** Equipping 0xFAAB6459 on Sunshine's copy (signature
   "h,i32,i32,b->b"; "u8" isn't a VISE type) set its fuel to the original's. The trunk stayed loot, both 4th-argument
   values. Each bake returns a new id.

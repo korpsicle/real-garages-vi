@@ -67,3 +67,26 @@
 - Saved by hand and by autosave with Marv in Messages and Contacts; all of the mod's files out, VISE 0.9.8 kept. No Marv, no app, no
   markers, the rest normal (user). Saved over it without the mod: our blob byte for byte the same (hash). **Pass.**
 - What stays: BuckMe's history lists our payments as unknown transactions. Real spending, so expected.
+
+## Taking cash from the wallet (in game, 2026-12-23)
+- `VISE::_ADD_CASH` on the wallet (0x96F2DE61) with -1 took $1 of $407, it was still gone a second later, and +1 put it back. On a new game with no BuckMe yet, the bank
+  bucket reads 0, not -1: a $0 balance and no account look the same.
+
+## Free roam, and chapter 1's own car (in game, 2026-12-23)
+- In free roam `VISE::_IS_MISSION_ACTIVE` (`->b`, the flag `MISC::SET_MISSION_FLAG` sets) and `ANIMSCENE::_IS_CUTSCENE_PLAYING` (`->b`) both read false.
+  Marv's texts, held on the first, stayed away through the whole opening mission.
+- A phone call sets neither. `AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_ONGOING` (`b->b`, false) is on while they talk; `PED::IS_PED_RUNNING_MOBILE_PHONE_TASK` (`h,b->b`, false)
+  from taking the phone out until it's away. Both off while walking around.
+- The Ganado the game gives you in chapter 1 doesn't have the registered decorator (0x05C88851): nothing found yet tells it from a street one.
+
+## Which playthrough a save belongs to (2026-12-23, decompiled; not tried in game)
+A new game reads no save, so VISE's generation doesn't move and a script's blob from the save before goes into the new story (seen in game).
+- **The game keeps a random 64-bit id per story**, "SpStoryId" in its telemetry (0x141C39B30): `*(u64*)(*(u64*)0x149E24D98 + 0x178)`. Written into every story save
+  (0x142880CB0) and put back on load (0x142880D50). Made by 0x14598A820, called from 0x14263CE70, when a session starts without a loaded save.
+- Getter: `u64 fn(void)` at 0x145EA66C0, 0 while there is none: `48 8b 05 d1 e6 f7 03 48 85 c0 74 08 48 8b 80 78 01 00 00 c3 31 c0 c3`. 0 means unknown, never a new game
+  (0x14263CE10 clears it).
+- Read it once the world is ready: on a load VISE's generation probably moves before the id is put back. A Luau number can't hold it: pass it as hex text.
+- A script alone can't read it: nothing found gives the exe's base. The game's date going back without a load is only a guess at a sign.
+- Not checked: whether a mission replay, a death or a failed load makes a new id.
+- Ruled out: `MISC::_IS_FIRST_GAME_SESSION` (first session since the exe started); `_SAVEGAME_IS_LOAD_PENDING`/`_RESTORE_PENDING` (gone again at once); telemetry's
+  "PlaythroughId" (a new one for each activity try); hooking `MISC::_START_NEW_STORY_MODE` (the pause menu may go another way).

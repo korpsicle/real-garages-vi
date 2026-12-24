@@ -11,6 +11,8 @@
 --   llc
 --   book <id>                   this playthrough's id (8 hex digits): the mod's look store remembers, per book, the
 --                               looks its cars use, so playing another save never drops them (0.10.3)
+--   story <id>                  the game's id of the story this ledger belongs to, folded to 8 hex digits (Core.story_id)
+--   gift                        Marv's free registration, not used yet (the starter deal)
 --   lot <lot id>
 --   next <next vehicle id>
 --   car <id> <model 0x...> <lot id> <slot> <p|o> <look id or -> [<engine>/<body> health, 0-100, or ->]
@@ -41,15 +43,15 @@ export type Car = { id: number, model: string, lot: string, slot: number, state:
 -- health 0-100; nil is undamaged. ver: the preset it was made into
 export type Msg = { id: string, read: string, param: string?, lot: string? }
 export type Tx = { day: number, kind: string, amount: number, what: string }
-export type State = { llc: boolean, lots: { [string]: boolean }, cars: { Car }, next: number, msgs: { Msg },
-	driver: boolean, day: number, runs: number, book: string?, paid: { [string]: number }, cost: { [number]: number }, tx: { Tx },
+export type State = { llc: boolean, gift: boolean, lots: { [string]: boolean }, cars: { Car }, next: number, msgs: { Msg },
+	driver: boolean, day: number, runs: number, book: string?, story: string?, paid: { [string]: number }, cost: { [number]: number }, tx: { Tx },
 	said: { [number]: boolean } }
 
 Core.MAX_BYTES = 4096
-Core.TX_KEEP = 9 -- recent payments kept in the save (the totals are kept for good); was 20 until the 17th space made the worst case too big (2026-12-19), 12 until the vehicles left out were written down (2026-12-22)
+Core.TX_KEEP = 6 -- (9 until the free space at the house and the story's id, 2026-12-23) recent payments kept in the save (the totals are kept for good); was 20 until the 17th space made the worst case too big (2026-12-19), 12 until the vehicles left out were written down (2026-12-22)
 
 function Core.new(): State
-	return { llc = false, lots = {}, cars = {}, next = 1, msgs = {}, driver = false, day = 0, runs = 0, paid = {},
+	return { llc = false, gift = false, lots = {}, cars = {}, next = 1, msgs = {}, driver = false, day = 0, runs = 0, paid = {},
 		cost = {}, tx = {}, said = {} }
 end
 
@@ -69,7 +71,9 @@ end
 function Core.encode(s: State): string
 	local out = { "RGVI 1" }
 	if s.llc then table.insert(out, "llc") end
+	if s.gift then table.insert(out, "gift") end
 	if s.book then table.insert(out, "book " .. s.book) end
+	if s.story then table.insert(out, "story " .. s.story) end
 	local ids = {}
 	for id in s.lots do table.insert(ids, id) end
 	table.sort(ids)
@@ -137,8 +141,12 @@ function Core.decode(payload: string?): (State?, string?)
 		local kind = f[1]
 		if kind == "llc" then
 			s.llc = true
+		elseif kind == "gift" then
+			s.gift = true
 		elseif kind == "book" and f[2] and word_ok(f[2]) then
 			s.book = f[2]
+		elseif kind == "story" and f[2] and string.match(f[2], "^%x%x%x%x%x%x%x%x$") then
+			s.story = f[2]
 		elseif kind == "lot" and f[2] and word_ok(f[2]) then
 			s.lots[f[2]] = true
 		elseif kind == "next" then
@@ -212,7 +220,7 @@ end
 
 function Core.copy(s: State): State
 	local t = Core.new()
-	t.llc, t.next, t.driver, t.day, t.runs, t.book = s.llc, s.next, s.driver, s.day, s.runs, s.book
+	t.llc, t.gift, t.next, t.driver, t.day, t.runs, t.book, t.story = s.llc, s.gift, s.next, s.driver, s.day, s.runs, s.book, s.story
 	for id, v in s.lots do t.lots[id] = v end
 	for _, c in s.cars do
 		table.insert(t.cars, { id = c.id, model = c.model, lot = c.lot, slot = c.slot, state = c.state, look = c.look,
@@ -440,6 +448,7 @@ function Core.armed_class(data: any, info: { string }?, armed_game: boolean?): s
 	if not a then return nil end
 	local listed = info and a.models[info[1]]
 	if listed then return listed end
+	if info and a.never and a.never[info[1]] then return nil end
 	if armed_game then return a.unlisted end
 	return nil
 end
@@ -556,6 +565,43 @@ end
 -- Whether this VISE is too old for our plugins, from what vise.version() gave. False when it can't be told.
 function Core.vise_too_old(v: any, need: number): boolean
 	return type(v) == "table" and v.abi_major == 1 and type(v.abi_minor) == "number" and v.abi_minor < need
+end
+
+-- What a visit to Rafi's leaves out of a car's look, and what belongs in it again (both go to Sunshine as he closes).
+-- slots: the ones looked at, what's on each and what was tried. gone: what Back to Factory Look took off. built: what the
+-- last preset or factory look bought put on. never: trackers. A part of the build is never left out for having been taken
+-- off before it, in this visit or an earlier one: a car came back from a load without them (2026-12-23).
+function Core.visit_parts(slots: { any }, gone: { number }, built: { [number]: boolean }, never: { number }): ({ number }, { number })
+	local skipped, kept, out = {}, {}, {}
+	local function skip(x: number)
+		if not out[x] then out[x] = true; table.insert(skipped, x) end
+	end
+	for _, slot in slots do
+		for x in slot.tried do if x ~= slot.on then skip(x) end end
+	end
+	for _, x in never do skip(x) end
+	for x in built do if not out[x] then table.insert(kept, x) end end
+	for _, x in gone do if not built[x] then skip(x) end end
+	for _, slot in slots do if slot.on ~= 0 then table.insert(kept, slot.on) end end
+	return skipped, kept
+end
+
+-- The game's id of a story (16 hex digits, from rgvi-loadout) as the ledger keeps it; nil when the game has none to give.
+function Core.story_id(hex: any): string?
+	if type(hex) ~= "string" or not string.match(hex, "^%x+$") or #hex ~= 16 or not string.find(hex, "[^0]") then return nil end
+	return string.format("%08X", bit32.bxor(tonumber(string.sub(hex, 1, 8), 16) :: number, tonumber(string.sub(hex, 9), 16) :: number))
+end
+
+-- Whether Marv takes registrations from you: with the LLC, or with any space of yours (the free one, before it).
+function Core.in_business(s: State): boolean
+	return s.llc or next(s.lots) ~= nil
+end
+
+-- How the game takes money (user, 2026-12-23): $1 to $999 in cash, or with BuckMe when your pocket is short; $1,000 and up
+-- always with BuckMe. True when this one is paid in cash.
+Core.CASH_BELOW = 1000
+function Core.in_cash(amount: number, wallet: number): boolean
+	return amount > 0 and amount < Core.CASH_BELOW and wallet >= amount
 end
 
 return Core

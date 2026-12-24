@@ -16,6 +16,8 @@ local VersionData = require("../mod/scripts/lib/real_garages_versions")
 local Extras = require("../mod/scripts/lib/real_garages_extras")
 local Buttons = require("../mod/scripts/lib/real_garages_buttons")
 local Views = require("../mod/scripts/lib/real_garages_views")
+local Refit = require("../mod/scripts/lib/real_garages_refit")
+local BodyParts = require("../mod/scripts/lib/real_garages_bodyparts") :: any
 local SlotList = require("../mod/scripts/lib/real_garages_slots") :: any
 
 local failed, passed = 0, 0
@@ -131,7 +133,7 @@ end
 -- lot, a total for every kind and a cost for every car. It has to fit, with room for a bigger lot later.
 do
 	local s = Core.new()
-	s.llc, s.driver, s.day, s.runs = true, true, 9999, 5
+	s.llc, s.driver, s.day, s.runs, s.book, s.story = true, true, 9999, 5, "1a2b3c4d", "1A2B3C4D"
 	local spaces, longest = 0, ""
 	for _, lot in Data.lots do
 		s.lots[lot.id] = true
@@ -151,10 +153,12 @@ do
 	local LONG_CAR = "Enforcer Coquette Standout X" -- longer than any car name the game has
 	local longest_id = ""
 	for _, lot in Data.lots do if #lot.id > #longest_id then longest_id = lot.id end end
-	for _, id in { "intro", "llc", "five_cars", "driver", "driver_hired" } do Core.add_msg(s, id, "r", nil) end
+	for _, id in { "llc", "fleet5", "driver", "driver_hired", "rafi_garage" } do Core.add_msg(s, id, "r", nil) end
 	Core.add_msg(s, "first_lot", "r", longest_id)
 	for _, id in { "first_car", "armed_fighter", "armed_attack", "armed_gunship" } do Core.add_msg(s, id, "r", LONG_CAR) end
+	for _, id in { "house", "pitch" } do Core.add_msg(s, id, "r", nil) end -- free_car goes instead of first_car, house instead of intro
 	for _, lot in Data.lots do
+		if lot.starter then continue end -- never listed, never announced full
 		Core.add_msg(s, "full_" .. lot.id, "r", nil)
 		Core.add_msg(s, "listed_" .. lot.id, "s", nil)
 	end
@@ -172,7 +176,7 @@ do
 	check(n <= Core.MAX_BYTES * 0.75, string.format("worst case leaves a quarter free for more lots (%d bytes)", n))
 	-- past the limit, the Spending list gives way, oldest first, and the totals stay
 	local big = Core.copy(s)
-	for i = 1, 25 do
+	for i = 1, 20 do
 		table.insert(big.cars, { id = 3000 + i, model = "0xE2DB600C92AC9F01", lot = "oceanbeach", slot = 100 + i,
 			state = "parked", look = "0a1b2c3d" })
 	end
@@ -373,6 +377,9 @@ do
 	local un, utag = Core.fee(Data, { "nosuchheli", "", "Helicopters" }, nil, Fees, 13, "heli", true)
 	check(un == Data.armed.classes[Data.armed.unlisted].fee and utag == "armed", "an unlisted armed helicopter")
 	check(Core.fee(Data, { "nosuchheli", "", "Helicopters" }, nil, Fees, 13, "heli", false) == 43000, "unarmed: by size (43 ft)")
+	local dw = { "duster", "Duster", "Planes" }
+	check(Core.armed_class(Data, dw, true) == nil and Core.fee(Data, dw, nil, Fees, 9, "plane", true) == Core.fee(Data, dw, nil, Fees, 9, "plane", false),
+		"a crop duster is never armed: by size")
 	for model, class in Data.armed.models do check(Data.armed.classes[class] ~= nil, model .. " has a known class") end
 	check(Data.armed.classes[Data.armed.unlisted] ~= nil, "the unlisted class exists")
 	-- Southpoint: a plane stand (22 m) and a helicopter-only pad
@@ -626,9 +633,47 @@ do
 	local ctx = { lots = lots, slots = function(_l) return 1 end, title = function(_m) return "Zorrusso" end }
 	local function ids(due) local out = {} for _, d in due do table.insert(out, d.id) end return table.concat(out, ",") end
 	local n = Core.new()
-	check(ids(Messages.due(n, ctx)) == "intro", "a new player gets the letter only")
-	Core.add_msg(n, "intro", "r", nil)
+	-- the starter deal: the free space and registration, then the LLC once BuckMe can pay for it
+	do
+		local rich = false
+		local c = { lots = { { id = "h", name = "House", starter = true }, lots[1] }, slots = ctx.slots, title = ctx.title, can_form = function() return rich end }
+		local p = Core.new()
+		check(not Core.in_business(p) and ids(Messages.due(p, c)) == "house", "a new player gets the free space only")
+		Core.add_msg(p, "house", "u", nil)
+		check(Messages.grants("house", p, c) and p.lots.h and p.gift and not p.lots.a and Core.in_business(p), "the text gives the space and a free registration")
+		local again = Core.decode(Core.encode(Core.copy(p))) :: Core.State
+		check(again.gift and again.lots.h, "both save")
+		rich = true
+		check(ids(Messages.due(p, c)) == "", "no pitch before the free registration is used")
+		p.gift = false
+		table.insert(p.cars, { id = 1, model = "0x1", lot = "h", slot = 1, state = "parked" })
+		check(not (Core.decode(Core.encode(p)) :: Core.State).gift and ids(Messages.due(p, c)) == "free_car,pitch", "then a text about the car and the LLC, no driver, garage or full lot yet")
+		rich = false
+		check(ids(Messages.due(p, c)) == "free_car", "the LLC only when BuckMe has the money")
+		local fc = Messages.render({ id = "free_car", read = "u", param = "Feroci" }, c)
+		check(fc ~= nil and string.find(fc.text, "The Feroci is on file.", 1, true) == 1, "it names the car")
+		local co = Core.copy(p)
+		co.llc = true
+		check(string.find(ids(Messages.due(co, c)), "first_car", 1, true) ~= nil, "with the LLC first, it's company property")
+		Core.add_msg(co, "free_car", "r", "Feroci")
+		check(string.find(ids(Messages.due(co, c)), "_car", 1, true) == nil, "never both")
+		local from17 = Core.new()
+		Core.add_msg(from17, "intro", "r", nil)
+		check(not Messages.tidy(from17) and #from17.msgs == 1, "his old first text stays until he has introduced himself")
+		Core.add_msg(from17, "house", "u", nil)
+		check(Messages.tidy(from17) and #from17.msgs == 1 and from17.msgs[1].id == "house", "then it goes")
+		local old = Core.new()
+		old.llc = true
+		Core.add_msg(old, "llc", "r", nil)
+		Core.add_msg(old, "listed_a", "s", nil)
+		check(ids(Messages.due(old, c)) == "house_too" and Messages.grants("house_too", old, c) and old.lots.h and not old.gift, "an older company gets the space, no free registration")
+		check(not Messages.grants("llc", old, c), "other texts give nothing")
+		local h = Messages.render({ id = "house", read = "u" }, c)
+		check(h ~= nil and h.link == "lot/house", "the first text opens the space")
+	end
+	Core.add_msg(n, "house", "r", nil)
 	n.llc = true
+	Core.add_msg(n, "house_too", "r", nil)
 	check(ids(Messages.due(n, ctx)) == "llc,listed_a,listed_b", "LLC formed: the LLC message (and listings)")
 	Core.add_msg(n, "llc", "u", nil)
 	for _, id in Messages.settles("llc", ctx) do Core.add_msg(n, id, "s", nil) end
@@ -729,10 +774,24 @@ do
 	check(#t.cars == 0 and t.book == "1a2b3c4d", "the id saves without any car")
 end
 
--- armour's flat prices: dearer with every level, the top one the same as tires and glass
+-- the game's id of a story, folded, kept in the ledger
+do
+	check(Core.story_id("1234567800000001") == "12345679" and Core.story_id("0000000000000000") == nil and Core.story_id("12") == nil
+		and Core.story_id(nil) == nil and Core.story_id("FFFFFFFF00000000") == "FFFFFFFF", "the story's id")
+	local s = Core.new()
+	s.story = "0A1B2C3D"
+	local t = Core.decode(Core.encode(Core.copy(s))) :: Core.State
+	check(t.story == "0A1B2C3D" and (Core.decode("RGVI 1\nstory nope") :: Core.State).story == nil, "is saved with it")
+end
+
+-- small bills in cash, BuckMe from $1,000 and when the pocket is short
+check(Core.in_cash(999, 999) and Core.in_cash(25, 407) and not Core.in_cash(1000, 20000) and not Core.in_cash(25, 24)
+	and not Core.in_cash(25, -1) and not Core.in_cash(0, 500), "what's paid in cash")
+
+-- armour's flat prices: all over BuckMe silver's $100,000, dearer with every level, the top one the same as tires and glass
 do
 	local a = Data.garage.prices.armor
-	local rising = #a.body == 4
+	local rising = #a.body == 4 and a.body[1] > 100000
 	for i = 2, #a.body do if a.body[i] <= a.body[i - 1] then rising = false end end
 	check(rising and a.body[4] == 150000 and a.tires == 150000 and a.glass == 150000, "armour prices")
 end
@@ -826,6 +885,87 @@ do
 	check(not Core.vise_too_old({ abi_major = 1, abi_minor = 8 }, need), "vise: 0.7.0 is enough")
 	check(not Core.vise_too_old({ abi_major = 1, abi_minor = 10 }, need), "vise: 0.9.8 is enough")
 	check(not Core.vise_too_old(nil, need) and not Core.vise_too_old({}, need), "vise: unknown isn't too old")
+end
+
+-- what a visit to Rafi's leaves out of a car's look
+do
+	local function sets(slots: { any }, gone: { number }, built: { [number]: boolean }): ({ [number]: boolean }, { [number]: boolean })
+		local skipped, kept = Core.visit_parts(slots, gone, built, { 900 })
+		local a, b = {}, {}
+		for _, x in skipped do a[x] = true end
+		for _, x in kept do b[x] = true end
+		return a, b
+	end
+	local out, back = sets({ { on = 2, tried = { [1] = true, [2] = true, [3] = true } } }, {}, {})
+	check(out[1] and out[3] and not out[2] and back[2], "visit: parts only looked at are left out, the bought one is kept")
+	check(out[900] and not back[900], "visit: a tracker is always left out")
+	out, back = sets({}, { 10, 11 }, { [20] = true })
+	check(out[10] and out[11] and back[20], "visit: what the factory look took off is left out")
+	out, back = sets({}, { 10, 11 }, { [10] = true, [20] = true })
+	check(not out[10] and back[10] and out[11], "visit: a preset after it puts its own parts back in the look")
+	out, back = sets({ { on = 5, tried = { [10] = true, [5] = true } } }, {}, { [10] = true, [900] = true })
+	check(out[10] and not back[10] and back[5], "visit: a part of the build swapped for another is left out")
+	check(out[900] and not back[900], "visit: a tracker the preset brought is left out")
+	out, back = sets({ { on = 0, tried = { [7] = true } } }, {}, {})
+	check(out[7] and next(back) == nil, "visit: a slot back to nothing keeps nothing")
+end
+
+-- bringing back body parts after a repair
+do
+	local BUMPER, WING, HANGS, PAINT, NEVER = 0x86DC1A2A, 0x67E3C6A3, 501, 502, 503
+	check(BodyParts[BUMPER] and BodyParts[WING] and not BodyParts[0xFB34BC59], "refit: bodywork is on the list, a caliper isn't")
+	local on, gone, calls, said = {}, false, 0, ""
+	local lag = {} :: { [number]: number }
+	local clock = 0
+	local refit = Refit.new({
+		exists = function() return not gone end,
+		parts_on = function()
+			local out = {}
+			for x in on do if (lag[x] or 0) <= clock then table.insert(out, x) end end
+			return out
+		end,
+		add_part = function(_, x) calls += 1; if x ~= NEVER then on[x] = true; lag[x] = clock + 0.2 end end,
+		drop_part = function(_, x) calls += 1; on[x] = nil; if x == BUMPER then on[HANGS] = nil; on[NEVER] = nil end end,
+		say = function(s) said = s end,
+	}, BodyParts)
+	local function run(s: number) for _ = 1, s / 0.05 do clock += 0.05; refit.tick(0.05) end end
+	local function fill(list) table.clear(on); table.clear(lag); for _, x in list do on[x] = true end; calls = 0; said = "" end
+
+	fill({ PAINT })
+	refit.start("car")
+	check(not refit.busy("car"), "refit: nothing to do without body parts")
+	fill({ BUMPER, WING, HANGS, PAINT })
+	refit.start("car")
+	run(0.3)
+	check(refit.busy("car") and calls == 0, "refit: waits for the repair first")
+	run(0.5)
+	check(on[BUMPER] == nil and on[HANGS] == nil and on[PAINT], "refit: body parts come off, paint stays")
+	run(2)
+	check(not refit.busy("car") and on[BUMPER] and on[WING] and on[HANGS] and on[PAINT], "refit: all back, also one that hung on another")
+	check(string.find(said, "didn't come back") == nil, "refit: says nothing is missing")
+	-- a light bar taken off at Rafi's isn't on the car's list when the repair comes, so it stays off
+	local BAR = 0xEA9E88A1
+	fill({ BUMPER, WING, BAR })
+	on[BAR] = nil
+	refit.start("car")
+	run(3)
+	check(not refit.busy("car") and on[BUMPER] and on[BAR] == nil, "refit: a part removed earlier doesn't come back")
+	fill({ BUMPER, NEVER })
+	refit.start("car")
+	run(6)
+	check(not refit.busy("car") and on[BUMPER] and string.find(said, "1 of the car's parts didn't come back: 000001F7", 1, true) ~= nil, "refit: gives up on a part the game refuses, and says so")
+	fill({ BUMPER, HANGS })
+	refit.start("car")
+	run(0.7)
+	refit.flush("other")
+	check(refit.busy("car"), "refit: another car's flush leaves it")
+	refit.flush()
+	check(not refit.busy("car") and on[BUMPER] and on[HANGS], "refit: stopping halfway puts everything back")
+	fill({ BUMPER })
+	refit.start("car")
+	gone = true
+	run(0.1)
+	check(not refit.busy("car") and calls == 0, "refit: a car that's gone is dropped")
 end
 
 print(string.format("%d passed, %d failed", passed, failed))

@@ -10,11 +10,16 @@ Needs the Luau command-line tools (`luau.exe`, `luau-analyze.exe`) from
 
 ```
 luau tests/core_test.luau
+python tests/sim/run.py <path to luau>
+python tests/sim/run.py <path to luau> --against <commit>
 luau-analyze mod/scripts/lib/real_garages_core.luau mod/scripts/lib/real_garages_messages.luau mod/scripts/lib/real_garages_looks.luau mod/scripts/lib/real_garages_buttons.luau
 ```
 
-The first must end `N passed, 0 failed`. The second must report no type errors (style warnings in the tests are
-fine). What they cover:
+The first must end `N passed, 0 failed`. The second plays the scripts in a pretend game (`tests/sim/world.luau`: vehicles,
+shops, saves and a player who does a bit of everything) and must end `no errors`; with `--against` it plays another
+version too, and a refactor must end `the same, call for call`. It says nothing about how the real game reacts. The
+last must report no type errors (style warnings in the tests are
+fine). What the first covers:
 
 - **The ledger** (the mod's records in each story save): every record saves and loads back exactly; foreign data
   is refused; unknown or bad records are skipped, never fatal; older saves still read.
@@ -103,7 +108,7 @@ and after each step glance at the app and at `vise.log`.
     balance doesn't move. Back to no: the prices are back. Something bought before still refunds what it cost; something had
     for free refunds nothing.
 24. **Repair, replace, deliver** (0.15.0). Beside an undamaged car: no button. Damage it: Repair, with a price; the
-    phone goes away, the view tilts up at the sky and back, and the car is whole. Sitting in it works too, moving doesn't.
+    phone stays up, the view tilts up at the sky and back, and the car is whole. Sitting in it works too, moving doesn't.
     Blow it up: Wrecked, and Replace: same shot, and a new one stands there with its paint, parts and armor, the wreck gone,
     one car and not two. Leave a damaged or wrecked one over 500 ft away: Deliver to me, and it comes repaired.
 25. **Notices at Rafi's** (0.15.0). The line under the list shows in full, over several lines, also for a car that isn't
@@ -159,5 +164,41 @@ and after each step glance at the app and at `vise.log`.
     Tint blinks. A roof light bar lights up, previewed or fitted, is as it was on leaving, and the game's vehicle menu still switches it. Back on the first page it's noon and the lights are as they were. Leave from inside Lights with B held: the real time and
     your own lights are back. After midnight with free runs used up, a visit doesn't bring the runs back.
     No "gains lost" from the fitness app, in the shop or after leaving, visiting in the afternoon, in the morning and at night.
+38. **After code was moved around** (a refactor). `vise.log` has both "loaded" lines and no "failed" or "error" afterwards. Then once
+    through everything: register, buy, Spending, Set GPS, the stick scrolling the app; a car on its space, taken out, left
+    standing, sent home; a delivery, a repair near you, a wreck replaced; Marv's text; a visit to Rafi's (a part, a preset, a preset that
+    needs a fresh car, repair, lights, leaving); save, load, all the same.
+39. **Nothing moved stays frozen.** Have a car delivered: it stands on its wheels, not in the air, and rolls when another car
+    bumps it, before you've been in it. The same for one sent home when one more goes out. A boat delivered to a marina floats
+    and stays where it is.
+40. **A preset after the factory look** (0.20). On a registered car at Rafi's: buy a preset, Back to Factory Look, buy the same preset again,
+    leave. Save and load: the car is whole, as it left Rafi's. The same with the factory look in one visit and the preset in the next.
+41. **No twin after registering** (0.20). Take a car off the street, register it on a lot, get out, go a mile off, come back and stay a
+    minute: one car. The same with one registered and left standing somewhere else.
+42. **A fresh-car build after a load** (0.20). A Valiant Tempesta (or Alpha Bison) made at Rafi's: save, load, have it delivered. Whole, with its
+    body and police parts. The same on its space: go 200 yards off and come back, one car each time.
+43. **A car the game registered** (0.20). In one, on your lot: Sunshine says the state already has it, no Register button. At Rafi's no
+    registering either, and parts still stay on it. All four ways: each character in their own registered car, and in the other's.
+    An unregistered street car is still taken.
+44. **After Rafi's** (0.20). Hold d-pad left while driving: the stats panel is there before a visit and still after one, with no load between.
+    On foot after the visit: you can walk, and you can be hurt. While the shop is open, B still doesn't open the door.
+45. **Sending one home** (0.20). Deliver a car with another out: the app says which one goes back to its space. Far away or gone, nothing else happens; close by, it
+    goes behind the look at the sky. The app stays open and the phone stays up throughout, also for a repair near you. A Duster registers for its size (about $21,000), no gunship text. The
+    delivery sheet says which one pays: cash or BuckMe.
+46. **After a load** (0.20). Save beside a car you left out, more than 5 m from it, and load: it's there within a few seconds of the
+    loading screen going, once, not twice. The same with a parked car and with a boat out, several loads each: no freeze.
+47. **Paying at Rafi's** (0.20). Buy a part, then Back to Factory Look: our balance top right goes away while the game shows its own, and is back
+    after it, with the new amount.
+48. **Cash or BuckMe** (0.20). With cash in your pocket: a delivery under $1,000 comes out of it, and the sheet says Cash with what's left. With too little cash: BuckMe pays.
+    At Rafi's, a part under $1,000 takes cash and one from $1,000 BuckMe; Back to Factory Look gives each back where it came from. Something you can't afford isn't sold.
+49. **The starter deal** (0.20). A save in chapter 1, no LLC, free roam: within half a minute Marv texts about a free space at the house in Key Lento, and it's on the map and in
+    the app. The Ganado is refused there. Another street car (no tracker) registers for free, Marv texts about it half a minute later, it parks, and is there after a save and load. A second one costs its fee. The app has
+    Form your LLC, no lots for sale. In a mission or on a phone call: no text. A save with an LLC: the space comes with a shorter text, no free registration.
+50. **A new game** (0.20). Load a save with lots or vehicles, wait 15 s, start a new game: once you're in it the log says "a new game", and the app has nothing from before. No text
+    from Marv until the opening mission is over and you're free to roam. Load the older save: everything is there. Die, switch character, replay a mission: nothing is cleared.
+51. **A bought part that came off** (0.20). On a Sunshine car with a bumper or spoiler from Rafi's, take another part off at Rafi's (a light bar, say), then knock the bumper off. Repair near you: bumper
+    back, light bar not, paint and wheels as before, still the same car with its things in the trunk. The same with Deliver to me, and Repair Vehicle at Rafi's. The log says "body parts fitted again".
+52. **To Rafi's with boats registered** (0.20). With boats on the piers, drive into Rafi's back door and out again, five times: no black screen that stays, and no "vehicle search faulted" in the log.
+    Then go to the pier: every boat there once.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.
