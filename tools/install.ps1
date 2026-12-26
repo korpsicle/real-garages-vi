@@ -29,7 +29,7 @@ if (Test-Path $font) {
 # trunk Loadout on Sunshine cars. A running game holds the old copies: then they're installed at the next start of the
 # game, after closing it.
 $plugins = Join-Path (Split-Path $Scripts -Parent) 'plugins'
-foreach ($name in 'rgvi-jammer.asi', 'rgvi-loadout.asi', 'rgvi-phone.asi', 'rgvi-phone\rgvi-phone-host.exe') {
+foreach ($name in 'rgvi-jammer.asi', 'rgvi-loadout.asi', 'rgvi-perf.asi', 'rgvi-phone.asi', 'rgvi-phone\rgvi-phone-host.exe') {
     $asi = Join-Path $PSScriptRoot "..\plugin\build\$(Split-Path $name -Leaf)"
     if (-not (Test-Path $asi)) { Write-Host "$($name): not built (plugin\build.cmd); it stays as installed" }
     elseif (-not (Test-Path $plugins)) { Write-Host "$($name): no plugins folder at $plugins; copy it there yourself" }
@@ -46,7 +46,12 @@ if ((Test-Path $plugins) -and -not (Test-Path $ini)) {
     Copy-Item -Path (Join-Path $PSScriptRoot '..\plugin\real-garages-vi.ini') -Destination $ini
     Write-Host 'installed plugins\real-garages-vi.ini (everything off)'
 }
-$devFile = @(Join-Path $Scripts 'lib\real_garages_dev.luau')
+$devFile = @('lib\real_garages_dev.luau') | ForEach-Object { Join-Path $Scripts $_ }
+# labs that are done with (2026-12-25: the paint test)
+foreach ($f in 'real_garages_paintlab.luau', 'lib\real_garages_paintlab_parts.luau', 'lib\real_garages_paintlab_steps.luau') {
+    $f = Join-Path $Scripts $f
+    if (Test-Path $f) { Remove-Item $f; Write-Host "removed $(Split-Path $f -Leaf) (an old lab)" }
+}
 $devApp = Join-Path $Scripts 'real_garages_phone\apps\ssr-dev'
 if ($Dev) {
     Copy-Item -Path (Join-Path $PSScriptRoot '..\dev\scripts\*') -Destination $Scripts -Recurse -Force

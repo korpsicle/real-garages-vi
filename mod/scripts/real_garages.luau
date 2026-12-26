@@ -34,6 +34,7 @@ local Session = require("real_garages_session")
 local App = require("real_garages_app")
 local Screen = require("real_garages_screen")
 local Loadout = require("real_garages_loadout")
+local Plates = require("real_garages_plates")
 require("real_garages_rafi") -- answers Rafi's script; nothing here calls it
 
 local world_dt = 0 -- frame time the world hasn't been given yet (see on_tick)
@@ -98,7 +99,7 @@ local function tick_world(dt: number)
 	end
 	for _, c in table.clone(s.cars) do
 		local r = Live.run(c.id)
-		if resting and Facts.search(c.model) then
+		if resting and Facts.is_craft(c.model) then
 			-- a boat or an aircraft, just after a load or a jump, or while you're in Rafi's shop: not yet
 		elseif c.state == "parked" then
 			Parked.tick_parked(c, r, inside, px, py, pz, dt)
@@ -110,37 +111,31 @@ local function tick_world(dt: number)
 	end
 	Out.tick_copies(dt, inside)
 	Out.tick_keep(inside)
+	Plates.tick_keep(dt, s.cars, Live.R, Live.garage_hold, function(h: string): boolean
+		for _, p in Live.painting do if p.h == h then return true end end
+		return G.refit.busy(h)
+	end)
 	tick_day()
 	Lots.tick_lot_blips(dt)
 	Lots.tick_generators(dt)
 	if Live.delivery and ready_t >= SEARCH_S then Delivery.tick_delivery(dt, inside) end
 	if next(Live.wrecks) then Delivery.tick_wrecks(dt, inside) end
-	if Live.job and not (resting and Facts.search(Live.job.model)) then Parked.tick_spawn(dt) end
+	if Live.job and not (resting and Facts.is_craft(Live.job.model)) then Parked.tick_spawn(dt) end
 end
 
 -- The app's calls ------------------------------------------------------------------------------------------------
 
 vise.on_tick(function(dt: number)
 	if not vise.native.available() then return end
-	G.now += dt
 	pcall(GameUI.update)
 	pcall(Screen.tick_stick, dt)
 	Session.sync()
-	local batch = Live.queued
-	Live.queued = {}
-	for _, c in batch do
-		local ok, done, v = pcall(App.handle, c)
-		if not ok then
-			Live.say("call failed: " .. tostring(done))
-			App.reply(c.id, false, "Something went wrong: " .. tostring(done))
-		else
-			App.reply(c.id, done, v)
-		end
-	end
+	local answered = App.answer()
 	if Live.gen == nil then return end
 	pcall(G.pay_owed, dt)
 	pcall(Screen.tick_phone_host, dt)
 	pcall(Lots.tick_gates, dt)
+	pcall(Plates.tick, dt)
 	Live.clock += dt
 	world_dt += dt
 	-- VISE stops the whole handler past 120,000 steps in one frame (the app's status plus the world did, with 12
@@ -155,7 +150,7 @@ vise.on_tick(function(dt: number)
 		Live.say("sky failed: " .. tostring(serr))
 		pcall(Sky.sky_end)
 	end
-	if #batch > 0 then return end
+	if answered then return end
 	local wdt = world_dt
 	world_dt = 0
 	local ok, err = pcall(tick_world, wdt)

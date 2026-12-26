@@ -68,6 +68,12 @@ hashing names (`vise.mm3_64`) against the pack's index: BuckMe is "payment" ther
 `payment_icon_card`, `payment_icon_transfer`, `payment_bg`, `payment_light_bg`, `app_icon_payment`, `app_icon_payment_small`. Drawn from the
 player's own game with `vise.gameui.texture_set(key)` (VISE 0.8.0 or later) and `GRAPHICS::_DRAW_SPRITE_WITH_UV`: nothing to ship.
 
+## The game's font on larp (2026-12-25)
+
+VISE copies the game's font as the game opens `scaleform_fontlib.rpf` at start-up. Where that works its log says "the font file was read when the game opened its archive at start-up"; on larp-more-better 0.8.1 it says
+"opened since VISE started: 0" and "the game has no archive scaleform_fontlib.rpf open", with VISE 0.9.8 and 0.9.10 alike, and the drawing kit stays on its own Roboto. Why VISE sees no archive open there wasn't
+traced. To fix in VISE or larp, not here. (`ui_kit: the game's look is not ready` in vise.log = Roboto.)
+
 ## The money font (2026-12-23)
 The blocky digits of the game's money are **`gta_art_deco_currency_condensed_bold`**, in `gfxfontlib_efigs.gfx` (read from the running game's memory). It's
 the file VISE's `game_atlas()` reads, but VISE draws only four faces from it (`faces[]` in its `core/src/kit_atlas.cpp`): `gta_art_deco_regular`,
@@ -102,12 +108,18 @@ nor the named light switches light them: they're the car's **auxiliary lights**,
   Rafi's passed 1 for "control back on" up to 0.17.2: that left "frozen" on and added "can't be hurt", and **the stats panel was gone from
   the vehicle menu until a load**. With the holds taken off it stays (user, in game). Which of the two hid it wasn't tried.
 - **The stats panel** is part of the UI app `hud_quick_select` (0x2C790E9C), filled by a game script through data object 0xAAE9639C (trace `roofbar-1`). As it opens
-  the script calls `VEHICLE::_GET_RESULT_OF_VEHICLE_QUERY_ASYNC` four times: (0,0), (1,0), (0,1), (1,1). The game's mod shop makes the same calls. That these are the
-  panel's numbers is inference. No native found that shows the panel, and no condition in the exe that hides it.
-- **The query** (0xD4FDD90280068F62, 0x144A85B50 -> 0x144AACF80, `h,i32,b,b,u64,i32->u64`): the int picks one of two rating sets, the first bool stored values or the car as it is, the
-  second counts boost. Worked out in 0x140D95960; 24 bytes out through 0x1457143C0: an overall score, four ratings (which is which isn't known) and a sixth
-  value. **Never from Luau:** the last two arguments are a callback in the calling script. A plugin could: build the 0x8C-byte job with 0x14582FD40 and call
-  0x140D95960 until it returns 1; the thread that's safe on isn't known.
+  the script calls `VEHICLE::_GET_RESULT_OF_VEHICLE_QUERY_ASYNC` four times: (0,0), (1,0), (0,1), (1,1), the first number the rating set, the second "stock". The game's mod shop makes the
+  same calls. No native found that shows the panel, and no condition in the exe that hides it.
+- **The query** (0xD4FDD90280068F62, 0x144A85B50 -> 0x144AACF80, `h,i32,b,b,u64,i32->u64`): rating set (0 road, 1 off-road), stock (the model's stored numbers, no simulation), boost counted. It returns an
+  object of the calling script's that's filled later, so **never from Luau**. The set-up (0x14582FBD0) puts a job on a ring; 0x140D95330 (`void()`, its only caller of these) takes one off, steps it once with
+  0x140D95960 and puts it back until it returns 1; 0x1457143C0 copies the six numbers out.
+- **The job** (0x8C bytes, set up by 0x14582FD40(job, vehicle, set, stock, boost)): +0 the vehicle's pool handle (checked again each step; a deleted vehicle returns 0 for ever), +4 set, +8 overall, +0xC speed,
+  +0x10 handling, +0x14 acceleration (the quarter mile), +0x18 braking, +0x1C armor 0 to 1, +0x20 raw top speed in m/s (0 = nothing was measured, though it says done), +0x58 flags (1 stock, 2 boost, 4 done).
+  Overall = .21 speed + .38 handling + .40 acceleration + .01 braking, in points. It writes only to the job (read in the code; two of the callees only scanned for writes).
+- **On the shop's panel** (user's screenshot, 2026-12-24, a Cheetah: 7.8, 7.1, 7.1, 2.9, 3.0, road 727, off-road 198): Speed, Acceleration and Asphalt Handling are the road set's points / 100, Off-Road Handling the off-road
+  set's handling / 100, Strength armor x 10; the ratings are the two overalls. 727 comes out of the formula. The marker on each bar is taken to be the stock vehicle.
+- **How ours does it** (`plugin/rgvi_perf.cpp`): its own four jobs, set up on the script's tick, stepped in a hook on 0x140D95330 right after the game's own. It works (in game, 2026-12-25): the
+  same Cheetah read road 708, off-road 283, and the game's panel had 727 (+19) and 198 (-85) with a wheel kit on. The game rounds a change by itself, not as the difference of the rounded numbers.
 - `VEHICLE::GET_VEHICLE_ESTIMATED_MAX_SPEED` (`h->f32`, m/s) works from Luau; whether it follows fitted parts is untested.
 
 ## Putting the phone away (2026-12-23; tried, not used)

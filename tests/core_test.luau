@@ -164,6 +164,7 @@ end
 do
 	check(Core.json({ 1, 2.5, "a\"b\\c\n", true }) == '[1,2.5000,"a\\"b\\\\c\\n",true]', "json list and escapes")
 	check(Core.json({ b = 1, a = { x = false } }) == '{"a":{"x":false},"b":1}', "json object, sorted keys")
+	check(Core.json("a\"b") == '"a\\"b"' and Core.json("a\"b") == '"a\\"b"', "the same text twice")
 	check(Core.json({}) == "{}" and Core.json(nil) == "null" and Core.json(0 / 0) == "null", "json empties")
 	check(Core.json("\1") == '"\\u0001"', "json control character")
 end
@@ -606,14 +607,37 @@ do
 	local n, bad = 0, 0
 	for _, s in Extras do
 		n += 1
-		if not string.match(s, "^E?T?;[%x,]*$") then bad += 1 end
+		if not string.match(s, "^E?T?$") then bad += 1 end
 	end
-	check(n > 100 and bad == 0, string.format("extras: %d models, %d malformed", n, bad))
-	local _, commas = string.gsub(Extras.shifter, ",", "")
-	check(commas == 70 and string.sub(Extras.shifter, 1, 1) == ";", "extras: the Shifter's 71 hidden liveries, its own engine upgrades")
-	check(Extras.mule == "ET;" and string.sub(Extras.patriot3, 1, 2) == "E;" and string.sub(Extras.raiden, 1, 2) == "E;",
+	check(n > 80 and bad == 0, string.format("extras: %d models, %d malformed", n, bad))
+	check(Extras.shifter == nil and Extras.mule == "ET" and Extras.patriot3 == "E" and Extras.raiden == "E",
 		"extras: engine and gearbox stages where the shop has none, no gearbox on an electric car")
 	check(Extras.bmx == nil and Extras.marquis == nil, "extras: no engines on pedal bikes or boats")
+end
+
+-- every part a vehicle's own kit takes that no shop lists (generated)
+do
+	local shared, models = require("../mod/scripts/lib/real_garages_kitparts_0"), require("../mod/scripts/lib/real_garages_kitparts_m0")
+	local n, bad = 0, 0
+	local function well(s: string)
+		local dash = string.find(s, "-", 1, true)
+		return dash ~= nil and dash % 8 == 1 and (#s - dash) % 8 == 0 and dash >= 9 and #s > 9
+	end
+	for _, s in shared do if type(s) == "string" and not well(s) then bad += 1 end end
+	local function count(model: string, slot: string): number
+		local c = 0
+		for word in string.gmatch(models[model] or "", "%S+") do
+			local list = if #word < 8 then shared[tonumber(word)] else word
+			if not list or not well(list) then bad += 1 elseif string.sub(list, 1, 8) == slot then c += (#list - 9) // 8 end
+		end
+		return c
+	end
+	for model in models do n += 1; count(model, "") end
+	check(n > 300 and bad == 0, string.format("kit parts: %d models, %d malformed", n, bad))
+	check(count("shifter", "805D8F10") >= 71, "kit parts: the Shifter's hidden liveries")
+	check(count("cheetah2", "07BE9004") > 300 and count("cheetah2", "75705483") >= 1 and count("bmx", "75705483") == 0,
+		"kit parts: a Cheetah's center caps and the roll cage no shop has, none for a BMX")
+	check(count("cheetah2", "FDB508CB") == 0 and count("cheetah2", "2A69584D") == 0, "kit parts: no pieces of paint, no wear")
 end
 
 -- the phone's buttons: one press each, whatever sends it (GitHub issue 4)
@@ -655,13 +679,15 @@ do
 	local function is(group: string, name: string, want: string?)
 		check(Views.of(group, name) == (if want then Views.VIEWS[want] else nil), "views: " .. name)
 	end
+	is("Rafi's Services", "Tires Wear", "wheel_front"); is("Rafi's Services", "Interior Wear", "interior"); is("Rafi's Services", "Paintwork Wear", nil)
 	is("Body", "Front Bumper", "front"); is("Body", "Rear Bumper", "rear"); is("Body", "Aero", "front"); is("Body", "Hood", "bonnet")
 	is("Body", "Spoiler", "boot"); is("Body", "Side Skirts", "side"); is("Body", "Roof", "roof"); is("Body", "Exhaust", "exhaust")
 	is("Wheels & Tires", "Rims", "wheel_front"); is("Wheels & Tires", "Rim Size (Rear)", "wheel_rear")
 	is("Performance", "Brakes", "wheel_front"); is("Performance", "Weight", nil); is("Paint & Wraps", "Primary Paint", nil)
 	is("Paint & Wraps", "Livery / Wrap", nil); is("Lights", "Headlights", "headlights"); is("Lights", "Tail Light Tint", "rear")
-	is("Windows & Interior", "Windscreen Tint", "windscreen"); is("Windows & Interior", "Seats", "interior")
-	is("Plates", "Plate Style", "plate"); is("Body", "Unnamed 1234: Carbon Canards", "front")
+	is("Windows & Interior", "Windscreen Tint", "windscreen"); is("Windows & Interior", "Seats", "seats")
+	is("Windows & Interior", "Steering Wheel", "steering"); is("Windows & Interior", "Door Props", "door_inside"); is("Windows & Interior", "Shifter Head", "console")
+	is("Plates", "Plate Style", "plate"); is("Body", "Skid Plate", "front"); is("Body", "Rear Mudguard", "wheel_rear"); is("Body", "Mirrors", "windscreen"); is("Plates", "Plate Position", "plate"); is("Body", "Unnamed 1234: Carbon Canards", "front")
 	for _, r in SlotList do
 		local v = Views.of(r[2], r[3])
 		check(v == nil or (v.dist >= 1.4 and v.pitch >= 0), "views: " .. r[3])
@@ -680,6 +706,13 @@ do
 	check(math.abs(x) < 0.01 and y > 1.5, "views: the front is ahead")
 	x, y = Views.place(Views.VIEWS.front, mn, mx, math.pi / 2)
 	check(x < -1.5 and math.abs(y) < 0.01, "views: the front turns with the car")
+	-- from inside: a driver on the left, half a metre behind the middle
+	local lx, ly, lz, facing = Views.look({ yaw = 90, pitch = 0 }, { -0.4, -0.5, 0.6 }, 90, 0)
+	check(math.abs(lx + 0.4) < 0.01 and math.abs(ly + 0.5) < 0.01 and lz == 0.6, "views: inside, the camera is at the eyes")
+	check(math.abs(facing - math.pi / 2) < 0.01, "views: inside, over 0 looks left")
+	lx, ly = Views.look(Views.VIEWS.seats.inside :: any, { -0.4, -0.5, 0.6 }, 180, math.pi / 2)
+	check(math.abs(ly) < 0.01 and math.abs(lx - 0.05) < 0.01, "views: the seats from between them, turned with the car")
+	check(Views.first_look({ yaw = 70, pitch = 0 }, -0.4) == 70 and Views.first_look({ yaw = 70, pitch = 0 }, 0.4) == -70, "views: the driver's own door on either side")
 	check(math.abs(Views.short_way(350, 10) - 370) < 0.01 and math.abs(Views.short_way(10, 350) + 10) < 0.01, "views: the short way round")
 end
 
@@ -713,6 +746,61 @@ do
 	check(out[900] and not back[900], "visit: a tracker the preset brought is left out")
 	out, back = sets({ { on = 0, tried = { [7] = true } } }, {}, {})
 	check(out[7] and next(back) == nil, "visit: a slot back to nothing keeps nothing")
+
+	-- a color (30) looked at in one visit and bought in the next as part of a bundle (3): it's in the look (it was lost by a load)
+	local unwanted = {}
+	local function visit(...)
+		local skipped, kept = Core.visit_parts(...)
+		for _, x in skipped do unwanted[x] = true end
+		for _, x in kept do unwanted[x] = nil end
+	end
+	visit({ { on = 0, tried = { [3] = true } } }, { 30, 31 }, {}, { 900 })
+	check(unwanted[30] and unwanted[31], "visit: what a bundle brought and wasn't bought is left out")
+	visit({ { on = 3, tried = { [3] = true } } }, {}, {}, { 900 }, { [30] = true, [900] = true })
+	check(not unwanted[30] and unwanted[31] and unwanted[900], "visit: bought in the next one, it's in; a tracker never is")
+	visit({}, { 31 }, {}, { 900 }, {}, { 31 })
+	check(not unwanted[31], "visit: bought a moment ago and not on yet, it's in too")
+end
+
+-- the cheap respray of the game's shops: a car's saved look keeps its real paint (the parts from vise.log, 2026-12-25)
+do
+	local Respray = require("../mod/scripts/lib/real_garages_respray")
+	local SLOT = { [0xF2FCE65A] = 0xFDB508CB, [0xC925E032] = 0xC22B0BD3, [0x42C71996] = 0xACE68306, [0x7999E0FF] = 0x96853611, [0xC2F7B9F7] = 0x1FD596CB, [0x2193AFD6] = 0x7F520968,
+		[0x4A253578] = 0x5A3D8325, [0xEF776D46] = 0xDD9E4400, [0x44611986] = 0x05271C29,
+		[0xB68ADF1B] = 0xFDB508CB, [0xD7D4FABA] = 0xC22B0BD3, [0xCDD1153B] = 0xACE68306, [0xB4518A72] = 0x96853611, [0xE82E4E98] = 0x1FD596CB, [0xB89A4097] = 0x7F520968,
+		[0x2CF34AA8] = 0x5A3D8325, [0x147395C8] = 0xDD9E4400, [0x13BFC8EB] = 0x05271C29, [0xC1227D5B] = 0xAD04B881, [0x77] = 0x805D8F10, [0xFB76CEB1] = 0xC22B0BD3 }
+	local function slot_of(x: number): number return SLOT[x] or 0 end
+	local own = { 0xB68ADF1B, 0xD7D4FABA, 0xCDD1153B, 0xB4518A72, 0xE82E4E98, 0xB89A4097, 0x2CF34AA8, 0x147395C8, 0x13BFC8EB, 0xC1227D5B }
+	local cheap = { 0xF2FCE65A, 0xC925E032, 0x42C71996, 0x7999E0FF, 0xC2F7B9F7, 0x2193AFD6, 0x4A253578, 0xEF776D46, 0x44611986, 0xC1227D5B }
+	local function same(a: { number }, b: { number }): boolean
+		a, b = table.clone(a), table.clone(b); table.sort(a); table.sort(b)
+		return table.concat(a, " ") == table.concat(b, " ")
+	end
+	local paint = Respray.paint_of(own, slot_of) :: { number }
+	check(#paint == 9, "respray: nine parts of real paint, the hood's material isn't one")
+	check(same(Respray.without(cheap, paint, slot_of), own), "respray: the look keeps the paint it had")
+	check(Respray.paint_of(cheap, slot_of) == nil, "respray: a look saved with it on has no real paint to give")
+	check(same(Respray.without(own, paint, slot_of), own), "respray: a car without one is left alone")
+	local body = table.clone(cheap); body[2] = 0xFB76CEB1
+	local mixed = Respray.without(body, paint, slot_of)
+	check(table.find(mixed, 0xFB76CEB1) ~= nil and table.find(mixed, 0xF2FCE65A) ~= nil and table.find(mixed, 0xB4518A72) ~= nil and not table.find(mixed, 0xC2F7B9F7), "respray: a paint done again since stays")
+	-- the game's shop: read halfway through the change, and while another paint is only looked at (2026-12-25, a Cheetah that went black)
+	local half = { 0xF2FCE65A, 0x42C71996, 0x7999E0FF, 0x2193AFD6, 0x4A253578, 0x44611986, 0xC1227D5B }
+	check(same(Respray.keep(half, own, slot_of, false), own) and same(Respray.keep(half, own, slot_of, true), own), "respray: colors without finishes are never the car's paint")
+	check(same(Respray.keep({ 0xC1227D5B }, own, slot_of, true), own), "respray: nor is no paint at all")
+	check(Respray.paint_of(half, slot_of) == nil, "respray: a look like that has nothing to give back")
+	check(same(Respray.keep(cheap, own, slot_of, true), own), "respray: with the cheap one on, the look has its own")
+	local other = table.clone(own); other[2] = 0xFB76CEB1
+	local kept, key = Respray.keep(other, own, slot_of, false)
+	check(same(kept, own) and key ~= nil, "respray: another paint waits until it's sure")
+	kept, key = Respray.keep(other, own, slot_of, true)
+	check(same(kept, other) and key == nil, "respray: and is the car's once it is")
+	check(same(Respray.keep(other, { 0xC1227D5B }, slot_of, false), other), "respray: a look that lost its paint takes the next one")
+	local extra = table.clone(own); table.insert(extra, 0x99)
+	kept, key = Respray.keep(extra, own, slot_of, false)
+	check(same(kept, extra) and key == nil, "respray: other parts don't wait")
+	local with = table.clone(own); table.insert(with, 0x77)
+	check(table.find(Respray.without(cheap, Respray.paint_of(with, slot_of) :: any, slot_of), 0x77) ~= nil, "respray: the livery it took off is kept too")
 end
 
 -- bringing back body parts after a repair
@@ -771,6 +859,17 @@ do
 	gone = true
 	run(0.1)
 	check(not refit.busy("car") and calls == 0, "refit: a car that's gone is dropped")
+end
+
+do -- one part a slot in a look
+	local Looks = require("../mod/scripts/lib/real_garages_looks")
+	local function slot_of(x: number): number return x // 100 end
+	local function same(a: { number }, b: { number }): boolean return table.concat(a, " ") == table.concat(b, " ") end
+	local none = function() return nil end
+	check(same(Looks.one_a_slot({ 101, 201, 301 }, slot_of, none), { 101, 201, 301 }), "looks: one a slot stays as it is")
+	check(same(Looks.one_a_slot({ 101, 102, 201 }, slot_of, function() return 101 end), { 101, 201 }), "looks: of two in a slot, the one that shows")
+	check(same(Looks.one_a_slot({ 101, 102, 201 }, slot_of, none), { 101, 201 }), "looks: neither shows, the one named first")
+	check(same(Looks.one_a_slot({ 1, 2, 101 }, slot_of, none), { 1, 2, 101 }), "looks: parts whose slot isn't known all stay")
 end
 
 print(string.format("%d passed, %d failed", passed, failed))

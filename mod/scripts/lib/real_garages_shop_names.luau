@@ -15,7 +15,34 @@ local name_cache: { [number]: string } = {}
 Names.SLOT_INFO = {} :: { [number]: { group: string, name: string } }
 for _, s in G.SLOTS do Names.SLOT_INFO[s[1]] = { group = s[2], name = s[3] } end
 
+-- Kerosene's "Engine Tune" changes nothing about the engine: all of it is grip and suspension (2026-12-25)
+Names.SETUP_SLOT = 0xFB1F80FF
+if Names.SLOT_INFO[Names.SETUP_SLOT] then Names.SLOT_INFO[Names.SETUP_SLOT].name = "Handling Setup" end
+
 Names.preset_label = {} :: { [number]: string } -- unnamed preset parts: "Preset Look N", set as the slot is built
+
+-- The setups a car takes, by kind and from mild to strong, numbered as this car has them ("Road Setup 2").
+local SETUPS: { { any } } = require("real_garages_setups")
+function Names.sort_setups(parts: { number }): { number }
+	local out = {}
+	for _, kind in SETUPS do
+		local n = 0
+		for _, x in kind[2] do
+			if table.find(parts, x) then
+				n += 1
+				Names.preset_label[x] = kind[1] .. " " .. n
+				table.insert(out, x)
+			end
+		end
+	end
+	for _, x in parts do if not table.find(out, x) then table.insert(out, x) end end
+	return out
+end
+
+-- No name anywhere: shown by its number.
+function Names.nameless(h: number): boolean
+	return string.sub(Names.part_name(h), 1, 5) == "Part "
+end
 
 function Names.part_name(h: number): string
 	if Names.preset_label[h] then return Names.preset_label[h] end
@@ -40,6 +67,34 @@ function Names.part_name(h: number): string
 	end
 	name_cache[h] = name
 	return name
+end
+
+-- What a part adds to the engine ("+20", "+10%"), or nil: nothing in the game's files says it does.
+local FX: { [string]: string } = require("real_garages_partfx")
+local gains: { [number]: string | false } = {} -- asked every frame, so each part is looked up once
+function Names.engine_gain(h: number): string?
+	local known = gains[h]
+	if known == nil then
+		known = false
+		local key = string.format("%08X", h)
+		for gain, parts in FX do
+			if string.find(parts, key, 1, true) then known = gain; break end
+		end
+		gains[h] = known
+	end
+	return known or nil
+end
+
+-- the line under a slot's parts: what the one you're on adds, and what the car has now
+function Names.gain_line(slot: any, item: number): string?
+	if slot.gains == nil then
+		slot.gains = false
+		for _, p in slot.parts do if Names.engine_gain(p) then slot.gains = true; break end end
+	end
+	if not slot.gains then return nil end
+	local now = if slot.original == 0 then "+0" else (Names.engine_gain(slot.original) or "+0")
+	local this = if item == 0 then "+0" else (Names.engine_gain(item) or "+0")
+	return if item == slot.original then "Engine " .. this .. ", fitted now." else string.format("Engine %s. Fitted now: %s.", this, now)
 end
 
 -- Names from the game (research, dev installs only): X on a part asks the game for its words two ways, its

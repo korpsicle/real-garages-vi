@@ -46,6 +46,9 @@ function Prices.price_of(s: any, slot: Parts.Slot, index: number): number
 	if s.free then return 0 end
 	local flat = Slots.armor_price[slot.parts[index] or 0]
 	if flat then return flat end
+	local wear = PRICES.wear[(slot :: any).place or ""]
+	if wear then return wear end
+	if slot.one_price then index = 1 end -- a color costs the same whatever its name starts with
 	local step = math.min(1 + PRICES.step * (index - 1), PRICES.step_max)
 	local p = slot_base(slot) * class_mult(s) * step
 	p = math.floor(p / 50 + 0.5) * 50
@@ -61,6 +64,10 @@ end
 
 function Prices.tracker_price(s: any): number
 	return if s.free then 0 else PRICES.tracker
+end
+
+function Prices.plate_price(s: any): number
+	return if s.free then 0 else PRICES.plate_text
 end
 
 -- a price on a menu row

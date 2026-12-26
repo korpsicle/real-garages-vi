@@ -124,6 +124,7 @@ local function kind_of(model: string): string?
 	return kinds[model]
 end
 
+-- only for versions up to 0.20.0-beta.3, which searched with it (--update-from)
 local function closest(x: number, y: number, z: number, r: number, model: any, flags: number): string
 	local best, best_d = NONE, r
 	for _, id in order do
@@ -169,6 +170,23 @@ N["PLAYER::GET_PLAYERS_LAST_VEHICLE"] = function() return last or NONE end
 N["CAMERA::IS_SCREEN_FADED_OUT"] = function() return world.fade end
 N["DLC::GET_IS_LOADING_SCREEN_ACTIVE"] = function() return false end
 N["VEHICLE::GET_CLOSEST_VEHICLE"] = closest
+-- the vehicle search: item sets, as the game hands them out. A set left behind is an error (the game has only so many).
+local sets: { [number]: { string } }, set_n, items = {}, 0, {} :: { string }
+world.open_sets = function(): number local n = 0; for _ in sets do n += 1 end; return n end
+N["ITEMSETS::CREATE_ITEMSET"] = function() set_n += 1; sets[set_n] = {}; return set_n end
+N["ITEMSETS::IS_ITEMSET_VALID"] = function(s) return sets[s] ~= nil end
+N["ITEMSETS::DESTROY_ITEMSET"] = function(s) sets[s] = nil end
+N["ITEMSETS::GET_ITEMSET_SIZE"] = function(s) return #sets[s] end
+N["ITEMSETS::GET_INDEXED_ITEM_IN_ITEMSET"] = function(i, s)
+	table.insert(items, sets[s][i + 1])
+	return #items
+end
+N["MISC::_GET_VEHICLE_FROM_INDEXED_ITEM"] = function(i) return items[i] end
+N["ENTITY::_GET_ENTITIES_NEAR_POINT"] = function(x, y, z, r, s, kind)
+	assert(kind == 2, "vehicles only")
+	for _, id in order do if id ~= me and dist(ents[id], x, y, z) <= r then table.insert(sets[s], id) end end
+	return #sets[s]
+end
 N["PED::GET_PED_NEARBY_VEHICLES"] = function(_, out)
 	local near, p = {}, ents[me]
 	for _, id in order do if id ~= me and #near < 60 and dist(ents[id], p.x, p.y, p.z) < 60 then table.insert(near, id) end end
@@ -255,6 +273,15 @@ N["VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS"] = function() return 1 end
 N["VEHICLE::_DOES_VEHICLE_HAVE_DOOR"] = function() return true end
 N["ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME"] = function(_, b) return if b % 5 == 0 then -1 else b % 40 end
 N["ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE"] = function(h, b) local e = ents[h]; return e.x + b % 3 - 1, e.y + b % 4 - 2, e.z + 0.3 end
+-- the driver, and whether he can be seen: Rafi's camera inside the car hides him (the count: that it was tried at all)
+local unseen: { [string]: boolean } = {}
+local went_inside = 0
+N["VEHICLE::GET_PED_IN_VEHICLE_SEAT"] = function(h, seat) return if h == inside and seat == -1 then me else NONE end
+N["ENTITY::IS_ENTITY_VISIBLE"] = function(h) return not unseen[h] end
+N["ENTITY::SET_ENTITY_VISIBLE"] = function(h, on)
+	if not on then went_inside += 1 end
+	unseen[h] = if on then nil else true
+end
 N["PED::SET_PED_INTO_VEHICLE"] = function(_, v) inside, last = v, v end
 N["PAD::IS_CONTROL_PRESSED"] = function(_, c) return pressed_actions[c] == true end
 N["MISC::_GET_PAUSE_STATE_FLAGS"] = function() return world.paused end
@@ -269,7 +296,8 @@ N["VEHICLE::_GET_CURRENT_MOD_ITEM_IN_SLOT_ON_VEHICLE"] = function(h, s) return e
 N["VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE"] = function(h, x) if x % 11 ~= 0 then ents[h].parts[slot_for(x)] = x end end
 N["VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE"] = function(h, x) local p = ents[h].parts; local s = slot_for(x); if p[s] == x then p[s] = nil end end
 N["VEHICLE::_GET_MOD_ITEMS_ON_VEHICLE"] = function(h, out) put_array(out, by_slot(ents[h])) end
-N["VEHICLE::_GET_MOD_SLOTS_FOR_VEHICLE"] = function(_, out) put_array(out, { SLOTS[1][1], SLOTS[2][1], 0x5FBD8E4D, 0xAABBCCDD }) end
+N["VEHICLE::_GET_MOD_SLOTS_FOR_VEHICLE"] = function(_, out) put_array(out, { SLOTS[1][1], SLOTS[2][1], 0x5FBD8E4D, 0xAABBCCDD,
+	0x805D8F10, 0x07BE9004, 0xEFB569F5, 0x170C3D78, 0xA239AC32 }) end
 N["VEHICLE::_GET_MOD_ITEMS_FOR_SLOT"] = function(_, s, _, out) put_array(out, shop_parts(s)) end
 local function apply_preset(h: string, p: number)
 	local e = ents[h]
@@ -324,8 +352,22 @@ local function from_script(name: string, p: any)
 		-- the story changes for good late in some runs: a new game
 		local id = if SEED % 3 == 1 and clock > 320 then "00000000DEADBEEF" elseif clock < 110 then "0000000000000000" else "1234567800000001"
 		table.insert(later, function() emit("rgvi.story", { id = id }) end)
+	elseif name == "rgvi.plate" then
+		table.insert(later, function() emit("rgvi.plate.done", { car = p.car, result = if #p.text > 7 then 0 else 1 }) end)
+	elseif name == "rgvi.plate.ask" then
+		table.insert(later, function() emit("rgvi.plate.text", { car = p.car, shown = "MARV 01", kept = "MARV 01" }) end)
 	elseif name == "rgvi.jammer.hello" then
 		table.insert(later, function() emit("rgvi.jammer.ready", { version = "1.0.0" }) end)
+	elseif name == "rgvi.perf.hello" then
+		table.insert(later, function() emit("rgvi.perf.ready", { version = "1.0.0", on = true }) end)
+	elseif name == "rgvi.perf.ask" then
+		-- numbers that change from one ask to the next, now and then none
+		local n = p.id
+		table.insert(later, function()
+			if n % 11 == 0 then emit("rgvi.perf.done", { id = n, ok = false }); return end
+			local function six(k: number): { number } return { 500 + k, 780 + k, 710 - k, 640 + k, 900, 0.3 } end
+			emit("rgvi.perf.done", { id = n, ok = true, now = six(n % 7), off = six(n % 5), stock = six(0), stock_off = if n % 2 == 0 then six(0) else nil })
+		end)
 	elseif name == "rgvi_phone.to_host" and plugin.host then
 		table.insert(later, function() emit("rgvi_phone.host", { t = "apps", list = { { id = "sunshine" } } }) end)
 	elseif name == "rgvi.create.preset" then
@@ -393,13 +435,21 @@ local ui_id = 1000
 local GAME_UI = { update = function() end, remove_blip = traced("ui.remove_blip"), close_all = traced("ui.close_all"),
 	map = { sprite = traced("ui.sprite", 5), style = traced("ui.style", function() ui_id += 1; return if SEED % 5 == 1 then nil else ui_id end) },
 	blip = traced("ui.blip", function() ui_id += 1; return ui_id end) }
-local kit_frames = 0
+local kit_frames, kit_pieces = 0, 0
+local function kit_piece(name: string, many: ((any) -> number)?): any
+	local f = traced(name)
+	return function(...) kit_pieces += if many then many((...)) else 1; return f(...) end
+end
+local function letters(s: string): number local _, spaces = string.gsub(s, " ", ""); return #s - spaces end
 local KIT = { GAME = {}, height = function() return 1080 end, width = function() return 1920 end, font_source = function() return if kit_frames > 30 then "game" else "kit" end,
-	cap_size = function(c) return c * 1.4 end, rect = traced("kit.rect"), line = traced("kit.line"), text = traced("kit.text"),
-	measure = function(s, z) return #s * z * 0.5 end, line_height = function(z) return z * 1.2 end, shape = traced("kit.shape"),
-	button_size = function(_, z) return z, z end, icon = traced("kit.icon"), count = function() return 100 end,
+	cap_size = function(c) return c * 1.4 end, rect = kit_piece("kit.rect"), line = kit_piece("kit.line"), text = kit_piece("kit.text", letters),
+	measure = function(s, z) return #s * z * 0.5 end, line_height = function(z) return z * 1.2 end, shape = kit_piece("kit.shape"),
+	button_size = function(_, z) return z, z end, icon = kit_piece("kit.icon"), count = function() return kit_pieces end,
 	backend = function() return if kit_frames < 3 then nil else "game" end,
-	begin_frame = function() kit_frames += 1 end, end_frame = function() end }
+	begin_frame = function() kit_frames += 1; kit_pieces = 0 end,
+	end_frame = function()
+		if not OLD_MODULES and kit_pieces > 390 then note_error(string.format("Rafi's menu drew %d pieces, 390 fit", kit_pieces)) end
+	end }
 
 local on_old = OLD_MODULES ~= nil -- (run.py --update-from) the scripts of the version before the update
 local scripts: { any } = {}
@@ -496,6 +546,7 @@ local function stop(why: string)
 	end
 end
 
+local SCAN_MAX, most_scanned = 40000, 0 -- characters gone through by gsub, match and the like in one frame (run.py); the rest is for loops and calls
 local function tick(dt: number)
 	clock += dt
 	local now = later
@@ -503,8 +554,11 @@ local function tick(dt: number)
 	for _, f in now do f() end
 	for _, s in scripts do
 		for _, f in s.ticks do
+			SCANNED = 0
 			local ok, err = pcall(f, dt)
 			if not ok then note_error("tick: " .. tostring(err)) end
+			most_scanned = math.max(most_scanned, SCANNED)
+			if SCANNED > SCAN_MAX then note_error("one frame scanned over " .. SCAN_MAX .. " characters: VISE stops a script at 120,000 steps") end
 		end
 		for _, f in s.hud do
 			local ok, err = pcall(f)
@@ -712,6 +766,7 @@ local function rafi(pages: number)
 	elseif how == 3 then save.gen = (save.gen :: number) + 1; wait(60)
 	else keys[BACK] = true; wait(14); let_go(); wait(40) end
 	let_go()
+	if not in_shop() and unseen[me] then note_error("after Rafi's the player is still hidden (way out " .. how .. ")") end
 end
 
 local function find_model(name: string): string
@@ -824,7 +879,9 @@ for n = 1, 5 do
 	local Live = if n == 5 and SEED % 3 ~= 0 and not on_old then scripts[1].req("real_garages_live") else nil
 	local function spent(): number
 		local all = 0
-		for _, r in (if Live.state then Live.state.receipts else {}) do all += r.spent end
+		for _, r in (if Live.state then Live.state.receipts else {}) do
+			if not (SEED % 3 == 1 and r.spent == 7000) then all += r.spent end -- (make_old's receipts can come over during the visit: no sale)
+		end
 		return all
 	end
 	local before, room = if Live then spent() else 0, if Live then Live.records.room else nil
@@ -975,6 +1032,46 @@ for i = 1, TICKS do
 		end
 	end
 end
+-- The app's calls all at once: the game was paused with the app open, which asks for its status every 1.5 s (2026-12-24: the script was
+-- stopped for good, with a delivery under way). Many vehicles, every message Marv has, a delivery asked for among them.
+if not on_old then
+	trace("== a pile of calls")
+	for _ = 1, 60 do if not in_shop() then break end; keys[BACK] = true; tick(0.12); let_go(); tick(0.12) end
+	inside = nil
+	off()
+	local req = scripts[1].req
+	local Live, Core, Msgs, texts = req("real_garages_live"), req("real_garages_core"), req("real_garages_messages"), req("real_garages_marvtexts")
+	Live.delivery, Live.job, Live.garage_hold = nil, nil, nil
+	world.wanted = 0
+	local s = Core.new()
+	s.llc, s.driver, s.next = true, true, 100
+	for _, l in Data.lots do s.lots[l.id] = true end
+	for i = 1, 14 do table.insert(s.cars, { id = i, model = find_model(pick({ "zorrusso", "granger", "buffalo", "stanier" })), lot = Data.lots[1].id, slot = i, state = "parked" }) end
+	for _, id in { "house", "free_car", "pitch", "llc", "first_lot", "driver", "driver_hired", "rafi_garage", "fleet5", "armed_fighter", "armed_attack", "armed_gunship" } do
+		table.insert(s.msgs, { id = id, read = "r", param = if id == "first_lot" then Data.lots[1].id else "Comet (1988)" })
+	end
+	for _, l in Data.lots do table.insert(s.msgs, { id = "full_" .. l.id, read = "r" }) end
+	Live.state = s
+	wait(2)
+	local got: { [number]: any } = {}
+	local heard = function(m) got[m.id] = m end
+	listeners["rgvi_phone.reply"] = listeners["rgvi_phone.reply"] or {}
+	table.insert(listeners["rgvi_phone.reply"], heard)
+	local function ask(id: number, fn: string, a: any) emit("rgvi_phone.call", { id = id, app = "sunshine", fn = fn, args = { a } }) end
+	for i = 1, 25 do ask(9000 + i, "ssr.status") end
+	ask(9100, "ssr.deliver", 3)
+	for i = 1, 25 do ask(9200 + i, "ssr.status") end
+	most_scanned = 0
+	wait(4)
+	print("PILE most characters scanned in a frame: " .. most_scanned)
+	if not (got[9100] and got[9100].ok) then note_error("a pile of calls: the delivery wasn't taken: " .. tostring(got[9100] and got[9100].v)) end
+	if not (Live.delivery and Live.delivery.id == 3) then note_error("a pile of calls: nothing is on its way") end
+	-- the page gives up on a call after 5 s, so the last four are the ones it still waits for
+	for i = 22, 25 do if not (got[9200 + i] and got[9200 + i].ok and got[9200 + i].v.open) then note_error("a pile of calls: a status wasn't answered") end end
+	if got[9200 + 25] and not string.find(table.concat(got[9200 + 25].v.cars), '"coming":', 1, true) then note_error("a pile of calls: a status from before the delivery") end
+	table.remove(listeners["rgvi_phone.reply"], table.find(listeners["rgvi_phone.reply"], heard))
+	wait(20)
+end
 stop("shutdown")
 stop("reload")
 -- other mods took every name VISE has for the save: closed, with the reason, and nothing breaks
@@ -986,6 +1083,9 @@ if not on_old then
 	if Live.state or not string.find(Live.closed, "Other mods", 1, true) then note_error("no name left in the save, and it doesn't say so") end
 	stop("shutdown")
 end
+-- the vehicle search: every item set given back, and never the game's own search (it hangs the game)
+if world.open_sets() > 0 then note_error(world.open_sets() .. " item sets left behind") end
+if counts["VEHICLE::GET_CLOSEST_VEHICLE"] and OLD_MODULES == nil then note_error("GET_CLOSEST_VEHICLE was called") end
 if #lines > 0 then print(table.concat(lines, "\n")) end
 for e, n in errors do print("ERROR " .. n .. "x " .. e) end
-print(string.format("END seed %d: %d calls traced, %d app answers", SEED, total, replies))
+print(string.format("END seed %d: %d calls traced, %d app answers, %d times inside a car", SEED, total, replies, went_inside))

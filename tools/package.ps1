@@ -1,5 +1,5 @@
 # Builds the release zip: dist/real-garages-vi-<version>.zip, with scripts/ (what goes into the game's VISE scripts
-# folder; the dev tools app is in dev/, outside it), plugins/rgvi-jammer.asi, plugins/rgvi-loadout.asi, plugins/rgvi-phone.asi with rgvi-phone/, plugins/real-garages-vi.ini, README.md, LICENSE and third_party/.
+# folder; the dev tools app is in dev/, outside it), plugins/rgvi-jammer.asi, plugins/rgvi-loadout.asi, plugins/rgvi-perf.asi, plugins/rgvi-phone.asi with rgvi-phone/, plugins/real-garages-vi.ini, README.md, LICENSE and third_party/.
 #   powershell -File tools/package.ps1
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -16,7 +16,7 @@ New-Item -ItemType Directory -Force (Join-Path $stage 'scripts') | Out-Null
 Copy-Item -Path (Join-Path $root 'mod\scripts\*') -Destination (Join-Path $stage 'scripts') -Recurse
 # The plugins: Rafi's tracker jammer (0.11.0) and the trunk Loadout and new-car builds (0.12.0, 0.13.0). Build them first with plugin\build.cmd
 New-Item -ItemType Directory -Force (Join-Path $stage 'plugins') | Out-Null
-foreach ($p in @(@('rgvi-jammer.asi', 'rgvi_jammer.cpp'), @('rgvi-loadout.asi', 'rgvi_loadout.cpp'), @('rgvi-phone.asi', 'rgvi_phone.c'))) {
+foreach ($p in @(@('rgvi-jammer.asi', 'rgvi_jammer.cpp'), @('rgvi-loadout.asi', 'rgvi_loadout.cpp'), @('rgvi-perf.asi', 'rgvi_perf.cpp'), @('rgvi-phone.asi', 'rgvi_phone.c'))) {
 	$asi = Join-Path $root "plugin\build\$($p[0])"
 	if (-not (Test-Path $asi)) { throw "plugin\build\$($p[0]) is missing: run plugin\build.cmd first" }
 	if ((Get-Item $asi).LastWriteTime -lt (Get-Item (Join-Path $root "plugin\$($p[1])")).LastWriteTime) {

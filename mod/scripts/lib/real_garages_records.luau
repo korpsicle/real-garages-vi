@@ -14,6 +14,7 @@
 --   4  Marv's messages, and which of his texts he has sent
 --   5  the Spending list
 --   6  Rafi's receipts for cars that aren't Sunshine's
+--   7  the license plates with a text of their own, by the vehicle's number (its place changes when an older version takes one away)
 --
 -- WHAT A PART SAYS NEVER CHANGES: something new gets a part of its own, with the next number. A version that doesn't know a part writes it
 -- back as it was, unless its number is 128 or more: that means the save makes no sense without it, and then an older version
@@ -37,7 +38,8 @@ Records.NEWER = "they're from a newer version of the mod"
 Records.FULL = "Sunshine's records are full."
 Records.TAKEN = "No save space left: other mods use it."
 
-local COMPANY, CARS, LOOKS, MAIL, SPENDING, OTHERS = 1, 2, 3, 4, 5, 6
+local COMPANY, CARS, LOOKS, MAIL, SPENDING, OTHERS, PLATES = 1, 2, 3, 4, 5, 6, 7
+local LETTERS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" -- of a plate, 6 bits each
 local MUST_KNOW = 128
 local READ = { r = 0, u = 1, s = 2 }
 local HAS_READ = { [0] = "r", "u", "s" }
@@ -335,6 +337,37 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 		end
 	end
 
+	-- nil when there are none
+	local function plates(s: any): string?
+		local w, list = Bits.writer(), {}
+		for _, c in s.cars do
+			if c.plate and #c.plate <= 8 and string.match(c.plate, "^[A-Z0-9 ]+$") then table.insert(list, c) end
+		end
+		if #list == 0 then return nil end
+		num(w, #list)
+		local last = 0
+		for _, c in list do
+			Bits.int(w, c.id - last - 1)
+			last = c.id
+			put(w, 3, #c.plate - 1)
+			for i = 1, #c.plate do put(w, 6, (string.find(LETTERS, string.sub(c.plate, i, i), 1, true) :: number) - 1) end
+		end
+		return Bits.text(w)
+	end
+	local function get_plates(text: string, s: any)
+		local r, by_id, last = Bits.reader(text), {}, 0
+		for _, c in s.cars do by_id[c.id] = c end
+		for _ = 1, Bits.get_num(r) do
+			last += 1 + Bits.get_int(r)
+			local out = {}
+			for i = 1, Bits.get(r, 3) + 1 do
+				local at = Bits.get(r, 6) + 1
+				out[i] = string.sub(LETTERS, at, at)
+			end
+			if by_id[last] then by_id[last].plate = table.concat(out) end
+		end
+	end
+
 	-- The looks -----------------------------------------------------------------------------------------------------
 	local items: { [string]: any } = {} -- the parts of a look, as asked for; false: it's there but can't be made out
 	local bodies: { [string]: string } = {} -- the same, packed
@@ -449,7 +482,7 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 		while at < #text do
 			local kind, n = buffer.readu8(b, at), buffer.readu16(b, at + 1)
 			local body = buffer.readstring(b, at + 3, n)
-			if kind >= COMPANY and kind <= OTHERS then parts[kind] = body
+			if kind >= COMPANY and kind <= PLATES then parts[kind] = body
 			elseif kind >= MUST_KNOW then error(Records.NEWER, 0)
 			else
 				s.extra = s.extra or {}
@@ -470,6 +503,7 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 		get_mail(parts[MAIL], s)
 		get_spending(parts[SPENDING], s)
 		if parts[OTHERS] then get_others(parts[OTHERS], s) end
+		if parts[PLATES] then get_plates(parts[PLATES], s) end
 		return s
 	end
 
@@ -529,7 +563,7 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 	local function plan(gen: number, s: any, spare: number): (any, any, any, any)
 		local lots = lots_of(s)
 		local car_part, list = cars(s, lots)
-		local parts: { [number]: string? } = { [COMPANY] = company(s, lots), [CARS] = car_part, [MAIL] = mail(s), [SPENDING] = spending(s), [OTHERS] = others(s) }
+		local parts: { [number]: string? } = { [COMPANY] = company(s, lots), [CARS] = car_part, [MAIL] = mail(s), [SPENDING] = spending(s), [OTHERS] = others(s), [PLATES] = plates(s) }
 		for _, p in pages do p.add = nil end
 
 		-- how big it gets with every look in it
@@ -624,7 +658,7 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 		for i, p in pages do for id in p.looks do if want[id] then count = math.max(count, i); break end end end
 		parts[LOOKS] = looks_part(list, inside, count)
 		local whole = {}
-		for kind = COMPANY, OTHERS do
+		for kind = COMPANY, PLATES do
 			if parts[kind] then table.insert(whole, string.pack("<BI2", kind, #(parts[kind] :: string)) .. parts[kind] :: string) end
 		end
 		for _, x in s.extra or {} do table.insert(whole, string.pack("<BI2", x[1], #x[2]) .. x[2]) end

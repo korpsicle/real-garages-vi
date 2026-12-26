@@ -14,7 +14,7 @@ end
 
 Now.INFO_EVERY_S = 0.5 -- how often the bay and the car's papers are asked for while driving around
 
-export type Row = { text: string, right: string?, tick: boolean?, dim: boolean?, standout: boolean? }
+export type Row = { text: string, right: string?, tick: boolean?, dim: boolean?, standout: boolean?, swatch: { number }?, panel: any, open: any, list: any, only: any, crumb: string?, rest: boolean?, all_back: any, wear: any, level: number?, old_paint: boolean?, service: string? }
 
 Now.shop = nil :: any -- open: { car, model, groups, slots, level, ... }
 Now.toast = nil :: { text: string, t: number }?

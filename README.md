@@ -53,8 +53,9 @@ cars the game's own mod shops turn away. It's marked on the map from the start. 
 right (G on a keyboard), and he takes the car up to the roof of the car park nearby to work on it in good light.
 Orbit and zoom the camera, preview any part on any car, and buy parts for a car that's registered (with Sunshine
 or the game). Parts are priced by slot and the car's class, never over $10,000 each (armor aside). Rafi keeps a book per car,
-and **Back to Factory Look** gives back everything spent on it, for when a paint or a preset look has made a mess.
-Also: repairs, and the parts the game's shop lists leave out (a Mule's truck beds).
+and **Back to Factory Look** (in Rafi's Services) gives back everything spent on it, for when a paint or a preset look has made a mess.
+Also: a paint shop with two-tone and wheels, how worn the car looks, a chart of what a part does to its performance, repairs, and
+the parts the game's shop lists leave out (a Mule's truck beds).
 
 **Settings** are in `real-garages-vi.ini`, in VISE's `plugins` folder, for players who don't mind the balance. Both are off
 (`no`); change one to `yes` and restart the game:
@@ -86,7 +87,7 @@ built the way the game builds them, on the same papers, in a few seconds.
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.20.0-beta.3. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.20.0-beta.4. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -110,6 +111,7 @@ You don't need phone-kit any more. If you have it for other phone apps, keep it:
      other second-kit presets. Without it Rafi can't build those and gives your money back, and the game may put a copy
      beside a vehicle you left.
    - `rgvi-jammer.asi` is Rafi's tracker jammer.
+   - `rgvi-perf.asi` shows at Rafi's what a part does to the vehicle's performance. Without it there's no performance panel.
 4. Updating from 0.16.0 or older? Step 2 also switches off the old Sunshine app in phone-kit's folder: say yes to replacing
    its `app.json`. Your other phone-kit apps aren't touched.
 5. Start the game. Open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
@@ -123,7 +125,7 @@ Delete these from the `scripts` folder:
 - `real_garages.luau`, `real_garages_garage.luau` and `real_garages_phone.luau`
 - `lib\real_garages_*.luau`
 - the `real_garages_phone` folder, and `phone_kit\apps\sunshine` (only that folder: the rest of `phone_kit` is phone-kit's)
-- `rgvi-jammer.asi`, `rgvi-loadout.asi`, `rgvi-phone.asi`, the `rgvi-phone` folder and `real-garages-vi.ini` from the `plugins` folder
+- `rgvi-jammer.asi`, `rgvi-loadout.asi`, `rgvi-perf.asi`, `rgvi-phone.asi`, the `rgvi-phone` folder and `real-garages-vi.ini` from the `plugins` folder
 - `.data\real_garages.json` and `.data\real_garages_garage.json` (paint, parts and Rafi's book from before 0.20: your saves
   have their own since), only if you won't reinstall
 
@@ -215,6 +217,28 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
+- **0.20.0-beta.4:** A big one for Rafi's Garage. Copy the `plugins` folder too: `rgvi-perf.asi` is new.
+  - **Rafi's Services**, the first row of his menu: removing a tracker, repairs, restoring and Back to Factory Look on one page.
+  - **Wear, both ways:** set how worn the paintwork, body panels, engine, exhaust, wheels, tires and interior look, from Like New to Worn Out, one at a time or the whole car, on every place the vehicle has. Restore Everything
+    fixes whatever is worn. $50 to $200 a place, about what the game's shops take, for any class of car.
+  - **The cheap respray is only a disguise:** your own paint comes back when you load a save, or right away with Rafi's Restore Paint. The game forgets it after a load.
+  - **A paint shop** by what you're painting: Whole Car, Body, Two-Tone, Accent, Wheels, and Livery & Stickers. The game's 250 named colors in families from light to dark, with swatches; a finish
+    for each paint; a shift color when the finish shows one; and you pick which panels are in the second and third paint.
+  - **Wheel colors** are in the paint shop: color, finish, color layout and brake calipers.
+  - **A performance chart** with the game's own numbers: speed, acceleration, braking, handling on and off road, and armor, and what the part, preset or Race Prep you're looking at changes.
+  - **The camera goes inside the car** for the interior, steering wheel, seats and other parts in there. Look around with the right stick.
+  - **Part names from the game's own text:** 3,979 parts that only had a number now have a name, most of them whole builds (Muscle, Off-Road, Lowrider...), and 56 have a better one. 27,277 parts are named in all.
+  - **Every part that fits:** Rafi sells everything your vehicle can take, not only what the game's shops have: pistons, camshafts, roll cages, seats, interior props, hundreds of center caps and stickers, and a lot more. Left and right skip 10 rows on a long page.
+  - **Pages that make sense:** the last nameless pages have names (Mirrors, Side Steps, Front Mudguard, Forks...). "Engine Tune" is now Handling Setup, with Road, Off-Road, All-Round and Loose setups. Livery Layer 2 says when it needs another livery first.
+  - **Take things off:** No Mirrors on cars and motorcycles, and No Plate Holder on motorcycles: bracket, plate and rear turn signals gone, for a clean tail.
+  - **Custom plates:** your own text on the license plate, up to 8 letters and digits, for $500. On vehicles registered with Sunshine, not on those registered the game's own way.
+  - **The car settles** after every change, so you see how new tires, a ride height or a preset makes it sit.
+  - A part a preset brought shows on its own page, also when the game's shop never lists it. You can rev on the Exhaust Flames page, and the camera goes to the wheels and under the hood on the wear pages.
+  - Fixed at Rafi's: tires, paints and Race Prep you only looked at stayed on the car. Browsing finishes could lock a car's paint until it lost its color. Paint bought there could be gone after a load. Buying two
+    things quickly undid the first. A panel taken out of a second paint goes back to what it had, black plastic included. Parts wrongly marked WON'T FIT. Long notices lost their last letters.
+  - Fixed: a car built from a preset could come back with a different part in its engine bay after a load.
+  - Fixed: the game could freeze and close right after loading a save. Sunshine could stop working (no lots, vehicles or deliveries) after you asked for a delivery. A paint you only
+    looked at in the game's own shop could be saved as your car's.
 - **0.20.0-beta.3:** Every save now keeps all of its own records: vehicles with their paint and parts, lots, Marv's messages and Rafi's book. Before, paint and parts were in one
   file for all your playthroughs, and with several of them and many cars some builds could get lost. Your saves come over by themselves when you load them.
   Once you've saved with this version, older ones can't read that save's records: keep a copy of your saves if you may want to go back.
@@ -232,7 +256,7 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
   again (since 0.15.1). If the app can't start, Sunshine now says why: VISE is out of date, or files are missing.
 - **0.17.1:** Rafi's menu always shows. With VISE 0.9.0 or later, frame generation on and no plugin like Kerosene, his shop could open with no
   menu and no way out. The game itself now draws the menu, in its own font and button icons. The shop also works more like the
-  game's: the camera goes to the part you're browsing, the hood opens and you can rev on engine and transmission parts, and
+  game's: the camera goes to the part you're browsing, the hood opens and you can rev on engine and transmission parts (and on exhausts), the trunk opens for cargo, and
   holding B leaves from any page. Browsing lights turns it to night with your lights on, roof lights included. Visits no longer
   move the clock ahead, which could cost you gains in the fitness app, and a visit after midnight no longer brings back the
   driver's free runs.
@@ -279,7 +303,7 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
   its own registered car (the game has no script call for them). Boats and aircraft have no trunk.
 - **0.11.0:** stolen cars and trackers. Marv won't register a car that still has a tracker; the Sunshine app shows
   it in bold, with the tracker's icon (red for an advanced tracker, yellow for a standard one). Rafi takes it out
-  for $1,500 (Remove Tracker, at the top of his menu when the car has one). Near Rafi's Garage, a tracker is jammed
+  for $1,500 (Remove Tracker, under Rafi's Services). Near Rafi's Garage, a tracker is jammed
   as at Randy's: the icon goes grey and it can't call it in until you pull away. The jammer is a small plugin,
   `rgvi-jammer.asi`, that answers the game's own jam check for Rafi's (the game has no script call for it). You can
   also register a car at Rafi's (Register with Sunshine, at the top of his menu): pick one of your lots with a free

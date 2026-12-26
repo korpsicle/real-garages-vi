@@ -271,14 +271,19 @@ function Messages.settles(id: string, ctx: Ctx): { string }
 	return out
 end
 
+-- gsub costs a step of VISE's 120,000 a frame for every character it goes through, a plain find costs none: look first.
+function Messages.put(text: string, what: string, with: string): string
+	if not string.find(text, what, 1, true) then return text end
+	return (string.gsub(text, what, function() return with end))
+end
+
 local function fill(text: string, param: string?, lot: any?, ctx: Ctx?): string
-	text = string.gsub(text, "{price}", function() return (ctx and ctx.driver_price) or "a fee" end)
-	local name = (lot and lot.name) or param or ""
-	text = string.gsub(text, "{lot}", function() return name end)
-	text = string.gsub(text, "{id}", function() return (lot and lot.id) or "" end)
-	text = string.gsub(text, "{car}", function() return param or "vehicle" end)
-	text = string.gsub(text, "{blurb}", function() return (lot and lot.blurb) or "" end)
-	text = string.gsub(text, "  +", " ")
+	text = Messages.put(text, "{price}", (ctx and ctx.driver_price) or "a fee")
+	text = Messages.put(text, "{lot}", (lot and lot.name) or param or "")
+	text = Messages.put(text, "{id}", (lot and lot.id) or "")
+	text = Messages.put(text, "{car}", param or "vehicle")
+	text = Messages.put(text, "{blurb}", (lot and lot.blurb) or "")
+	if string.find(text, "  ", 1, true) then text = string.gsub(text, "  +", " ") end
 	return text
 end
 

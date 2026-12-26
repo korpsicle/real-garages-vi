@@ -36,6 +36,25 @@ function Sunshine.tell_marv(what: string, h: string)
 	if vise.exports.has("real_garages.tell_marv") then pcall(vise.exports.call, "real_garages.tell_marv", what, h) end
 end
 
+-- The paint under a cheap respray, or nil when it isn't known
+function Sunshine.old_paint(h: string): { number }?
+	if not vise.exports.has("real_garages.old_paint") then return nil end
+	local ok, list = pcall(vise.exports.call, "real_garages.old_paint", h)
+	return if ok and type(list) == "table" and #list > 0 then list else nil
+end
+
+-- The text of its own on the car's license plate, and a new one (nil: none any more): true when it's in the save
+function Sunshine.plate(h: string): string?
+	if not vise.exports.has("real_garages.plate") then return nil end
+	local ok, text = pcall(vise.exports.call, "real_garages.plate", h)
+	return if ok and type(text) == "string" then text else nil
+end
+function Sunshine.set_plate(h: string, text: string?): boolean
+	if not vise.exports.has("real_garages.set_plate") then return false end
+	local ok, done = pcall(vise.exports.call, "real_garages.set_plate", h, text)
+	return ok and done == true
+end
+
 -- Whether the save can take what's bought next (sunshine: the car is one of Marv's, so its parts are kept there too)
 function Sunshine.room(sunshine: boolean): boolean
 	if not vise.exports.has("real_garages.room") then return true end

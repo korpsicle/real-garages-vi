@@ -25,4 +25,12 @@ Notes
 - Custom rows always go last in both lists (seen in game, 2026-12-22; `append_phone_messenger_row` and
   `update_phone_contacts` in VISE's `game_ui.cpp`). The game's Contacts script picks by position in its own list, so they
   can't be sorted in from a script.
-- `phone.app_dot` (the tile's unread dot) works only for the script that added the tile: phone-kit, not us.
+- `phone.app_dot` (the tile's unread dot) works only for the script that added the tile: us, since 0.17.0. Not used yet.
+
+## When VISE refuses the tile (read in VISE 0.9.10's source, 2026-12-24)
+- `app_add` answers `not_supported` for our tile in two cases: one of VISE's 14 phone functions doesn't have the expected bytes at startup (another mod
+  changed it first, or another game build), or our icon is loaded and the picture override isn't ready. Asking again later doesn't help.
+- The 14 are the same from 0.7.0 to 0.9.10, so updating VISE shouldn't help the first case.
+- In `vise.log`: `game ui surfaces` says `phone=ready (verified 14 of 14)` and `pictures=... override=ready` when all is well. Also look at `matched target image`,
+  `loaded plugin`, and whether phone-kit's own tile was refused too.
+- phone-kit's `app.json: missing field label` is harmless: it's our file that switches 0.16.0's app off (DESIGN.md, "Phone app").

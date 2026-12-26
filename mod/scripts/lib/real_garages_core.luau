@@ -10,6 +10,7 @@ local Core = {}
 export type Car = { id: number, model: string, lot: string, slot: number, state: string, look: string?,
 	eng: number?, body: number?, ver: number?,
 	used: number?, -- while out: the higher, the more recently it was used (nil: before all that have one)
+	plate: string?, -- the text on its license plate, bought at Rafi's: A-Z, 0-9 and spaces, 8 at most
 	pos: { number }? } -- while out and left standing: x, y, z, heading
 -- health 0-100; nil is undamaged. ver: the preset it was made into
 export type Msg = { id: string, read: string, param: string?, lot: string? }
@@ -40,7 +41,7 @@ function Core.copy(s: State): State
 	for id, v in s.lots do t.lots[id] = v end
 	for _, c in s.cars do
 		table.insert(t.cars, { id = c.id, model = c.model, lot = c.lot, slot = c.slot, state = c.state, look = c.look,
-			eng = c.eng, body = c.body, ver = c.ver, used = c.used, pos = if c.pos then table.clone(c.pos) else nil })
+			eng = c.eng, body = c.body, ver = c.ver, plate = c.plate, used = c.used, pos = if c.pos then table.clone(c.pos) else nil })
 	end
 	for _, m in s.msgs do table.insert(t.msgs, { id = m.id, read = m.read, param = m.param, lot = m.lot }) end
 	for n in s.said do t.said[n] = true end
@@ -154,11 +155,21 @@ end
 -- JSON text for a plain value (tables of strings, numbers, booleans; a table with [1] is a list, an empty one {}).
 -- The app's status goes out with its big lists packed as text: VISE counts every value in an event (512 at most),
 -- and 13 vehicles with their fields went over (2026-12-18). One text is one value, up to 16 KiB.
+-- Each text is kept as it went out: gsub costs a step of VISE's 120,000 a frame for every character, and the app's status is
+-- mostly the same names and messages every time (2026-12-24).
+local JSON_KEEP = 1000
+local json_kept: { [string]: string }, json_n = {}, 0
 local function json_str(x: string): string
-	return '"' .. string.gsub(x, '[%c"\\]', function(ch)
+	local kept = json_kept[x]
+	if kept then return kept end
+	local out = '"' .. string.gsub(x, '[%c"\\]', function(ch)
 		if ch == '"' then return '\\"' elseif ch == "\\" then return "\\\\" elseif ch == "\n" then return "\\n" end
 		return string.format("\\u%04x", string.byte(ch))
 	end) .. '"'
+	if json_n >= JSON_KEEP then json_kept, json_n = {}, 0 end
+	json_kept[x] = out
+	json_n += 1
+	return out
 end
 
 function Core.json(v: any): string
@@ -381,7 +392,11 @@ end
 -- slots: the ones looked at, what's on each and what was tried. gone: what Back to Factory Look took off. built: what the
 -- last preset or factory look bought put on. never: trackers. A part of the build is never left out for having been taken
 -- off before it, in this visit or an earlier one: a car came back from a load without them (2026-12-23).
-function Core.visit_parts(slots: { any }, gone: { number }, built: { [number]: boolean }, never: { number }): ({ number }, { number })
+-- own: every part that became the car's own in this visit, also what a bundle brought: a paint's color, finish and shift,
+-- looked at in an earlier visit, stayed left out and a load lost the paint (user, 2026-12-25). sure: what a bundle bought
+-- a moment ago brings, on the car yet or not.
+function Core.visit_parts(slots: { any }, gone: { number }, built: { [number]: boolean }, never: { number },
+	own: { [number]: boolean }?, sure: { number }?): ({ number }, { number })
 	local skipped, kept, out = {}, {}, {}
 	local function skip(x: number)
 		if not out[x] then out[x] = true; table.insert(skipped, x) end
@@ -390,8 +405,11 @@ function Core.visit_parts(slots: { any }, gone: { number }, built: { [number]: b
 		for x in slot.tried do if x ~= slot.on then skip(x) end end
 	end
 	for _, x in never do skip(x) end
+	local mine: { [number]: boolean } = own or {}
 	for x in built do if not out[x] then table.insert(kept, x) end end
-	for _, x in gone do if not built[x] then skip(x) end end
+	for x in mine do if not out[x] then table.insert(kept, x) end end
+	for _, x in sure or {} do table.insert(kept, x) end -- (what's kept wins over what's left out: garage_hold)
+	for _, x in gone do if not built[x] and not mine[x] then skip(x) end end
 	for _, slot in slots do if slot.on ~= 0 then table.insert(kept, slot.on) end end
 	return skipped, kept
 end

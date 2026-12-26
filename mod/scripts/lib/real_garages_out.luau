@@ -89,9 +89,9 @@ function Out.tick_out(c: Core.Car, r: Live.Run, inside: string?, dt: number)
 		r.gone_t = (r.gone_t or 0) + dt
 		-- twice a second, and a boat or an aircraft only from nearby: their search has faulted in the game
 		r.search_t = (r.search_t or 0) - dt
-		if was and (r.search_t :: number) <= 0 and (not Facts.search(c.model) or G.dist(px, py, pz, was[1], was[2], was[3]) < STAND_NEAR_M * 1.5) then
+		if was and (r.search_t :: number) <= 0 and (not Facts.is_craft(c.model) or G.dist(px, py, pz, was[1], was[2], was[3]) < STAND_NEAR_M * 1.5) then
 			r.search_t = 0.5
-			local v = G.car_at(was[1], was[2], was[3], if boat then 25.0 else 10.0, c.model, Facts.search(c.model))
+			local v = G.car_at(was[1], was[2], was[3], if boat then 25.0 else 10.0, c.model)
 			if v and ours(v) then
 				r.car, r.found = v, true
 				G.guard(v, false) -- the run before may have left it on
@@ -122,8 +122,10 @@ function Out.tick_out(c: Core.Car, r: Live.Run, inside: string?, dt: number)
 			r.look_t += dt
 			-- in Rafi's bay parts on show aren't bought yet; a wreck has lost some of its own
 			if r.look_t >= Out.LOOK_EVERY_S and Live.garage_hold ~= inside and not G.wrecked(inside) then
-				r.look_t = 0
-				if Books.update_look(c, inside) then Books.commit(Live.state :: Core.State) end
+				local changed = Books.update_look(c, inside, r.from_rafi)
+				r.from_rafi = nil
+				r.look_t = if Books.paint_waits(inside) then Out.LOOK_EVERY_S - 2 else 0
+				if changed then Books.commit(Live.state :: Core.State) end
 			end
 		else
 			r.other = true
@@ -219,7 +221,7 @@ function Out.tick_out(c: Core.Car, r: Live.Run, inside: string?, dt: number)
 			r.copy, r.car, r.theirs, r.stopped = h, nil, false, false
 			G.claim(h)
 			if boat then G.anchor(h, true) end
-			Books.update_look(c, h)
+			Books.update_look(c, h, true)
 			Out.note_out(c, r, h)
 			Books.commit(Live.state :: Core.State)
 			Live.say(string.format("%s %s at %s, %s (engine %d%%, body %d%%)", Facts.car_title(c),
@@ -240,7 +242,7 @@ function Out.tick_out(c: Core.Car, r: Live.Run, inside: string?, dt: number)
 	local may = Parked.may_make(c, r, d, STAND_NEAR_M, dt)
 	local wait = if Live.keeps and not r.seen then UNSEEN_S else Parked.GONE_S
 	if not may or (r.gone_t or 0) < wait or r.stopped or Live.job or Live.delivery or (c.eng == 0 and c.body == 0) then return end
-	if d < 5 or G.any_car_at(p[1], p[2], p[3], Facts.clearance(c.model), Facts.search(c.model)) then return end
+	if d < 5 or G.any_car_at(p[1], p[2], p[3], Facts.clearance(c.model)) then return end
 	G.request_model(c.model)
 	Live.job = { id = c.id, phase = "load", t = 0, model = c.model, x = p[1], y = p[2],
 		z = if boat then (G.water_z(p[1], p[2], p[3]) or p[3]) else p[3], h = p[4] or 0, stand = true }

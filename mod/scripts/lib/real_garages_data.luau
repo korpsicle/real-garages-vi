@@ -3,7 +3,7 @@
 -- ENTITY::GET_ENTITY_HEADING returns on 1.0.2.1).
 
 return {
-	version = "0.20.0-beta.3", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.20.0-beta.4", -- keep in step with the repo's VERSION file and the app's footer
 	-- The VISE our plugins need: VISE_ABI_MINOR in the SDK they're built with (..\VISE\sdk\include\vise.h), and the first VISE
 	-- release that has it. An older VISE refuses all three. Change both, and the README, when building with a newer SDK.
 	vise_abi_minor = 8,
@@ -64,12 +64,18 @@ return {
 		prices = {
 			cap = 10000, default = 750, step = 0.08, step_max = 1.6, repair = 300,
 			tracker = 1500, -- Remove Tracker: out for good (near Rafi's it's only jammed)
+			plate_text = 500, -- Custom Plate: a text of your own, the same on any vehicle
 			preset = 4000, standout = 6000, -- a whole preset build, and a named one (a standout), times the class
 			-- Armor (only with armored_vehicles=yes): flat, no class and no cap. The game's shops don't sell it, and it's strong
 			-- (user, 2026-12-22). body: levels 1 to 4.
 			armor = { body = { 110000, 125000, 140000, 150000 }, tires = 150000, glass = 150000 },
+			-- how worn a place looks, better or worse, and the paint under a cheap respray: flat, about what the game's shops take
+			-- (user, 2026-12-25: bodywork $200, engine with exhaust $50, wheels $100, interior $100)
+			wear = { ["Paintwork"] = 200, ["Body Panels"] = 200, ["Engine"] = 50, ["Exhaust"] = 50, ["Wheels"] = 100, ["Tires"] = 100, ["Interior"] = 100,
+				["Restore Paint"] = 200 },
 			slots = {
-				{ "race prep", 6000 }, { "engine", 2500 }, { "turbo", 3000 }, { "transmission", 2000 },
+				{ "factory rims", 500 }, -- how the color goes on a rim, not a rim
+				{ "race prep", 6000 }, { "handling", 2500 }, { "skid plate", 900 }, { "engine", 2500 }, { "turbo", 3000 }, { "transmission", 2000 },
 				{ "suspension", 1500 }, { "brake caliper", 400 }, { "brake", 1500 }, { "exhaust tip colo", 350 }, { "exhaust", 1000 },
 				{ "material", 400 }, { "colo", 350 }, { "tint", 250 }, { "underglow", 400 }, { "bulb", 300 },
 				{ "livery", 1500 }, { "wrap", 1500 }, { "paint", 800 }, { "plate", 150 },

@@ -33,3 +33,4 @@ dist/
 
 # Rust build output (phone/host)
 target/
+__pycache__/

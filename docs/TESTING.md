@@ -45,7 +45,21 @@ Also, after installing: the game must log `[real-garages] v<version> loaded; all
 ## In-game run (about 15 minutes)
 
 Use a test save (with money), never the real one, and back up the saves first. Start the game, load the test save,
-and after each step glance at the app and at `vise.log`.
+and after each step glance at the app and at `vise.log`. The numbers never change, so new steps go at the end; to test one area, pick its steps:
+
+| Area | Steps |
+| --- | --- |
+| Loading, saves, more than one playthrough | 1, 10, 22, 42, 46, 50, 54, 55, 56 |
+| Lots, registering, parking | 2, 3, 8, 11, 13, 41, 43 |
+| Vehicles left in the world | 4, 26, 28, 39, 45 |
+| Delivery, GPS, damage and repairs | 5, 6, 7, 12, 24, 27, 51, 58, 59 |
+| Phone app and buttons | 9, 33 |
+| Marv, the LLC, the starter deal | 30, 31, 49 |
+| Money and settings | 23, 29, 47, 48 |
+| Rafi's Garage: the visit, menu, camera, light | 14, 20, 25, 34, 35, 36, 37, 44, 52, 64 |
+| Rafi's Garage: parts, presets, trackers, armor | 15, 17, 18, 21, 40, 53, 57, 60, 61, 62, 63, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76 |
+| Trunks and Loadout | 16, 19 |
+| After a refactor; before a release | 38; 32 |
 
 1. **Load.** The log says the version loaded and the records loaded (LLC, lots, vehicles). Lot markers show on
    the pause map.
@@ -204,7 +218,7 @@ and after each step glance at the app and at `vise.log`.
     from Marv until the opening mission is over and you're free to roam. Load the older save: everything is there. Die, switch character, replay a mission: nothing is cleared.
 51. **A bought part that came off** (0.20). On a Sunshine car with a bumper or spoiler from Rafi's, take another part off at Rafi's (a light bar, say), then knock the bumper off. Repair near you: bumper
     back, light bar not, paint and wheels as before, still the same car with its things in the trunk. The same with Deliver to me, and Repair Vehicle at Rafi's. The log says "body parts fitted again".
-52. **To Rafi's with boats registered** (0.20). With boats on the piers, drive into Rafi's back door and out again, five times: no black screen that stays, and no "vehicle search faulted" in the log.
+52. **To Rafi's with boats registered** (0.20). With boats on the piers, drive into Rafi's back door and out again, five times: no black screen that stays, and no "vehicle search failed" in the log.
     Then go to the pier: every boat there once.
 53. **A fresh car with your partner along** (0.20). Drive to Rafi's with the other character in the car and buy a preset that needs a fresh car (Valiant Tempesta):
     both of you sit in the new car, in the same seats, and leave in it. The log says "1 riding with you". The same with nobody along. (Your partner never drives in by themselves.)
@@ -215,8 +229,51 @@ and after each step glance at the app and at `vise.log`.
     Then, game closed, move `scripts\.data\real_garages.json` away and load the new save: cars still come whole. (Put the file back.)
 56. **Rafi's book in the save** (0.20). At Rafi's, on a car with parts bought before the update: the log says "book: N car(s) brought over into the save", and Back to Factory Look offers what was spent. Buy a part,
     save, buy another, load that save: only the first is on the car and in the refund, and the money matches. Take a car off the books and register it again: nothing to pay back. No "book not saved" line in `vise.log`.
-
 57. **Rafi asks for room first** (0.20). On a registered car buy a part, a preset, and a preset that needs a fresh car: each is paid for once, is on the car after a save and a load, and is in the refund. (Being
     refused takes about 37 vehicles and other mods holding all of VISE's names: the offline tests do that.)
+58. **A delivery with the game paused** (0.20). With many vehicles and messages, ask for a delivery with Sunshine open, pause at once, wait a minute, go back: the car comes, the app is up to date, and
+    lots and vehicles still work. The same without a pause, going in and out of pages quickly. `vise.log` never says "execution budget exceeded".
+59. **Loading next to your vehicles** (0.20). Save at a lot with several vehicles, then load that save five times: no freeze, every vehicle there once, and `vise.log` never says "vehicle search failed" or
+    "trampoline faulted". Then a delivery, a boat at its pier, an aircraft on its pad, and a street car parked on a free space of yours (it goes once you look away).
+60. **Real part names at Rafi's** (0.20). On a car with many parts: Preset Looks lists builds by name ("Muscle Build - Advanced"), armor reads "Body Armor Level 1" to 4, suspension and brake parts don't say
+    "Engine Tune". Buy one, take it off, leave and come back: price, refund and parts as before.
+61. **What's fitted, and what it adds** (0.20). Buy a preset on a Cheetah, then open Air Intakes: the part the page before names is in the list, ticked, OWNED. On Air Intakes, Engine and Induction the line under
+    the list says what the part you're on adds and what's fitted ("Engine +20. Fitted now: +15."). Other pages don't have the line. (With step 62's panel up, the line isn't shown.)
+62. **The performance panel** (0.20, needs `rgvi-perf.asi`). At Rafi's the panel comes up bottom right within a second or two. Rest on an engine stage, an intake, tires, a preset, Race Prep: the bars move, green for
+    better and red for worse, off-road apart from asphalt. Back out: they return to where they were. Buy: the new numbers are the car's own. Compare with the game's own panel for the same car (d-pad left, vehicle menu):
+    the same numbers. The button hints, the rows and the notice under them are whole on a page of long names.
+63. **Only looking leaves nothing behind.** At Rafi's, note the two ratings. Browse a few Tires, back out: tires and ratings are as before within two or three seconds. The same for Tire Grip, paints, tint, two Race Preps in a row and two presets.
+    With the factory look on, go through Paint Type quickly and slowly, back out, and do it again: the car keeps its color.
+    Buy a tire, then open Tire Grip: the grip that came with it is the one marked. Leave right after a preview: the car drives out as it came in. The chart keeps the vehicle's class and name all along, also while a message is up.
+64. **Exhaust and cargo.** On Exhaust and on Exhaust Flames the right trigger revs, with the camera on the exhaust. On Cargo the trunk opens, and shuts when you back out or leave.
+65. **The paint shop.** At Rafi's, Paint & Wraps: Whole Car, Body, Two-Tone, Accent, Livery & Stickers, each saying what's on. Body, Color: families with the car's own ticked; in a family the colors go from light to dark and show on the car, also the first one.
+    Body, Finish: Flip. Now there's a Shift Color, and each one changes the car. Another color: nothing of the old one shows at an angle. Finish: Gloss, and Shift Color is gone.
+    Two-Tone: the hood's row shows the hood in it, moving off puts it back. Pick Hood and Mirrors: ON. Its color and finish change those only. Pick Hood again: back in the body's paint, free. Whole Car: a color paints it all.
+    Accent: pick every panel as fast as you can. All of them end up ON and stay on, and Two-Tone says "In Accent" for each. Body, Put Panels Back: every one is as it was. Switching one off at once never marks it WON'T FIT.
+    Wheels: a color, a finish and a Color Layout, each shown on the wheel and marked as on once bought; none of them is under Wheels & Tires any more. Save, load: the wheels are the same.
+    Back out of every page without buying: the car is as it was, and B goes back the way you came. Leave, save, load that save, have it delivered: "made anew" in the log, and the same paint. Once more with a color and finish you looked at in an earlier visit and left without: buy them now, save, load.
+66. **Rafi's Services.** First on the menu, and every row is on the screen, down to Back to Factory Look. Every place says how worn it is. Open Paintwork, Engine (the hood opens), Tires and Interior: the page starts on ON, each level is shown as you highlight it, and backing out puts it back. Buy a worse one and a better one. Whole Car >
+    Worn Out: all seven, and what already was isn't charged. Restore Everything: only what's Used or worse; on a car that's all Good it isn't there. Leave, save, load: still the same. Back to Factory Look, last on the page, pays it back. With a tracker or damage, the first
+    page's row says so, and the job is on top of the page.
+67. **A cheap respray.** A car with a paint you know, two-tone and livery: buy the cheap paint job in a game shop. At Rafi's, Paint & Wraps sends you to his Services; Restore Paint puts everything back. Again with the respray on: save, load, have it
+    delivered: its real paint. Again, and use the game's own Restore Paint without a load: works as before.
+    Browse paints in the game's shop for a minute, buy the cheap one, then Rafi's Restore Paint: every panel has its own color again, none black. Buy a normal paint in the game's shop, drive off, save, load: the new paint.
+68. **Inside the car.** At Rafi's, Windows & Interior: Steering Wheel, Interior, Radio, Door Props, Seats, and Interior on Rafi's Services. The camera is inside, nobody is in the way, the right stick looks around (up is up), the triggers zoom, and
+    the hint says Look. Parts show as you highlight them. Back out: the camera is outside again and you're at the wheel. The same with a partner in the car, in a very small and a very big vehicle, and before 8:00 (light enough to see?).
+    Hold B while inside: you drive out visible. A motorcycle keeps the view from outside. Compare with the game's own shop on the same page.
+69. **Wear on a car that came without.** A police car or a Gauntlet Hellfire at Rafi's Services: seven places, some AS BUILT. Open one: it starts on Good, each level shows. Back out without buying: it looks as it came in. Buy Worn Out on one: it stays
+    after leaving, and after a save and load. A boat has no wheels, tires or exhaust there, a bicycle no engine.
+70. **Pages with names.** At Rafi's with a motorcycle, a pickup and a sports car: no page is called "Unnamed". Performance has Handling Setup: Road setups raise the road rating and lower off-road, Off-Road
+    ones the other way. Paint & Wraps, Livery & Stickers: Livery Layer 2 says LOCKED, and picking it says why; with a livery that takes a second layer (try a few) it opens and its parts go on.
+71. **Every part that fits.** A Cheetah (1995) has Windows & Interior > Roll Cage, and Performance has Pistons. Wheels & Tires > Center Caps and Livery / Wrap open without a stutter, scroll smoothly, left and right skip 10 rows, and holding down past the last
+    row starts over. Buy a numbered part, put the car away and bring it back: still on. The numbers of a Pistons part show on the chart, if it does anything.
+72. **No Plate Holder, No Mirrors.** On a motorcycle: Plates, Plate Position, No Plate Holder leaves no plate, bracket, plate light or rear turn signals, and the tail light stays; Body, Mirrors, No Mirrors leaves no mirrors and nothing floating or missing elsewhere. Back out of each: all of it returns. Buy both, put it away and bring it back:
+    still off. Try two bikes. Then Plate Style: picking a plate brings one back.
+73. **How it sits.** Ride Height, Tires, Suspension, Presets: the car settles into its new stance by itself each time, with no hopping about, drifting off its mark or sliding into the wall. Backing out puts it back the same way. Paint pages: it doesn't move.
+74. **Tires after a tread.** Buy a Tire Tread, then go through Tires: each one shows and has a price, not "WON'T FIT". Buy one, leave, put the car away and take it out: the new tires are still on. The Tires page may not show it as owned on the next visit.
+75. **A preset after a load.** Buy Venturas BLVD Elegy (or another preset) at Rafi's, leave the car out, save, load the save. `vise.log`: "where you left it: N of N parts took" in a few tries, no "didn't take". The car looks as it did.
+76. **Custom Plate.** A Sunshine car at Rafi's: Plates, Custom Plate, first on the page. The camera looks at the plate and the row shows what it says now. Up and down change the letter, left and right the place, and the plate follows. Back out: the old text is back.
+    Buy 8 characters: both plates say it, near and far. Drive far off and back; put the car away and bring it back; have it repaired and delivered; save and load; buy a preset and another Plate Style: still your text. Buy one of the game's Plate Texts: that one shows and stays.
+    All blanks takes it off for free. Back to Factory Look pays it back. A motorcycle works. Browse the game's Plate Texts on a car without a Custom Plate and back out: it says what it said before. A car the game registered has no Custom Plate row. Load the save without the mod: it plays normally.
 
 Anything that fails: note the step, what you saw, and the time, so the log can be matched to it.

@@ -5,7 +5,10 @@ local G = require("real_garages_game")
 local Now = require("real_garages_shop_now")
 local Names = require("real_garages_shop_names")
 local Sunshine = require("real_garages_shop_sunshine")
+local PlatePage = require("real_garages_shop_plate")
 local Parts = require("real_garages_shop_parts")
+local Paint = require("real_garages_shop_paint")
+local Respray = require("real_garages_respray")
 local Light = require("real_garages_shop_light")
 local Camera = require("real_garages_shop_camera")
 local Presets = require("real_garages_shop_presets")
@@ -96,7 +99,11 @@ function Visit.open(car: string)
 	Light.set_hud(false)
 	Light.set_player_control(false)
 	Light.showroom(Now.shop, true)
+	Parts.new_visit()
 	Now.shop.base = Parts.snapshot(car)
+	Now.shop.had = Now.shop.base -- as it came in
+	if keeps and Respray.on(Now.shop.base) then Now.shop.old_paint = Sunshine.old_paint(car) end
+	if keeps then Now.shop.custom = Sunshine.plate(car) end
 	Now.shop.check_t = 0
 	Camera.cam_place(Now.shop, true)
 	pcall(G.N, "CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, true)
@@ -115,18 +122,22 @@ function Visit.close(why: string)
 	Now.shop = nil
 	pcall(vise.storage.set, "shop_open", false)
 	Camera.Rev.stop(s)
+	Camera.shut_boot(s)
+	Camera.Inside.out(s)
 	Light.Night.off(s)
 	Visit.stop_game_drive(s.car)
 	local put_back = 0
 	pcall(G.refit.flush, s.car)
 	if G.exists(s.car) then
+		PlatePage.undo(s)
 		for _, slot in s.touched do
 			if slot.on ~= slot.original then
-				Parts.set_part(s.car, slot, slot.original)
+				if not s.base then Parts.set_part(s.car, slot, slot.original) end -- (else it's settled, below)
 				put_back += 1
 			end
 		end
-		if s.kit_dirty then Parts.undo_kit(s) end
+		-- (just bought: what the part brings may still be going on, and nothing else was shown since)
+		if not s.base_t and not Parts.buying() and not s.preset_settle and not s.factory_t and why ~= "swap" then Parts.settle(s) end
 		if s.preset_browsed then G.repair(s.car) end -- presets seen: no driving off on its rims
 		-- a tracker stays on unless Rafi was paid to take it out (Remove Tracker); previews never touch the tracker slot
 		pcall(G.N, "VEHICLE::SET_VEHICLE_HANDBRAKE", "h,b->", s.car, false)
@@ -152,7 +163,21 @@ function Visit.close(why: string)
 		end
 	end
 	if #stuck > 0 then Now.say("still on after taking off: " .. table.concat(stuck, ", ")) end
-	Sunshine.hold(nil, Core.visit_parts(s.touched, s.factory_gone or {}, s.built or {}, G.TRACKERS))
+	local gone = table.clone(s.factory_gone or {})
+	for x in s.seen or {} do
+		if not s.base_t and not s.base[x] then table.insert(gone, x) end
+	end
+	-- what became its own here goes in the look, whatever an earlier visit said of it (not what it came in with: a part only
+	-- looked at that wouldn't come off then is still no part of its look)
+	local own, sure, factory = {}, {}, {}
+	for _, x in s.factory_gone or {} do factory[x] = true end
+	for x in (if s.base_t and G.exists(s.car) then Parts.snapshot(s.car) else s.base) or {} do
+		if factory[x] or not (s.had and s.had[x]) then own[x] = true end
+	end
+	for _, slot in s.touched do
+		if slot.on == slot.original then for _, x in Paint.brings(slot.hash, slot.on) do table.insert(sure, x) end end
+	end
+	Sunshine.hold(nil, Core.visit_parts(s.touched, gone, s.built or {}, G.TRACKERS, own, sure))
 	Now.view = nil
 	if s.bought > 0 then Now.note(string.format("Rafi: %d part%s fitted.", s.bought, if s.bought == 1 then "" else "s")) end
 	Now.say(string.format("closed (%s): %d bought, %d put back", why, s.bought, put_back))

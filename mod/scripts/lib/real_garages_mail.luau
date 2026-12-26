@@ -95,14 +95,29 @@ local function subject_of(ref: string): any
 	return subjects[ref] or nil
 end
 
--- A message as shown, whichever kind it is.
-function Mail.render_msg(rec: Core.Msg): any?
+local function render(rec: Core.Msg): any?
 	if not Marv.is(rec.id) then return Messages.render(rec, Mail.msg_ctx) end
 	local lot = if rec.lot then Live.LOTS[rec.lot] else nil
 	local text = Marv.text(rec.id, if rec.param then subject_of(rec.param) else nil, if lot then lot.name else nil)
 	if not text then return nil end
 	return { id = rec.id, read = rec.read == "r", text = text, preview = Marv.preview(text) }
 end
+
+-- A message as shown, whichever kind it is. Kept once made: filling in the words takes thousands of steps a message, and the app's status
+-- and the phone's conversation want every one of them again each second or so (2026-12-24, the script was stopped for it).
+local shown: { [string]: any }, shown_n = {}, 0
+function Mail.render_msg(rec: Core.Msg): any?
+	local key = rec.id .. "|" .. rec.read .. "|" .. (rec.lot or "") .. "|" .. (rec.param or "")
+	if shown[key] then return shown[key] end
+	local m = render(rec)
+	if m then
+		if shown_n >= 200 then shown, shown_n = {}, 0 end
+		shown[key] = m
+		shown_n += 1
+	end
+	return m
+end
+
 -- Marv's conversation in the phone's own Messages, kept as the ledger has it.
 local function sync_chat()
 	local texts = {}

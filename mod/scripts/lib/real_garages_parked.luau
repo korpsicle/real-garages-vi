@@ -44,6 +44,22 @@ local function tick_bare(p: any): boolean
 	return true
 end
 
+-- Which parts of a look didn't take, for the log: the part, its slot, and what the car has there instead (0: nothing)
+local function not_taken(h: string, items: { number }): string
+	local on, out, n = {}, {}, 0
+	for _, x in G.parts_on(h) or {} do on[x] = true end
+	for _, x in items do
+		if not on[x] then
+			n += 1
+			if n <= 8 then
+				local slot = G.slot_of_part(x)
+				table.insert(out, string.format("%08X in %08X (there: %08X)", x, slot, if slot ~= 0 then G.part_in(h, slot) or 0 else 0))
+			end
+		end
+	end
+	return table.concat(out, ", ")
+end
+
 function Parked.tick_paint(dt: number)
 	for i = #Live.painting, 1, -1 do
 		local p = Live.painting[i]
@@ -54,10 +70,12 @@ function Parked.tick_paint(dt: number)
 			if p.t >= p.next and tick_bare(p) then table.remove(Live.painting, i) end
 		elseif p.t >= p.next then
 			p.next, p.tries = p.t + 0.25, p.tries + 1
-			local took, extra = G.apply_look(p.h, p.items)
-			if (took == #p.items and extra == 0) or p.t > 5 then
+			local took, extra, all = G.apply_look(p.h, p.items)
+			if (took == all and extra == 0) or p.t > 5 then
 				vise.log(string.format("[real-garages] %s: %d of %d parts took%s (%d tries, %.1f s)", p.what, took,
-					#p.items, if extra > 0 then string.format(", %d extra", extra) else "", p.tries, p.t))
+					all, if extra > 0 then string.format(", %d extra", extra) else "", p.tries, p.t))
+				G.log_doubles(p.h, p.items, p.what)
+				if took < all then vise.log(string.format("[real-garages] %s: didn't take: %s", p.what, not_taken(p.h, p.items))) end
 				-- whether the game counts it as a law car (taking one is a crime): to tell an unmarked standout from a
 				-- Sunshine fault (Peppermint Stanier, 2026-12-21)
 				local lok, law = pcall(G.N, "VEHICLE::_IS_LAW_ENFORCEMENT_VEHICLE", "h->b", p.h)
@@ -138,12 +156,12 @@ function Parked.tick_spawn(dt: number)
 			return
 		end
 		Live.job.phase, Live.job.t = "find", 0
-	elseif Facts.search(Live.job.model) and Live.job.t < G.CREATE_REST_S + 0.1 then
-		return -- a boat or an aircraft half made must not be searched for (lib/real_garages_game, closest)
+	elseif Facts.is_craft(Live.job.model) and Live.job.t < G.CREATE_REST_S + 0.1 then
+		return -- a boat or an aircraft half made must not be searched for (it hung the game, 2026-12-22)
 	else
 		local boat = Facts.is_boat(Live.job.model)
 		-- a boat bobs and drifts as it lands on the water: looked for a little wider
-		local v = G.car_at(Live.job.x, Live.job.y, Live.job.z, if Facts.search(Live.job.model) then FIND_M * 2 else FIND_M, Live.job.model, Facts.search(Live.job.model))
+		local v = G.car_at(Live.job.x, Live.job.y, Live.job.z, if Facts.is_craft(Live.job.model) then FIND_M * 2 else FIND_M, Live.job.model)
 		if v and not Books.claimed(v) and not G.game_registered(v) then
 			local deliver = Live.job.deliver
 			G.claim(v)
@@ -208,7 +226,7 @@ slot_clear = function(c: Core.Car, r: Live.Run, s: { number }, inside: string?, 
 		end
 		return false
 	end
-	local v = G.any_car_at(s[1], s[2], s[3], Facts.clearance(c.model), Facts.search(c.model))
+	local v = G.any_car_at(s[1], s[2], s[3], Facts.clearance(c.model))
 	if not v or Books.claimed(v) then
 		r.blocked = nil
 		return true
@@ -370,8 +388,10 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 		r.guard_t = (r.guard_t or 0) - dt
 		if r.guard_t <= 0 then
 			r.guard_t = 2
-			local o = G.game_car_at(s[1], s[2], s[3], Facts.clearance(c.model) + 1.0, Facts.search(c.model))
-			if o and o ~= r.copy and o ~= inside and o ~= G.last_vehicle() and not Books.claimed(o) then
+			local o = G.game_car_at(s[1], s[2], s[3], Facts.clearance(c.model) + 1.0, function(h: string): boolean
+				return h == r.copy or Books.claimed(h)
+			end)
+			if o and o ~= inside and o ~= G.last_vehicle() then
 				local pop = G.pop_type(o)
 				if (pop == 6 or pop == 8) and G.driver_free(o) and not G.game_registered(o) then
 					if (d > Parked.CLEAR_NEAR_M and not G.on_screen(o)) or d > Parked.CLEAR_FAR_M then
@@ -420,7 +440,7 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 	end
 	r.copy, r.theirs, r.kept = nil, false, nil
 	-- the last one you used, gone all the same: the game puts it back where you left it, not always right on the space
-	if Facts.used_last(c) and d < SPAWN_M and not Live.job and not Facts.search(c.model) then
+	if Facts.used_last(c) and d < SPAWN_M and not Live.job and not Facts.is_craft(c.model) then
 		r.search_t = (r.search_t or 0) - dt
 		if (r.search_t :: number) <= 0 then
 			r.search_t = 0.5
@@ -436,7 +456,7 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 	end
 	if Parked.may_make(c, r, d, SPAWN_M, dt) and not r.stopped and not Live.job then
 		local boat = Facts.is_boat(c.model)
-		local there = G.car_at(s[1], s[2], s[3], if Facts.search(c.model) then FIND_M * 2 else FIND_M, c.model, Facts.search(c.model))
+		local there = G.car_at(s[1], s[2], s[3], if Facts.is_craft(c.model) then FIND_M * 2 else FIND_M, c.model)
 		if G.game_registered(there) then there = nil end -- the game's own registered car of that model: not ours
 		if there and there ~= inside and not Books.claimed(there, c.id) and G.wrecked(there) then
 			-- a wreck of it on the slot: removed once; if the game keeps it, the slot waits until the game clears it

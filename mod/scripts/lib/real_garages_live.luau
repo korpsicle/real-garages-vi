@@ -31,6 +31,7 @@ Live.closed = "Load a story save to open Sunshine."
 -- What we know about each registered car in this session (handles reset on every load and script reload).
 export type Run = { copy: string?, theirs: boolean, verify: { h: string, t: number }?, car: string?, other: boolean,
 	look_t: number, stopped: boolean, collect_wait: number, frozen: boolean?, blocked: string?, wreck: string?, wreck_logged: boolean?, heal: any?, guard_t: number?,
+	from_rafi: boolean?, -- just left Rafi's: the paint it has is bought
 	made: string?, -- the copy this mod created (only that one may get the vehicle delete)
 	built: string?, -- a car the game built from a preset (rgvi-loadout): if our deletes don't take, the plugin's does
 	born: number?, -- when that copy was made (clock): one wrecked right away came out wrong, it wasn't damaged
@@ -65,7 +66,7 @@ Live.job = nil :: any -- one spawn at a time: { id, phase, t, model, x, y, z, h,
 Live.delivery = nil :: any
 Live.painting = {} :: { any }
 Live.notes = {} :: { string }
-Live.queued = {}
+Live.queued = {} :: { any } -- the app's calls that wait for an answer, oldest first (App.answer)
 
 function Live.say(s: string)
 	table.insert(Live.notes, 1, s)

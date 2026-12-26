@@ -309,7 +309,7 @@ function App.register_car(s: Core.State, v: string, lot: any, slot: number, o: a
 	if o.gift then t.gift = false end
 	table.insert(t.cars, car)
 	Core.touch(t, car)
-	Books.update_look(car, v)
+	Books.update_look(car, v, true)
 	car.ver = Facts.standout_of(car.model, G.read_look(v)) -- a standout keeps its name on the books
 	Core.charge(t, "reg", o.fee, Facts.car_title(car), car.id)
 	local ok, why = Books.pay_for(s, t, o.fee + (extra or 0))
@@ -531,9 +531,9 @@ function App.handle(c: any): (boolean, any)
 				if c and r.copy == h then whose = "ours, " .. Facts.car_title(c) .. " on its space" end
 				if c and r.car == h then whose = "ours, " .. Facts.car_title(c) .. " out" end
 			end
-			vise.log(string.format("[real-garages] near %d: %s, %.1f %.1f %.1f (%.0f m), %s, type %d%s%s%s, found by %s", i, Facts.title(G.model(h)),
+			vise.log(string.format("[real-garages] near %d: %s, %.1f %.1f %.1f (%.0f m), %s, type %d%s%s%s, %s by the search", i, Facts.title(G.model(h)),
 				x, y, z, away(h), whose, G.pop_type(h), if h == last then ", last car" else "",
-				if G.game_registered(h) then ", the game's own" else "", if G.wrecked(h) then ", wrecked" else "", G.found_by(h)))
+				if G.game_registered(h) then ", the game's own" else "", if G.wrecked(h) then ", wrecked" else "", if G.found_by_search(h) then "found" else "NOT found"))
 		end
 		Live.say(string.format("%d vehicles near you, listed in the log", #list))
 	elseif fn == "ssr.dev_bay" then
@@ -584,6 +584,30 @@ function App.handle(c: any): (boolean, any)
 	end
 	if dev then return true, Live.notes[1] end -- the dev app shows what was just done
 	return true, status()
+end
+
+-- Answers the app's oldest call, one a frame: VISE stops the script for good past 120,000 steps in a frame, and a status alone is a good part
+-- of that. They pile up while the game is paused, or two just meet (2026-12-24: a delivery and the app's own look at the status). Every call
+-- but a few is answered with the status, so the status calls right behind it get that same answer. True if there was one.
+local WAITING = 4 -- the page asks every 1.5 s and gives up after 5: it doesn't wait for older ones any more
+function App.answer(): boolean
+	local c = table.remove(Live.queued, 1)
+	if not c then return false end
+	local ok, done, v = pcall(App.handle, c)
+	if not ok then
+		Live.say("call failed: " .. tostring(done))
+		App.reply(c.id, false, "Something went wrong: " .. tostring(done))
+		return true
+	end
+	App.reply(c.id, done, v)
+	if not done or type(v) ~= "table" or v.open == nil then return true end -- (a dev tool's answer isn't a status)
+	local n = 0
+	while Live.queued[n + 1] and Live.queued[n + 1].fn == "ssr.status" do n += 1 end
+	if n == 0 then return true end
+	App.app_seen_t = vise.time.clock()
+	for i = math.max(1, n - WAITING + 1), n do App.reply(Live.queued[i].id, true, v) end
+	Live.queued = table.move(Live.queued, n + 1, #Live.queued, 1, {})
+	return true
 end
 
 vise.events.on("rgvi_phone.call", function(c)

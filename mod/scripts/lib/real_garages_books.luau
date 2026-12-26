@@ -4,6 +4,7 @@
 local Core = require("real_garages_core")
 local G = require("real_garages_game")
 local Live = require("real_garages_live")
+local Respray = require("real_garages_respray")
 
 local Books = {}
 
@@ -25,6 +26,12 @@ end
 -- The parts of a look of this save's, by its id.
 function Books.look(id: string?): { number }?
 	return if id then Live.records.look(id) else nil
+end
+
+-- The paint in a car's saved look, for what a cheap respray covers; nil when it isn't known.
+function Books.old_paint(c: Core.Car): { number }?
+	local look = Books.look(c.look)
+	return if look then Respray.paint_of(look, G.slot_of_part) else nil
 end
 
 function Books.new_book(): string
@@ -71,7 +78,14 @@ end
 -- car is made from the look, so it doesn't have them.
 Books.unwanted = {} :: { [string]: { [number]: boolean } }
 
-function Books.update_look(c: Core.Car, h: string): boolean
+-- A paint that didn't come from Rafi's counts once the car has been driven with it: in the game's shop it's only being looked at
+-- (real_garages_respray). By car handle: the paint, and where it was first seen.
+local DRIVEN_M = 25
+local new_paint: { [string]: { key: string, at: { number } } } = {}
+function Books.paint_waits(h: string): boolean return new_paint[h] ~= nil end
+
+-- sure: the car isn't in a shop of the game's
+function Books.update_look(c: Core.Car, h: string, sure: boolean?): boolean
 	if G.refit.busy(h) then return false end -- some of its parts are off for a moment
 	local items = G.read_look(h)
 	local skip = Books.unwanted[h]
@@ -80,6 +94,21 @@ function Books.update_look(c: Core.Car, h: string): boolean
 		for _, x in items do if not skip[x] then table.insert(kept, x) end end
 		items = kept
 	end
+	-- a cheap respray isn't its paint, nor is one that's only looked at: the look keeps the one it had
+	local read, look, seen = items, Books.look(c.look), new_paint[h]
+	local key: string? = nil
+	items, key = Respray.keep(read, look, G.slot_of_part, sure == true)
+	if key then
+		local x, y, z = G.pos(h)
+		if seen and seen.key == key then
+			if G.dist(x, y, z, seen.at[1], seen.at[2], seen.at[3]) > DRIVEN_M then
+				items, key = Respray.keep(read, look, G.slot_of_part, true)
+			end
+		else
+			new_paint[h] = { key = key :: string, at = { x, y, z } }
+		end
+	end
+	if not key then new_paint[h] = nil end
 	local id = Live.records.hold(items) -- written with the next commit
 	if id == c.look then return false end
 	-- this car's look couldn't be read, so it was made without: the save still has it, and keeps it

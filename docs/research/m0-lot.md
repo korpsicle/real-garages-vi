@@ -82,15 +82,23 @@ the game clears the old one ("back at the lot") -> come back: one copy on the sl
 - `DOES_ENTITY_EXIST` lags a frame after a delete: check a second later.
 
 ## Game calls (VISE 0.6.0 names)
-- `VISE::_CREATE_VEHICLE` (u64 model, v3, f32 heading in radians) gives no handle; find the car with
-  `VEHICLE::GET_CLOSEST_VEHICLE` (v3, radius, u64 model, **flags 70**; flags 0 doesn't find it).
-- `GET_CLOSEST_VEHICLE`'s flags by vehicle type (the filter, 0x144AAD3A0, reads the type at vehicle +0xFA; static reading,
-  2026-12-22): none of 0x7000 set lets through types 0, 3 and 7 (cars, bikes); 0x1000 type 5 (boats); 0x4000 type 1
-  (planes); 0x2000 types 9 to 11 (helicopters, by elimination). With any of them set, only those types: 16454 finds planes
-  only, 12294 boats and helicopters. All aircraft: 24646,
-  yet a Valkyrie on its pad wasn't found with it (in game, 2026-12-22). `PED::GET_PED_NEARBY_VEHICLES` isn't filtered.
+- `VISE::_CREATE_VEHICLE` (u64 model, v3, f32 heading in radians) gives no handle: look for the vehicle at the spot ("Finding vehicles").
 - `PED::GET_VEHICLE_PED_IS_USING` (`PED::GET_VEHICLE_PED_IS_IN` isn't in VISE's name table).
 - Model hashes are u64, returned as `"0x..."` strings. Check every native with `vise.native.resolve` at load.
+
+## Finding vehicles (static reading and a crash log, 2026-12-24)
+**Never call `VEHICLE::GET_CLOSEST_VEHICLE`** (0x144A824C0, search 0x144AB3780, filter 0x144AAD3A0).
+- For each vehicle in reach the filter fetches its seat component (0x144EB3780) and reads it (`mov rcx,[r14+8]`, 0x144AAD563) without checking for null. A vehicle
+  still streaming in has none, so it faults. `IS_VEHICLE_SEAT_FREE` and `GET_PED_IN_VEHICLE_SEAT` fetch the same component and do check.
+- The native takes the lock every game call shares (0x140004B40, given back by 0x144D9DAB0) around the search. VISE catches the fault, so the script goes on, but most likely
+  the lock is never given back: no frame after it, and the game closes itself about 20 s later (0x1429E0880, its own "stop here").
+- Seen with every flag set: boats and aircraft (2026-12-20, twice on 2026-12-22, 2026-12-23), and 70 and 0, cars, a second after a load (2026-12-24). VISE's version made no difference (0.9.8, 0.9.10).
+
+**Use `ENTITY::_GET_ENTITIES_NEAR_POINT`** (0x143C096B0, 0x141331700): `"v3,f32,i32,i32->i32"`, point, radius, item set, type (1 peds, 2 vehicles, 3 objects). It asks the same index of
+nearby things and only lists them: nothing in its path reads the seats. It stops at 256.
+- `ITEMSETS::CREATE_ITEMSET` (`b->i32`), `GET_ITEMSET_SIZE` (`i32->i32`), `GET_INDEXED_ITEM_IN_ITEMSET` (`i32,i32->i32`: index, set), `MISC::_GET_VEHICLE_FROM_INDEXED_ITEM`
+  (`i32->h`), `DESTROY_ITEMSET` (`i32->`). VISE's cookbook uses it to find a vehicle it made.
+- It gives every kind, the one you're in and ones being driven too; the old search left some of those out, so `lib/real_garages_game` does.
 
 ## The car's look: works (2026-12-17)
 - Read: `_GET_CURRENT_MOD_ITEM_IN_SLOT_ON_VEHICLE` on all 196 mod slots (lib/real_garages_slots.luau, from

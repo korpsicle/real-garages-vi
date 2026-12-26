@@ -70,7 +70,7 @@ return {
 	{ 0x7280F71F, "Wheels & Tires", "Brake Sets" },
 	{ 0xFDB508CB, "Paint & Wraps", "Primary Paint" },
 	{ 0x96853611, "Paint & Wraps", "Secondary Paint" },
-	{ 0x5A3D8325, "Paint & Wraps", "Pearlescent / Third Paint" },
+	{ 0x5A3D8325, "Paint & Wraps", "Third Paint" },
 	{ 0xE2A9482F, "Paint & Wraps", "Fourth Paint" },
 	{ 0xCA4430C4, "Paint & Wraps", "Fifth Paint" },
 	{ 0x6111A819, "Paint & Wraps", "Primary Premix" },

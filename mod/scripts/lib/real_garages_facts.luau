@@ -88,15 +88,13 @@ function Facts.is_air(model: string): boolean
 	return Core.is_air(Facts.kind_of(model))
 end
 
--- The flags the game's nearest-vehicle search needs for this model (boats and aircraft have their own).
-G.on_search_fault = function(flags: number, err: string)
-	Live.say(string.format("the game's vehicle search faulted (flags %d: %s); not used again this session", flags, err))
+G.on_search_fault = function(err: string)
+	Live.say("the vehicle search failed (" .. err .. "); the game's nearby list instead, this session")
 end
 
-function Facts.search(model: string): number?
-	if Facts.is_boat(model) then return G.BOAT_FLAGS end
-	if Facts.is_air(model) then return G.AIR_FLAGS end
-	return nil
+-- A boat or an aircraft: looked for a little wider, and left alone for a moment after it's made or you've jumped.
+function Facts.is_craft(model: string): boolean
+	return Facts.is_boat(model) or Facts.is_air(model)
 end
 
 -- A model's length in metres: the measured tables, else asked of the game once a session.

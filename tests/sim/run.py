@@ -20,7 +20,19 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-ORDERED = '''local function before(a: any, b: any): boolean
+# VISE stops a script past 120,000 steps in one callback, and Luau's pattern matching counts at least one for every character
+# it tries: SCANNED counts those characters (the loops and calls aren't counted here)
+ORDERED = '''local SCANNED = 0
+local LIB = string
+local string: any = table.clone(LIB)
+string.gsub = function(s: any, ...: any): any SCANNED += #tostring(s) + 1; return LIB.gsub(s, ...) end
+string.match = function(s: any, ...: any): any SCANNED += #tostring(s) + 1; return LIB.match(s, ...) end
+string.gmatch = function(s: any, ...: any): any SCANNED += #tostring(s) + 1; return LIB.gmatch(s, ...) end
+string.find = function(s: any, p: any, at: any, plain: any): any
+	if not plain then SCANNED += #tostring(s) + 1 end
+	return LIB.find(s, p, at, plain)
+end
+local function before(a: any, b: any): boolean
 	if type(a) ~= type(b) then return type(a) == "number" end
 	return a < b
 end

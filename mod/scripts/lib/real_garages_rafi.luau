@@ -3,6 +3,7 @@
 local Data = require("real_garages_data")
 local Core = require("real_garages_core")
 local G = require("real_garages_game")
+local Plates = require("real_garages_plates")
 local Live = require("real_garages_live")
 local Facts = require("real_garages_facts")
 local Lots = require("real_garages_lots")
@@ -165,6 +166,40 @@ pcall(vise.exports.provide, "real_garages.reg_offer", function(h: string)
 		off_books = o.off_books, estimate = o.estimate }
 end)
 
+-- h's real paint, from its saved look: what a cheap respray covers. nil when Sunshine doesn't know it.
+pcall(vise.exports.provide, "real_garages.old_paint", function(h: string)
+	if not Live.state or not h then return nil end
+	for _, c in (Live.state :: Core.State).cars do
+		local r = Live.R[c.id]
+		if r and (r.car == h or r.copy == h) then return Books.old_paint(c) end
+	end
+	return nil
+end)
+
+-- The text of its own on h's license plate, or nil; and a new one (nil: none any more). True when it's in the save.
+local function ours(h: string): Core.Car?
+	if not Live.state or not h then return nil end
+	for _, c in (Live.state :: Core.State).cars do
+		local r = Live.R[c.id]
+		if r and (r.car == h or r.copy == h) then return c end
+	end
+	return nil
+end
+pcall(vise.exports.provide, "real_garages.plate", function(h: string)
+	local c = ours(h)
+	return if c then c.plate else nil
+end)
+pcall(vise.exports.provide, "real_garages.set_plate", function(h: string, text: string?)
+	local c = ours(h)
+	if not c or G.game_registered(h) then return false end
+	local t = Core.copy(Live.state :: Core.State)
+	local car = Core.car(t, c.id) :: Core.Car
+	car.plate = if text then Plates.clean(text) else nil
+	local ok = Books.commit(t)
+	if ok then Live.say(string.format("%s: plate %s", Facts.car_title(car), car.plate or "its own again")) end
+	return ok
+end)
+
 -- What Rafi did to h, for Marv to write about: "preset", "factory", "tracker", "spent" or "armor".
 pcall(vise.exports.provide, "real_garages.tell_marv", function(what: string, h: string)
 	if not Live.state or not h or not G.exists(h) then return false end
@@ -205,10 +240,11 @@ pcall(vise.exports.provide, "real_garages.garage_hold", function(h: string?, ski
 		for _, c in (Live.state :: Core.State).cars do
 			local r = Live.R[c.id]
 			if r and r.car == was and G.exists(was) then
-				if Books.update_look(c, was) then
+				if Books.update_look(c, was, true) then
 					Books.commit(Live.state :: Core.State)
 					Live.say(Facts.car_title(c) .. ": Rafi's work kept")
 				end
+				r.from_rafi = true
 				r.look_t = Out.LOOK_EVERY_S - 1.5 -- and again shortly: the game fits parts a little after it's asked
 			end
 		end

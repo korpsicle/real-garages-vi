@@ -666,6 +666,26 @@ do
 	check(next(Old.receipts(all, nil)) == nil and next(Old.receipts(nil, "aaaa0001")) == nil, "and nothing without an id or a file")
 end
 
+-- license plates: only when there are any, by the vehicle's number; an older version hands them back though it doesn't know them
+do
+	local b = blobs()
+	local s = garage(b, 5)
+	b.rec.save(1, s)
+	local without = #b.has[""]
+	s.cars[2].plate, s.cars[5].plate = "MARV 01", "8"
+	check(b.rec.save(1, s) and #b.has[""] <= without + 14, "two plates take little")
+	local t = b.rec.load(1, b.has[""])
+	check(t.cars[2].plate == "MARV 01" and t.cars[5].plate == "8" and t.cars[1].plate == nil, "plates come back on their vehicles")
+	check(Core.copy(t).cars[2].plate == "MARV 01", "and go along with a change")
+	Core.remove_car(t, 1)
+	b.rec.save(1, t)
+	t = b.rec.load(1, b.has[""])
+	check(t.cars[1].plate == "MARV 01" and t.cars[4].plate == "8", "also with a vehicle fewer")
+	t.cars[1].plate, t.cars[4].plate = "no\"pe", nil
+	b.rec.save(1, t)
+	check(b.rec.load(1, b.has[""]).cars[1].plate == nil, "nothing but letters, digits and spaces is written")
+end
+
 -- the worst case the mod can reach today: every space of every lot taken by a damaged standout with the biggest build there is, a car
 -- out for each, every message Marv can send, the driver, a full Spending list, and something spent on everything
 do
@@ -682,7 +702,7 @@ do
 			-- 207 parts is the most seen on a car, 21 the most of them unknown
 			local parts = build(i, 21)
 			for k = 1, 207 - #parts do table.insert(parts, codec.part_at((i * 911 + k * 37) % 39450)) end
-			table.insert(s.cars, { id = 1000 + i, model = "0xE2DB600C92AC9F01", lot = at[1], slot = at[2], state = "out", look = rec.hold(parts), eng = 37, body = 54, ver = 0x1F500350 })
+			table.insert(s.cars, { id = 1000 + i, model = "0xE2DB600C92AC9F01", lot = at[1], slot = at[2], state = "out", look = rec.hold(parts), eng = 37, body = 54, ver = 0x1F500350, plate = "SUNSHINE" })
 			s.cost[1000 + i] = 999999
 			s.receipts["ss:" .. 1000 + i .. ":" .. string.lower((Models :: any)["0xE2DB600C92AC9F01"][1])] = { spent = 999999, cash = 99999 }
 		end

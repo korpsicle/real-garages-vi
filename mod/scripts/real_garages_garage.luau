@@ -14,11 +14,13 @@
 -- mod-shop-door.md.
 
 local G = require("real_garages_game")
+local Plates = require("real_garages_plates")
 local Now = require("real_garages_shop_now")
 local Sunshine = require("real_garages_shop_sunshine")
 local Light = require("real_garages_shop_light")
 local Camera = require("real_garages_shop_camera")
 local Slots = require("real_garages_shop_slots")
+local Parts = require("real_garages_shop_parts")
 local Trip = require("real_garages_shop_trip")
 local Jammer = require("real_garages_shop_jammer")
 local Visit = require("real_garages_shop_visit")
@@ -153,6 +155,7 @@ local function recover_open_shop()
 	pcall(vise.storage.set, "shop_open", false)
 	pcall(G.N, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", false, false, 0, true, false, 0)
 	pcall(G.N, "STREAMING::CLEAR_FOCUS", "->")
+	Camera.Inside.show(was.hidden)
 	Light.set_hud(true)
 	Light.set_player_control(true, true)
 	local car = if type(was.car) == "string" then was.car else nil
@@ -196,6 +199,8 @@ vise.on_tick(function(dt: number)
 		Now.toast.t -= dt
 		if Now.toast.t <= 0 then Now.toast = nil end
 	end
+	pcall(Parts.tick_settling, dt)
+	pcall(Plates.tick, dt)
 	if Now.shop then
 		local ok, err = pcall(Menu.tick_shop, dt)
 		if not ok then

@@ -28,9 +28,16 @@
 //   rgvi.untag          in   {"car":"<32 hex>","tag":"XXXXXXXX","on":false|true}: a vehicle tag off or on (1.6.0;
 //                            unused: the law tag stays as the game has it)
 //   rgvi.untagged       out  {"result":1|0|-1}
+//   rgvi.plate          in   {"car":"<32 hex>","text":"ABC 123"}: that text on its license plate, A-Z 0-9 and space, 1 to 8 (2.7.0)
+//   rgvi.plate.done     out  {"car":"<32 hex>","result":1|0|-1}: 1 drawn, 0 kept but there's no plate to draw, -1 not done
+//   rgvi.plate.ask      in   {"car":"<32 hex>"}: what its plate says
+//   rgvi.plate.text     out  {"car":"<32 hex>","shown":"..","kept":".."}: as drawn, and as the vehicle keeps it
 //   rgvi.story.ask      in   any: answered with rgvi.story (2.5.0)
 //   rgvi.story          out  {"id":"<16 hex>"}: the game's own id of the story being played, zeros when there is none
 //
+// 2.6.0: No Plate Holder at Rafi's. A part without a model hides pieces by name, and no part of the game's hides a motorcycle's
+// tail tidy without putting another there. So one that no vehicle has (91532B00, it hides a rear window) is given the names of
+// everything on a motorcycle's tail as well, in memory, while the game runs (docs/research/mod-parts.md). Saves only name the part.
 // 2.5.0: a new game loads no save, so the scripts can't see it start. The game gives every story a random id, keeps it in the
 // story's saves and puts it back on a load (docs/research/m0-money-values-saves.md); only read here.
 // 2.3.0: the game's script for your last vehicle stores its state when you leave it (VEHICLE::_ADD_VEHICLE_TO_STORED_STATES)
@@ -53,12 +60,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <string_view>
 
 namespace {
 
-constexpr const char* kVersion = "2.5.0";
+constexpr const char* kVersion = "2.7.0";
 
 // fn 0x1407BA630: entity from a script handle (16 bytes), or null; checks the entity class itself.
 constexpr uint64_t kEntityFromHandleRva = 0x007BA630;
@@ -272,6 +280,79 @@ int fill_sizes()
     return n;
 }
 
+// The mod parts the game knows (2.6.0): fn 0x143D1E490 looks one up in the table at 0x14AB83EB8 (count +0x14, sorted offsets +0x18,
+// from the heap at 0x14AB83EC0). Entry: record +0x10, hash +0x20, links +0x2C (count) and +0x30. Hide-by-name effect record:
+// hash +0x8, names +0x10 (room), +0x14 (count) and +0x18.
+constexpr uint64_t kPartFindRva = 0x03D1E490;
+constexpr uint8_t kPartFindStart[] = {0x56, 0x57, 0x48, 0x8B, 0x05, 0x1F, 0x5A, 0xE6, 0x06, 0x48, 0x85, 0xC0};
+constexpr uint64_t kPartTableRva = 0x0AB83EB8, kPartHeapRva = 0x0AB83EC0;
+constexpr uint32_t kTailPart = 0x91532B00, kTailEffect = 0x7349C5DA;
+uint32_t g_tail_names[] = {
+    0x40DB2A2F, // windscreen_r: its own, always first
+    0xDCD805B7, // tail_tidy
+    0x567B0A43, 0x7F18BFFD, 0x40A73B88, // plate_r; the plate's place on the Avarus, Zombie and Nightblade
+    0xC2A3B491, 0xB0FEFE56, 0x51E733C9, 0xEA72BD6C, // platelight, platelight1, platelight_glass
+    0xED2ACC8F, 0x06B84FD2, 0x3DCDA6A2, 0xA931529A, // indicator_lr, indicator_rr, and what goes with them
+    0xAB32D2CC, 0xFEE64EDD, 0x7E8EE2C7, 0x8350EEB2, 0xC2CF161E, 0x491927CF, 0x7C2279BA, // more of the same, by motorcycle
+};
+bool g_tail_ok = false;
+
+uint8_t* find_part(uint32_t hash)
+{
+    auto* table = *reinterpret_cast<uint8_t**>(g_base + kPartTableRva);
+    auto* heap = *reinterpret_cast<uint8_t**>(g_base + kPartHeapRva);
+    if (!table || !heap || table[0x20] != 1 || table[0x21] == 1) return nullptr;
+    const auto* at = *reinterpret_cast<const uint32_t**>(table + 0x18);
+    int lo = 0, hi = *reinterpret_cast<const int32_t*>(table + 0x14) - 1;
+    while (at && lo <= hi) {
+        const int mid = lo + (hi - lo) / 2;
+        uint8_t* e = heap + at[mid];
+        const uint32_t v = *reinterpret_cast<const uint32_t*>(e + 0x20);
+        if (v == hash) return at[mid] ? e : nullptr;
+        if (v < hash) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return nullptr;
+}
+
+// 1 given now, 0 nothing to do (yet), -1 not as expected
+int give_tail()
+{
+    __try {
+        uint8_t* e = find_part(kTailPart);
+        if (!e || e[0x19] != 1) return 0;
+        if (*reinterpret_cast<const uint32_t*>(e + 0x2C) != 1) return -1;
+        uint8_t* link = **reinterpret_cast<uint8_t***>(e + 0x30);
+        if (!link || *reinterpret_cast<const uint32_t*>(link + 0x20) != kTailEffect) return -1;
+        uint8_t* r = *reinterpret_cast<uint8_t**>(link + 0x10);
+        if (!r || *reinterpret_cast<const uint32_t*>(r + 0x8) != kTailEffect) return -1;
+        auto** names = reinterpret_cast<uint32_t**>(r + 0x18);
+        if (*names == g_tail_names) return 0;
+        if (*reinterpret_cast<const uint32_t*>(r + 0x14) != 1 || !*names || **names != g_tail_names[0]) return -1;
+        // the list before its length: whoever reads in between finds the part's own name
+        InterlockedExchangePointer(reinterpret_cast<void* volatile*>(names), g_tail_names);
+        InterlockedExchange(reinterpret_cast<volatile long*>(r + 0x14), long(std::size(g_tail_names)));
+        *reinterpret_cast<volatile uint32_t*>(r + 0x10) = uint32_t(std::size(g_tail_names));
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+void VISE_CALL on_tail_tick(void*, double)
+{
+    static ULONGLONG last = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (!g_tail_ok || now - last < 1000) return;
+    last = now;
+    const int n = give_tail();
+    if (n > 0) log("rgvi-loadout: No Plate Holder is ready (part 91532B00 hides a motorcycle's tail)");
+    if (n < 0) {
+        g_tail_ok = false;
+        g_api.log(VISE_LOG_WARN, "rgvi-loadout: part 91532B00 isn't as expected; No Plate Holder leaves the bracket on");
+    }
+}
+
 void VISE_CALL on_tick(void*, double)
 {
     static ULONGLONG last = 0;
@@ -378,7 +459,7 @@ void resolve()
         g_entity = reinterpret_cast<EntityFromHandleFn*>(base + kEntityFromHandleRva);
         g_lock = reinterpret_cast<LockComponentFn*>(base + kLockComponentRva);
         g_on = true;
-        log("rgvi-loadout 2.5.0: Sunshine cars get the trunk Loadout");
+        log("rgvi-loadout 2.7.0: Sunshine cars get the trunk Loadout");
     } else {
         g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle records aren't where this build expects them "
                                  "(another game version?); Loadout on Sunshine cars is off");
@@ -793,6 +874,134 @@ void VISE_CALL on_untag(void*, vise_str_view_t, vise_str_view_t payload)
     g_api.emit_event("rgvi.untagged", line, VISE_EVENT_EMIT_DEFERRED);
 }
 
+// License plate text (2.7.0, docs/research/custom-plates.md): what the game's own reset (fn 0x143D45840) does, with our text in place of
+// a random one. Mod component +0x508: 8 characters; +0x510 bit 0: build the plate again. Plate data: font +0x88, text +0x90 (a 16-byte string).
+struct Known { uint64_t rva; uint8_t n; uint8_t bytes[27]; };
+constexpr Known kPlateFns[] = {
+    {0x04EC8C40, 27, {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x04, 0x00, 0x75, 0x3A,
+                      0x81, 0xE1, 0xFF, 0xFF, 0x01, 0x00, 0x0F, 0xAF, 0x0D, 0x89, 0x53, 0xCF, 0x05}}, // its component with the owner at +8
+    {0x0037D880, 16, {0x48, 0x83, 0xE1, 0xF0, 0x48, 0x8B, 0x41, 0x28, 0x48, 0x85, 0xC0, 0x74, 0x12, 0x8B, 0x88, 0x54}}, // plate data
+    {0x0047EB00, 16, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0x48, 0x39, 0xD1, 0x74, 0x65, 0x44, 0x0F, 0xB6}}, // string assign
+    {0x014F3860, 16, {0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x90, 0x00, 0x00, 0x00, 0x48, 0xC7, 0x44, 0x24, 0x28, 0x04}}, // make what's drawn
+    {0x03D3B2B0, 16, {0x48, 0x83, 0xE1, 0xF0, 0x48, 0x8B, 0x41, 0x28, 0x48, 0x85, 0xC0, 0x74, 0x15, 0x49, 0x89, 0xD0}}, // hand it to the model
+    {0x012941F0, 16, {0x48, 0x8B, 0x81, 0x88, 0x00, 0x00, 0x00, 0x48, 0x8D, 0x91, 0x80, 0x00, 0x00, 0x00, 0x48, 0x89}}, // the text as drawn
+};
+struct alignas(16) GameString { char text[15]; uint8_t size; }; // up to 14 characters sit in it; size: 0x80 | length
+static_assert(sizeof(GameString) == 16);
+int g_plates = -1; // -1 not looked at yet
+
+template <class F> F* plate_fn(int i) { return reinterpret_cast<F*>(g_base + kPlateFns[i].rva); }
+
+bool plates_ok()
+{
+    if (g_plates < 0 && g_base) {
+        g_plates = g_parts && g_entity ? 1 : 0;
+        for (const auto& f : kPlateFns)
+            if (!matches(g_base + f.rva, f.bytes, f.n)) g_plates = 0;
+        if (!g_plates) g_api.log(VISE_LOG_WARN, "rgvi-loadout: the game's plate functions aren't where this build expects them; no plate texts");
+    }
+    return g_plates == 1;
+}
+
+// The vehicle's mod component, plate data and owner. False: not a vehicle, or it has no component. pd stays null when it has no plate.
+bool plate_of(const uint8_t handle[16], uint8_t*& mods, void*& owner, uint8_t*& pd)
+{
+    auto* e = static_cast<uint8_t*>(g_entity(handle));
+    if (!e || e[0x30] != kVehicleType) return false;
+    const uint32_t ecs = *reinterpret_cast<uint32_t*>(e + 0x9C);
+    mods = reinterpret_cast<uint8_t*>(g_mods(ecs));
+    if (!mods) return false;
+    auto* c = plate_fn<uint8_t*(uint32_t)>(0)(ecs);
+    owner = c ? *reinterpret_cast<void**>(c + 8) : nullptr;
+    pd = owner ? plate_fn<uint8_t*(void*)>(1)(owner) : nullptr;
+    if (pd && !*reinterpret_cast<void**>(pd + 0x88)) pd = nullptr;
+    return true;
+}
+
+int set_plate(const uint8_t handle[16], const char text[8])
+{
+    __try {
+        uint8_t *mods = nullptr, *pd = nullptr;
+        void* owner = nullptr;
+        if (!plate_of(handle, mods, owner, pd)) return -1;
+        std::memcpy(mods + 0x508, text, 8);
+        if (pd) {
+            GameString s{};
+            std::memcpy(s.text, text, 8);
+            s.size = 0x80 | 8;
+            plate_fn<void*(void*, const void*)>(2)(pd + 0x90, &s);
+            plate_fn<void(void*, uint32_t)>(3)(pd, 0);
+            plate_fn<void(void*, void*)>(4)(owner, pd);
+        }
+        mods[0x510] |= 1;
+        return pd ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_plates = 0;
+        return -1;
+    }
+}
+
+bool get_plate(const uint8_t handle[16], char shown[9], char kept[9])
+{
+    __try {
+        uint8_t *mods = nullptr, *pd = nullptr;
+        void* owner = nullptr;
+        if (!plate_of(handle, mods, owner, pd)) return false;
+        std::memcpy(kept, mods + 0x508, 8);
+        const char* now = pd ? plate_fn<const char*(void*)>(5)(pd) : nullptr;
+        for (int i = 0; now && i < 8 && now[i]; ++i) shown[i] = now[i];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_plates = 0;
+        return false;
+    }
+}
+
+// The text after "key", as it is (no escapes: what's looked for has none)
+std::string_view text_at(std::string_view j, const char* key)
+{
+    const std::string k = std::string("\"") + key + "\"";
+    size_t at = j.find(k);
+    at = at == std::string_view::npos ? at : j.find('"', at + k.size());
+    const size_t q = at == std::string_view::npos ? at : j.find('"', at + 1);
+    return q == std::string_view::npos ? std::string_view{} : j.substr(at + 1, q - at - 1);
+}
+
+bool plate_char(char c) { return c == ' ' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z'); }
+
+void VISE_CALL on_plate(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    resolve();
+    const std::string_view j(payload.data ? payload.data : "", payload.data ? payload.len : 0);
+    const std::string_view car = text_at(j, "car"), text = text_at(j, "text");
+    uint8_t handle[16]{};
+    char padded[8];
+    std::memset(padded, ' ', sizeof padded); // shorter, the game fills it up with random ones
+    bool ok = !text.empty() && text.size() <= 8 && text.find_first_not_of(' ') != std::string_view::npos;
+    for (size_t i = 0; ok && i < text.size(); ++i) {
+        ok = plate_char(text[i]); // a symbol goes through a division its font may not allow for
+        padded[i] = text[i];
+    }
+    if (!parse_hex(car, handle, 16)) return;
+    const int result = ok && plates_ok() ? set_plate(handle, padded) : -1;
+    g_api.emit_event("rgvi.plate.done", "{\"car\":\"" + std::string(car) + "\",\"result\":" + std::to_string(result) + "}", VISE_EVENT_EMIT_DEFERRED);
+}
+
+void VISE_CALL on_plate_ask(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    resolve();
+    const std::string_view j(payload.data ? payload.data : "", payload.data ? payload.len : 0);
+    const std::string_view car = text_at(j, "car");
+    uint8_t handle[16]{};
+    char shown[9]{}, kept[9]{};
+    if (!parse_hex(car, handle, 16) || !plates_ok() || !get_plate(handle, shown, kept)) return;
+    for (char* s : {shown, kept})
+        for (int i = 0; i < 8; ++i)
+            if (s[i] && !plate_char(s[i])) s[i] = '?';
+    g_api.emit_event("rgvi.plate.text", "{\"car\":\"" + std::string(car) + "\",\"shown\":\"" + shown + "\",\"kept\":\"" + kept + "\"}",
+                     VISE_EVENT_EMIT_DEFERRED);
+}
+
 uint64_t story_id()
 {
     if (!g_story) return 0;
@@ -858,6 +1067,13 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         api.log(VISE_LOG_WARN, "rgvi-loadout: the game's vehicle store isn't where this build expects it; it may put copies "
                                "of your last vehicle back");
     }
+    if (g_base && matches(g_base + kPartFindRva, kPartFindStart, sizeof kPartFindStart) &&
+        api.register_tick(&on_tail_tick, nullptr, &h) == VISE_OK) {
+        g_tail_ok = true;
+    } else {
+        api.log(VISE_LOG_WARN, "rgvi-loadout: the game's list of parts isn't where this build expects it; No Plate Holder leaves "
+                               "the bracket on");
+    }
     api.subscribe_event("rgvi.loadout", &on_cars, nullptr, &h);
     api.subscribe_event("rgvi.own", &on_own, nullptr, &h);
     api.subscribe_event("rgvi.loadout.hello", &on_hello, nullptr, &h);
@@ -865,8 +1081,10 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     api.subscribe_event("rgvi.untag", &on_untag, nullptr, &h);
     api.subscribe_event("rgvi.car.preset", &on_car_preset, nullptr, &h);
     api.subscribe_event("rgvi.delete", &on_delete, nullptr, &h);
+    api.subscribe_event("rgvi.plate", &on_plate, nullptr, &h);
+    api.subscribe_event("rgvi.plate.ask", &on_plate_ask, nullptr, &h);
     api.subscribe_event("rgvi.story.ask", &on_story, nullptr, &h);
     on_hello(nullptr, {}, {});
-    api.log(VISE_LOG_INFO, "rgvi-loadout 2.5.0 loaded");
+    api.log(VISE_LOG_INFO, "rgvi-loadout 2.7.0 loaded");
     return VISE_OK;
 }

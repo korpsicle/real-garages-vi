@@ -5,6 +5,7 @@ local Now = require("real_garages_shop_now")
 local Trip = require("real_garages_shop_trip")
 local Visit = require("real_garages_shop_visit")
 local Menu = require("real_garages_shop_menu")
+local Chart = require("real_garages_shop_chart")
 
 local Draw = {}
 
@@ -16,7 +17,7 @@ local ACCENT = { 0.96, 0.65, 0.14 } -- Sunshine's orange
 -- The game's mod shops, measured on 2576x1449 screenshots (2026-12-23), in units of a screen 1080 high
 local NAVY = { 0.125, 0.125, 0.173 } -- the dark side, and the words on the highlight
 local WHITE = { 0.976, 0.976, 0.976 }
-local LOOK = { x = 32, w = 488, text_x = 49, head_y = 33, head_step = 42, head_cap = 27, rows_y = 157, row_h = 62.5,
+local LOOK = { x = 32, w = 488, text_x = 49, head_y = 33, head_step = 42, head_cap = 27, rows_y = 157, row_h = 62.5, rows_h = 750,
 	solid = 380, dark_w = 900, foot_pad = 14,
 	-- the balance: its right edge and the badge's middle, from the right of the screen; the middle of the line; badge size
 	money_right = 77, badge_right = 48, money_mid = 45, badge = 33, money_cap = 23 }
@@ -47,9 +48,12 @@ local STANDOUT = { 0.878, 0.271, 0.482 } -- standouts: the Sunshine app's pink (
 local KEYS = { { { "btn_a" }, "Select" }, { { "btn_b" }, "Back" }, { { "btn_rs" }, "Turn" }, { { "btn_lt", "btn_rt" }, "Zoom" } }
 -- the hints for the page: B leaves from the first one, the right trigger revs on the engine's
 local REV_KEY, EXIT_KEY = { { "btn_rt" }, "Rev" }, { { "btn_b" }, "Hold to exit" }
+local PLATE_KEYS = { { { "btn_a" }, "Buy" }, { { "btn_b" }, "Back" }, { { "btn_rs" }, "Turn" }, { { "btn_lt", "btn_rt" }, "Zoom" } }
+local LOOK_KEY = { { "btn_rs" }, "Look" } -- inside the car
 local function keys_now(): { any }
 	local s = Now.shop
-	return { KEYS[1], if s and s.level == 1 then EXIT_KEY else KEYS[2], KEYS[3], if s and s.rev then REV_KEY else KEYS[4] }
+	if s and s.level == 7 then return PLATE_KEYS end
+	return { KEYS[1], if s and s.level == 1 then EXIT_KEY else KEYS[2], if s and s.inside then LOOK_KEY else KEYS[3], if s and s.rev then REV_KEY else KEYS[4] }
 end
 
 local OVERLAY: any = {}
@@ -89,7 +93,7 @@ do
 	function OVERLAY.measure(s: string, f: any): (number, number) return vise.ui.measure_text(s, f.id) end
 	function OVERLAY.keys(W: number, H: number, pad: number)
 		local F = OVERLAY.fonts(H)
-		local keys = "A  Select     " .. (if Now.shop and Now.shop.level == 1 then "Hold B  Exit" else "B  Back") .. "     Right stick  Turn     " .. (if Now.shop and Now.shop.rev then "RT  Rev" else "LT / RT  Zoom")
+		local keys = (if Now.shop and Now.shop.level == 7 then "A  Buy     " else "A  Select     ") .. (if Now.shop and Now.shop.level == 1 then "Hold B  Exit" else "B  Back") .. "     Right stick  " .. (if Now.shop and Now.shop.inside then "Look" else "Turn") .. "     " .. (if Now.shop and Now.shop.rev then "RT  Rev" else "LT / RT  Zoom")
 		local kw, kh = OVERLAY.measure(keys, F.small)
 		local kx, ky = W - kw - W * 0.03, H * 0.93
 		OVERLAY.rect(kx - pad, ky - pad * 0.6, kw + pad * 2, kh + pad * 1.2, 0, 0, 0, 0.6, 4)
@@ -102,7 +106,7 @@ local NATIVE: any = nil
 if kit_ok and type(Kit) == "table" then
 	NATIVE = {}
 	local H = Kit.height()
-	pcall(function() Kit.GAME.max_per_frame = 390 end) -- the kit keeps to 360 of the game's 400; nobody else draws in the shop
+	pcall(function() Kit.GAME.max_per_frame = Menu.MOST_PIECES end) -- the kit keeps to 360 of the game's 400; nobody else draws in the shop
 	local fonts: any = nil
 	-- sizes by the height of the capitals: they differ between the game's font and the kit's own
 	function NATIVE.fonts(_: number): any
@@ -136,7 +140,7 @@ if kit_ok and type(Kit) == "table" then
 		local function put(dx: number, dy: number, c: any)
 			Kit.text(s, x + dx, y + dy, { size = size, face = "bold", color = c, align = "right", capline = true })
 		end
-		put(1.5, 1.5, color(0, 0, 0, 0.8))
+		if not (Now.view and Now.view.panel) then put(1.5, 1.5, color(0, 0, 0, 0.8)) end -- beside the chart letters are counted
 		put(0, 0, color(WHITE[1], WHITE[2], WHITE[3], 1))
 		BUCKME.draw(W, H, W - LOOK.badge_right, LOOK.money_mid, LOOK.badge)
 	end
@@ -151,7 +155,7 @@ if kit_ok and type(Kit) == "table" then
 		local list = keys_now()
 		-- a full page of long names: the words go without their shadow, or the notice under the list loses its last letters
 		-- (396 pieces on a Shifter, 2026-12-23)
-		local shadow = Kit.count() <= 240
+		local shadow = Kit.count() <= 240 and not (Now.view and Now.view.panel)
 		for i = #list, 1, -1 do
 			local k = list[i]
 			for j = #k[1], 1, -1 do
@@ -222,7 +226,9 @@ local function wrap(s: string, max_w: number, f: any): { string }
 	return lines
 end
 
-local function draw_all(W: number, H: number)
+local most_drawn = 0
+local tight: any = nil -- the message that came on a page with no pieces left for it: other rows' prices wait while it's up
+local function draw_all(W: number, H: number, dt: number)
 	-- the trip's black, over everything: nothing else is worth its sprites meanwhile
 	if Trip.fade.alpha > 0 then
 		P.rect(0, 0, W, H, 0, 0, 0, Trip.fade.alpha, 0)
@@ -269,9 +275,9 @@ local function draw_all(W: number, H: number)
 		P.money(W, u, v.bank)
 	end
 
-	local y, row_h = LOOK.rows_y * u, LOOK.row_h * u
+	local y, row_h = LOOK.rows_y * u, math.min(LOOK.row_h, LOOK.rows_h / math.min(v.shown, #v.rows)) * u
 	local line = math.max(1, 1.5 * u)
-	local last = math.min(#v.rows, v.top + Menu.ROWS_SHOWN - 1)
+	local last = math.min(#v.rows, v.top + v.shown - 1)
 	for i = v.top, last do
 		local row = v.rows[i]
 		local sel = i == v.sel
@@ -289,7 +295,7 @@ local function draw_all(W: number, H: number)
 		end
 		local c = if sel then NAVY else WHITE
 		local left = LOOK.text_x * u
-		local right = row.right or ""
+		local right = if tight and tight == Now.toast and not sel then "" else row.right or ""
 		if right ~= "" then
 			right = fit(right, w * 0.42, F.small)
 			local _, sh = P.measure(right, F.small)
@@ -300,19 +306,25 @@ local function draw_all(W: number, H: number)
 			P.tick(left, y + (row_h - 24 * u) / 2, 24 * u)
 			left += 34 * u
 		end
+		if row.swatch then
+			-- what the color looks like, beside its name
+			local q = row.swatch
+			P.rect(left, y + (row_h - 24 * u) / 2, 44 * u, 24 * u, q[1], q[2], q[3], 1, 0)
+			left += 56 * u
+		end
 		local _, rh = P.measure(row.text, F.row)
 		if row.standout and not sel then c = STANDOUT end
 		local room = x + w - left - pad * 2 - (if right ~= "" then P.measure(right, F.small) else 0)
 		text(left, y + (row_h - rh) / 2, fit(row.text, room, F.row), c[1], c[2], c[3], 1, F.row)
 		y += row_h
 	end
-	if #v.rows > Menu.ROWS_SHOWN then
+	if #v.rows > v.shown then
 		-- more above / below
 		local h = 5 * u
 		y += 8 * u
 		P.rect(x, y, w, h, 1, 1, 1, 0.12, 0)
-		local bar = math.max(w * Menu.ROWS_SHOWN / #v.rows, w * 0.06)
-		P.rect(x + (w - bar) * (v.top - 1) / math.max(1, #v.rows - Menu.ROWS_SHOWN), y, bar, h, 1, 1, 1, 0.55, 0)
+		local bar = math.max(w * v.shown / #v.rows, w * 0.06)
+		P.rect(x + (w - bar) * (v.top - 1) / math.max(1, #v.rows - v.shown), y, bar, h, 1, 1, 1, 0.55, 0)
 		y += h
 	end
 	y += LOOK.foot_pad * u
@@ -320,16 +332,23 @@ local function draw_all(W: number, H: number)
 	local _, count_h = P.measure("0", F.row)
 	y += count_h + LOOK.foot_pad * u
 
-	P.keys(W, H, pad)
+	-- short of pieces while a message is up: the hints wait, not the chart's header
+	local HINTS = 32
+	if not (Now.toast and v.panel and P == NATIVE and Kit.count() + HINTS + Chart.needs(v.panel) > Menu.MOST_PIECES) then P.keys(W, H, pad) end
+	-- after the rows and the hints, in what's left of the pieces, less what the notice needs (it waits while a message is up)
+	-- (beside the chart only a warning is worth its letters, and the first page's "Not registered")
+	local foot: string? = v.warn or (if not v.keeps then "Not registered: look all you like, Sunshine cars keep parts."
+		elseif v.panel then nil else "Registered: Rafi's work stays on this car.")
+	if v.panel and not v.warn and v.level ~= 1 then foot = nil end
+	if Now.toast and P ~= OVERLAY then foot = nil end
+	if v.panel and P == NATIVE then Chart.draw(v.panel, Menu.MOST_PIECES - Kit.count() - (if foot then Chart.pieces(foot) + 1 else 0), dt) end
+	if Now.toast and P == NATIVE and Kit.count() > Menu.MOST_PIECES then tight = Now.toast end
 
 	-- a message is up: its letters come out of the same 400 (358 seen on a full page, 2026-12-23), so the notice waits
-	if Now.toast and P ~= OVERLAY then return end
-
+	if not foot then return end
 	-- the notice under the list: whether this car keeps what it gets, or a warning
 	P.rect(x, y, w, line, 1, 1, 1, 0.16, 0)
 	y += LOOK.foot_pad * u
-	local foot = v.warn or (if v.keeps then "Registered: Rafi's work stays on this car."
-		else "Not registered: look all you like, Sunshine cars keep parts.")
 	local _, fh = P.measure(foot, F.small)
 	for i, l in wrap(foot, w - pad * 2, F.small) do
 		text(LOOK.text_x * u, y + (i - 1) * fh * 1.15, l, 0.85, 0.85, 0.87, 1, F.small)
@@ -353,7 +372,11 @@ function Draw.draw_native(dt: number)
 			wrapped.s = ""
 		end
 		P = NATIVE
-		draw_all(Kit.width(), Kit.height())
+		draw_all(Kit.width(), Kit.height(), dt)
+		if Kit.count() > math.max(most_drawn, 330) then
+			most_drawn = Kit.count()
+			Now.say(string.format("the menu drew %d of the %d pieces it may%s", most_drawn, Menu.MOST_PIECES, if Now.view and Now.view.panel then ", with the performance panel" else ""))
+		end
 		Kit.end_frame()
 	end)
 	if not ok then
@@ -371,7 +394,7 @@ vise.ui.on_hud(function()
 	Now.since_draw = 0
 	if Now.paint_ready() then return end -- the game draws it
 	P = OVERLAY
-	draw_all(W, H)
+	draw_all(W, H, 0)
 end)
 
 return Draw

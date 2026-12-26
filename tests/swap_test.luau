@@ -1,7 +1,7 @@
 -- Rafi's fresh-car swap in a pretend game: nobody may be in a car that's deleted, or be left up in the air.
 -- swap_test.py puts the module in front of this, as SWAP.
 
-local passed, failed = 0, 0
+local passed, failed = INSIDE_TALLY[1], INSIDE_TALLY[2]
 local function check(ok: boolean, what: string)
 	if ok then passed += 1 else failed += 1; print("FAILED: " .. what) end
 end
@@ -122,4 +122,4 @@ for what, o in { ["plugin says no"] = { riders = { JASON = 0 }, result = -1 }, [
 	check(w.seats.OLD[-1] == "ME" and w.seats.OLD[0] == "JASON", what .. ": both in the old car")
 end
 
-print(string.format("%d passed, %d failed", passed, failed))
+print(string.format("%d passed, %d failed", passed + UNDO_PASSED + PLATES_PASSED + PAINT_PASSED, failed + UNDO_FAILED + PLATES_FAILED + PAINT_FAILED))

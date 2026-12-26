@@ -42,4 +42,29 @@ function Looks.id(packed: string): string
 	return string.format("%08x", h)
 end
 
+-- A slot holds one part, but the game's list can name two for it (a Venturas BLVD Elegy fresh from its preset, 2026-12-25: two in
+-- its engine bay). Put back on, they took turns until the time was up. Keeps the one that shows, else the one named first:
+-- the game names the part it shows, then the one it replaced.
+-- slot_of: a part's slot, 0 when it isn't known (those all stay). shows: which of these parts the car has in that slot, if any.
+function Looks.one_a_slot(items: { number }, slot_of: (number) -> number, shows: (number, { number }) -> number?): { number }
+	local by, twice = {}, false
+	for _, x in items do
+		local slot = slot_of(x)
+		if slot ~= 0 then
+			if by[slot] then table.insert(by[slot], x); twice = true else by[slot] = { x } end
+		end
+	end
+	if not twice then return items end
+	local drop = {}
+	for slot, list in by do
+		if #list > 1 then
+			local keep = shows(slot, list) or list[1]
+			for _, x in list do if x ~= keep then drop[x] = true end end
+		end
+	end
+	local out = {}
+	for _, x in items do if not drop[x] then table.insert(out, x) end end
+	return out
+end
+
 return Looks

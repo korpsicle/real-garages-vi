@@ -3,6 +3,7 @@
 local G = require("real_garages_game")
 local Versions = require("real_garages_versionlist")
 local Now = require("real_garages_shop_now")
+local Parts = require("real_garages_shop_parts")
 
 local Presets = {}
 
@@ -37,7 +38,7 @@ Presets.preset_wont = {} :: { [number]: boolean } -- presets that didn't go on (
 
 -- Previewing a preset: the car goes back to its factory look first (parts pile up between builds otherwise, as they did
 -- with Race Prep), then the preset goes on, and on again a moment later for the parts the game fits late. Backing out
--- puts back what the car came in with (undo_kit). A preset on another mod kit than the car's can't go on a car that's
+-- puts back what the car came in with (Parts.settle). A preset on another mod kit than the car's can't go on a car that's
 -- already made (the game changes kits only on a new car): its fingerprint parts never show, and it's marked WON'T FIT.
 local PRESET_STEPS = { 0.0, 0.25, 0.85, 1.4 } -- factory look, the preset, the preset again, the check
 
@@ -55,6 +56,7 @@ end
 function Presets.tick_preset(s: any, dt: number)
 	local pv = s.pv
 	if not pv then return end
+	if Parts.settling() or not Parts.landed() then return end -- one change at a time (_shop_parts)
 	pv.t += dt
 	while pv and pv.step <= #PRESET_STEPS and pv.t >= PRESET_STEPS[pv.step] do
 		local step = pv.step
