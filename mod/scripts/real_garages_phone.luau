@@ -58,6 +58,7 @@ local apps = {} -- id -> {label, icon, tile, icon_key}
 local tile_app = {} -- tile id -> app id
 local host_ok = true
 local hello_at = -1
+local warmed = false -- the host was told that the phone came out
 local refused: string? = nil -- VISE can't put tiles on the phone this session ("not_supported"): asking again doesn't help
 
 local opened_at = 0
@@ -347,7 +348,7 @@ vise.events.on("rgvi_phone.host", function(msg)
 	elseif t == "emit" then
 		vise.events.emit("rgvi_phone.app", { app = msg.app, name = msg.name, v = msg.v })
 	elseif t == "gone" then
-		host_ok = false
+		host_ok, warmed = false, false
 		close("the web host stopped")
 		log("the web host stopped; see real_garages_phone.log")
 	end
@@ -392,6 +393,11 @@ local function tick(dt: number)
 		return
 	end
 	if phone.is_open() then
+		-- The host's browser takes a second to start: it does that while the player looks at the home screen.
+		if not warmed and host_ok and next(apps) ~= nil then
+			warmed = true
+			to_host({ t = "warm" })
+		end
 		for id in polled do open(id) break end
 	end
 	if not open_app then return end

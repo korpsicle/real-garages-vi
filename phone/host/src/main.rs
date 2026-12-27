@@ -5,16 +5,18 @@
 //! stdout, its own log on stderr (the plugin sends that to real_garages_phone.log).
 //!
 //! One hidden WebView2 renders the open app at 690 x 1206 (a 345 x 603 CSS viewport at 2x).
-//! While an app is open the page is captured as a JPEG up to 30 times a second; a capture that
-//! differs from the last one is written to `scripts/real_garages_phone/frames/` and announced with
-//! `{"t":"frame",...}`, so a still page costs the game nothing. WebView2 itself is only created
-//! when the first app opens; until then the host is a few megabytes.
+//! While an app is open the browser sends a JPEG each time the page has changed (stream.rs); it is
+//! written to `scripts/real_garages_phone/frames/` and announced with `{"t":"frame",...}`, so a
+//! still page costs the game nothing. If no picture comes that way, the page is captured up to 30
+//! times a second as before (capture.rs). WebView2 itself is only created when the phone comes out
+//! ("warm") or the first app opens; until then the host is a few megabytes.
 //!
 //! `--render <app> --frames <n>` renders an app without the game (for tests) and exits.
 #![windows_subsystem = "windows"]
 
 mod apps;
 mod capture;
+mod stream;
 
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
@@ -45,6 +47,12 @@ pub const H: i32 = 1206;
 const ZOOM: f64 = 2.0;
 const FRAME_SLOTS: u64 = 8;
 const CAPTURE_EVERY: Duration = Duration::from_millis(33);
+/// Pictures of the stream reach the game at most this often: each is a new texture there.
+const PICTURE_EVERY: Duration = Duration::from_millis(24);
+/// Without a picture for this long after an app opened, the stream is given up for the captures.
+const STREAM_PATIENCE: Duration = Duration::from_millis(1500);
+/// Posted when a command has come in.
+const WM_COMMANDS: u32 = WM_APP + 1;
 const HOST_NAME: &str = "app.rgvi-phone";
 
 /// Prints one message line on stdout (the plugin turns it into a Luau event).
@@ -107,6 +115,13 @@ struct Host {
     last_hash: u64,
     last_capture: Instant,
     capturing: bool,
+    streaming: bool,          // pictures come by themselves (else the timer captures)
+    opened: Instant,
+    seen: u32,                // pictures of the stream since the app opened
+    waiting: Option<Vec<u8>>, // the newest picture, not sent yet
+    sent: Instant,
+    pressed: Option<Instant>, // when the last button was given to the page, until a picture follows
+    times: Vec<u32>,          // from a button to its picture, ms, for the log
     render: Option<(u32, u32)>, // (frames wanted, frames written) in --render mode
     pad: std::collections::VecDeque<String>, // --pad: buttons pressed one by one in --render mode
     next_pad: Instant,
@@ -156,7 +171,13 @@ fn run(a: Args) -> Result<(), String> {
         let _ = std::fs::remove_file(e.path());
     }
 
-    // stdin lines go to the UI thread through a channel; the timer drains it.
+    // stdin lines go to the UI thread through a channel; a message wakes it for each, and the timer
+    // takes what came while WebView2 was starting.
+    let hwnd = create_window()?;
+    let window = hwnd.0 as isize;
+    let wake = move || unsafe {
+        let _ = PostMessageW(Some(HWND(window as *mut _)), WM_COMMANDS, WPARAM(0), LPARAM(0));
+    };
     let (tx, rx) = mpsc::channel::<String>();
     if a.render.is_none() {
         std::thread::spawn(move || {
@@ -165,13 +186,14 @@ fn run(a: Args) -> Result<(), String> {
                 if tx.send(line).is_err() {
                     break;
                 }
+                wake();
             }
             let _ = tx.send(r#"{"t":"quit"}"#.into());
+            wake();
         });
     }
 
     let game = a.pid.and_then(|pid| unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid).ok() });
-    let hwnd = create_window()?;
     let host = Host {
         hwnd,
         root: root.clone(),
@@ -185,6 +207,13 @@ fn run(a: Args) -> Result<(), String> {
         last_hash: 0,
         last_capture: Instant::now(),
         capturing: false,
+        streaming: true,
+        opened: Instant::now(),
+        seen: 0,
+        waiting: None,
+        sent: Instant::now(),
+        pressed: None,
+        times: Vec::new(),
         render: a.render.as_ref().map(|_| (a.frames, 0)),
         pad: a.pad.into_iter().collect(),
         next_pad: Instant::now() + Duration::from_millis(1500),
@@ -258,11 +287,15 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         tick();
         return LRESULT(0);
     }
+    if msg == WM_COMMANDS {
+        commands();
+        return LRESULT(0);
+    }
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
-/// Every 16 ms: commands, the game's health, and a capture when one is due.
-fn tick() {
+/// What came in on stdin.
+fn commands() {
     if STARTING.with(|s| s.get()) {
         return;
     }
@@ -273,6 +306,14 @@ fn tick() {
             Err(e) => log(format!("bad command ({e}): {line}")),
         }
     }
+}
+
+/// Every 16 ms: commands, the game's health, a picture that waits, and a capture when one is due.
+fn tick() {
+    if STARTING.with(|s| s.get()) {
+        return;
+    }
+    commands();
     let game_gone = with_host(|h| {
         h.game.is_some_and(|g| unsafe { WaitForSingleObject(g, 0) } == WAIT_OBJECT_0)
     })
@@ -295,8 +336,16 @@ fn tick() {
         log(format!("pad {b}"));
         post_to_page(&json!({"t": "pad", "b": b}));
     }
+    show_waiting();
+    with_host(|h| {
+        if h.streaming && h.app.is_some() && h.view.is_some() && h.seen == 0 && h.opened.elapsed() > STREAM_PATIENCE {
+            log("no picture came by itself; capturing the page instead");
+            give_up_stream(h);
+        }
+    });
     let due = with_host(|h| {
-        h.view.is_some() && h.app.is_some() && !h.capturing && h.last_capture.elapsed() >= CAPTURE_EVERY
+        !h.streaming
+            && h.view.is_some() && h.app.is_some() && !h.capturing && h.last_capture.elapsed() >= CAPTURE_EVERY
     })
     .unwrap_or(false);
     if due {
@@ -316,6 +365,14 @@ fn command(v: &Value) {
                 open(app);
             }
         }
+        // The phone is out: the browser starts now, so the app opens at once when it is chosen.
+        "warm" => {
+            if with_host(|h| h.view.is_none()).unwrap_or(false) {
+                if let Err(e) = make_view() {
+                    log(format!("WebView2 could not start yet: {e}"));
+                }
+            }
+        }
         "close" => close(),
         "quit" => {
             close();
@@ -323,7 +380,12 @@ fn command(v: &Value) {
             unsafe { PostQuitMessage(0) };
         }
         // Everything else is for the page: buttons, replies to calls, events.
-        "pad" | "reply" | "event" => post_to_page(v),
+        "pad" | "reply" | "event" => {
+            if t == "pad" {
+                with_host(|h| h.pressed = Some(Instant::now()));
+            }
+            post_to_page(v)
+        }
         other => log(format!("unknown command {other}")),
     }
 }
@@ -342,6 +404,15 @@ fn post_to_page(v: &Value) {
     });
 }
 
+fn make_view() -> Result<(), String> {
+    STARTING.with(|s| s.set(true));
+    let made = create_view();
+    STARTING.with(|s| s.set(false));
+    made.map(|view| {
+        with_host(|h| h.view = Some(view));
+    })
+}
+
 fn open(app: &str) {
     let Some(root) = with_host(|h| h.root.clone()) else { return };
     let Some(entry) = apps::entry(&root, app) else {
@@ -350,23 +421,19 @@ fn open(app: &str) {
         return;
     };
     if with_host(|h| h.view.is_none()).unwrap_or(false) {
-        STARTING.with(|s| s.set(true));
-        let made = create_view();
-        STARTING.with(|s| s.set(false));
-        match made {
-            Ok(view) => {
-                with_host(|h| h.view = Some(view));
-            }
-            Err(e) => {
-                log(format!("WebView2 could not start: {e}"));
-                send(json!({"t": "exit", "app": app, "why": "webview2"}));
-                return;
-            }
+        if let Err(e) = make_view() {
+            log(format!("WebView2 could not start: {e}"));
+            send(json!({"t": "exit", "app": app, "why": "webview2"}));
+            return;
         }
     }
     with_host(|h| {
         h.app = Some(app.to_string());
         h.last_hash = 0;
+        h.opened = Instant::now();
+        h.seen = 0;
+        h.waiting = None;
+        h.pressed = None;
         let view = h.view.as_ref().unwrap();
         let url = format!("https://{HOST_NAME}/apps/{app}/{entry}");
         let url = CoTaskMemPWSTR::from(url.as_str());
@@ -377,6 +444,12 @@ fn open(app: &str) {
             if let Err(e) = view.webview.Navigate(*url.as_ref().as_pcwstr()) {
                 log(format!("navigate failed: {e}"));
             }
+            if h.streaming {
+                if let Err(e) = stream::start(&view.webview) {
+                    log(format!("the page's stream did not start: {e}"));
+                    h.streaming = false;
+                }
+            }
         }
     });
     log(format!("opened {app}"));
@@ -385,7 +458,22 @@ fn open(app: &str) {
 fn close() {
     with_host(|h| {
         if h.app.take().is_some() {
+            h.waiting = None;
+            if !h.times.is_empty() {
+                h.times.sort_unstable();
+                log(format!(
+                    "{} buttons, from one to its picture: {} ms as a rule, {} at most ({})",
+                    h.times.len(),
+                    h.times[h.times.len() / 2],
+                    h.times[h.times.len() - 1],
+                    if h.streaming { "stream" } else { "captures" }
+                ));
+                h.times.clear();
+            }
             if let Some(view) = &h.view {
+                if h.streaming {
+                    stream::stop(&view.webview);
+                }
                 unsafe {
                     if let Ok(w8) = view.webview.cast::<ICoreWebView2_8>() {
                         let _ = w8.SetIsMuted(true);
@@ -408,10 +496,12 @@ fn create_view() -> Result<View, String> {
         .join(if render { "WebView2-render" } else { "WebView2" });
     let data_w = CoTaskMemPWSTR::from(data.to_string_lossy().as_ref());
     let options = CoreWebView2EnvironmentOptions::default();
+    // Without the graphics card: the game keeps it busy, and each picture would wait there behind the game's frames. A
+    // page this small is drawn by the processor in a few milliseconds.
     unsafe {
         options.set_additional_browser_arguments(
             "--disable-background-timer-throttling --disable-renderer-backgrounding \
-             --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required"
+             --disable-backgrounding-occluded-windows --disable-gpu --autoplay-policy=no-user-gesture-required"
                 .to_string(),
         );
     }
@@ -549,6 +639,10 @@ fn create_view() -> Result<View, String> {
             )
             .map_err(|e| e.to_string())?;
     }
+    if let Err(e) = stream::listen(&webview, picture) {
+        log(format!("the page's stream cannot be heard: {e}"));
+        with_host(|h| h.streaming = false);
+    }
     log("WebView2 started");
     Ok(View { controller, webview })
 }
@@ -576,6 +670,54 @@ fn demo_reply(v: &Value) -> Value {
     json!({"t": "reply", "id": v["id"], "ok": true, "v": null})
 }
 
+/// Captures from here on, for as long as the host runs.
+fn give_up_stream(h: &mut Host) {
+    h.streaming = false;
+    h.waiting = None;
+    if let Some(view) = &h.view {
+        stream::stop(&view.webview);
+    }
+}
+
+/// A picture of the stream. One that differs from the last goes to the game, now or as soon as it may.
+fn picture(bytes: Vec<u8>) {
+    let good = with_host(|h| {
+        if h.app.is_none() || !h.streaming {
+            return false;
+        }
+        h.seen += 1;
+        if h.seen == 1 {
+            let size = stream::size(&bytes);
+            log(format!("first picture after {} ms, {size:?}", h.opened.elapsed().as_millis()));
+            if size.is_some_and(|(w, _)| w < W as u32) {
+                log("it is too small; capturing the page instead");
+                give_up_stream(h);
+                return false;
+            }
+        }
+        h.waiting = Some(bytes);
+        true
+    })
+    .unwrap_or(false);
+    if good {
+        show_waiting();
+    }
+}
+
+fn show_waiting() {
+    let bytes = with_host(|h| {
+        if h.waiting.is_none() || h.sent.elapsed() < PICTURE_EVERY {
+            return None;
+        }
+        h.sent = Instant::now();
+        h.waiting.take()
+    })
+    .flatten();
+    if bytes.is_some() {
+        done_picture(bytes);
+    }
+}
+
 fn start_capture() {
     let started = with_host(|h| {
         let view = h.view.as_ref()?;
@@ -593,8 +735,12 @@ fn start_capture() {
 }
 
 fn done_capture(bytes: Option<Vec<u8>>) {
+    with_host(|h| h.capturing = false);
+    done_picture(bytes);
+}
+
+fn done_picture(bytes: Option<Vec<u8>>) {
     let next = with_host(|h| {
-        h.capturing = false;
         let bytes = bytes?;
         h.app.as_ref()?;
         let mut hasher = DefaultHasher::new();
@@ -604,6 +750,9 @@ fn done_capture(bytes: Option<Vec<u8>>) {
             return None;
         }
         h.last_hash = hash;
+        if let Some(at) = h.pressed.take() {
+            h.times.push(at.elapsed().as_millis() as u32);
+        }
         h.seq += 1;
         let name = format!("f{}.jpg", h.seq % FRAME_SLOTS);
         Some((h.frames.clone(), name, bytes, h.seq))
