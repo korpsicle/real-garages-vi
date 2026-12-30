@@ -39,7 +39,7 @@ local Gear = require("real_garages_gear")
 local Trunk = require("real_garages_trunk")
 local Workshop = require("real_garages_workshop")
 local Language = require("real_garages_language")
-require("real_garages_lang").load({ fr = require("real_garages_lang_fr") :: any, es = require("real_garages_lang_es") :: any })
+require("real_garages_lang").load({ fr = require("real_garages_lang_fr") :: any, es = require("real_garages_lang_es") :: any, zh = require("real_garages_lang_zh") :: any })
 require("real_garages_rafi") -- answers Rafi's script; nothing here calls it
 
 local world_dt = 0 -- frame time the world hasn't been given yet (see on_tick)

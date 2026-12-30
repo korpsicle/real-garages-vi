@@ -77,7 +77,7 @@ def ordered(text):
     return re.sub(r'\bfor ([^=\n]*?) in (.+?) do\b', r'for \1 in ORDERED(\2) do', text)
 
 
-LANGS = {'en': 0x08659ED8, 'fr': 0xAA176149, 'es': 0xC15B10C4}
+LANGS = {'en': 0x08659ED8, 'fr': 0xAA176149, 'es': 0xC15B10C4, 'zh': 0xFD3F6CF4}
 
 
 def bundle(src, seed, ticks, path, before=None, lang='en'):
@@ -148,7 +148,7 @@ def main():
     ap.add_argument('--against')
     ap.add_argument('--update-from', help='each session starts on this commit\'s scripts, then updates to the ones here: '
                     'every vehicle, its look and its receipt must come over')
-    ap.add_argument('--lang', choices=['fr', 'es'])
+    ap.add_argument('--lang', choices=['fr', 'es', 'zh'])
     ap.add_argument('--seeds', type=int, default=12)
     ap.add_argument('--ticks', type=int, default=1200)
     ap.add_argument('--keep', help='folder for the traces (default: a temporary one, deleted)')

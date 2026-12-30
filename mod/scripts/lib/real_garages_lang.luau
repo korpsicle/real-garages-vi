@@ -10,7 +10,7 @@ local Lang = {}
 type Words = { [string]: string }
 local TABLES: { [string]: Words } = {}
 
-Lang.LIST = { "en", "fr", "es" }
+Lang.LIST = { "en", "fr", "es", "zh" }
 Lang.code = "en"
 Lang.missed = nil :: { [string]: boolean }? -- a test puts a table here: what was asked for and isn't translated
 
@@ -122,6 +122,7 @@ local GAME: { [number]: string } = {
 	[0xAA176149] = "fr", [0xBFEAB481] = "fr", [0xADC3B73D] = "fr", [0xBB542388] = "fr", [0x02EBE644] = "fr", -- fr, fr-fr, fr_fr, fr-ca, fr_ca
 	[0xC15B10C4] = "es", [0x4500CA9A] = "es", [0x11A1FBA3] = "es", [0xA39448F0] = "es", [0x5A7F0530] = "es", [0x56C83288] = "es", -- es, es-es, es_es, es-mx, es_mx, mx
 	[0xDD3ECFEF] = "es", [0xADB4DC0D] = "es", -- es-419, es-la
+	[0xFD3F6CF4] = "zh", [0x137FA7AC] = "zh", [0x5E7ECB4C] = "zh", [0xB45136C5] = "zh", [0x6BE3E0F7] = "zh", [0x306BAA1C] = "zh", -- zh, zh-cn, zh_cn, zh-hans, zh_hans, zh-sg
 }
 -- The game's language as one of ours, or nil when it's one Sunshine isn't in.
 function Lang.of_game(hash: any): string? return if type(hash) == "number" then GAME[hash] else nil end

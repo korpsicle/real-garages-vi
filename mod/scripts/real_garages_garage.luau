@@ -30,7 +30,7 @@ local Door = require("real_garages_shop_door")
 local Draw = require("real_garages_shop_draw")
 local Lang = require("real_garages_lang")
 local T = Lang.t
-Lang.load({ fr = require("real_garages_lang_fr") :: any, es = require("real_garages_lang_es") :: any })
+Lang.load({ fr = require("real_garages_lang_fr") :: any, es = require("real_garages_lang_es") :: any, zh = require("real_garages_lang_zh") :: any })
 
 -- Tuning ----------------------------------------------------------------------------------------------------------
 local STOP_SPEED = 1.0 -- m/s: slower than this counts as stopped in the bay
