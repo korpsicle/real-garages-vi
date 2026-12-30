@@ -247,10 +247,46 @@ end
 function Marv.preview(text: string): string
 	if #text <= Marv.PREVIEW then return text end
 	local at = Marv.PREVIEW - 3
-	for i = at, 1, -1 do
-		if string.sub(text, i + 1, i + 1) == " " then at = i; break end
+	while at > 0 and bit32.band(string.byte(text, at + 1) :: number, 0xC0) == 0x80 do
+		at -= 1
 	end
-	return (string.gsub(string.sub(text, 1, at), "[%.,;:]+$", "")) .. "..."
+	if at == 0 then
+		at = 1
+		while at < #text and bit32.band(string.byte(text, at + 1) :: number, 0xC0) == 0x80 do
+			at += 1
+		end
+	elseif (string.byte(text, at + 1) or 0) < 227 then
+		for i = at, 1, -1 do
+			local nxt = string.byte(text, i + 1) :: number
+			if bit32.band(nxt, 0xC0) == 0x80 then continue end
+			if nxt == 32 then
+				at = i
+				break
+			elseif i >= 3 then
+				local lead = string.byte(text, i - 2) or 0
+				if lead >= 227 and lead <= 239 and bit32.band(string.byte(text, i - 1) :: number, 0xC0) == 0x80 and bit32.band(string.byte(text, i) :: number, 0xC0) == 0x80 then
+					at = i
+					break
+				end
+			end
+		end
+	end
+	local sub = string.sub(text, 1, at)
+	while #sub > 0 do
+		if string.find(sub, "[%.,;:]$") then
+			sub = string.sub(sub, 1, -2)
+		elseif #sub >= 3 then
+			local tail = string.sub(sub, -3)
+			if tail == "\239\188\140" or tail == "\227\128\130" or tail == "\239\188\155" or tail == "\239\188\154" or tail == "\227\128\129" then
+				sub = string.sub(sub, 1, -4)
+			else
+				break
+			end
+		else
+			break
+		end
+	end
+	return sub .. "..."
 end
 
 -- A text with its names filled in. nil when what it's about isn't known any more.

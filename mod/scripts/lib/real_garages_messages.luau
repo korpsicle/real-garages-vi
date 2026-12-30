@@ -318,7 +318,11 @@ function Messages.render(rec: { id: string, read: string, param: string? }, ctx:
 	end
 	-- the preview is only the start of it: "..." says there's more to read
 	local preview, text = fill(T(m.preview), rec.param, lot, ctx), fill(T(m.text), rec.param, lot, ctx)
-	if preview ~= text then preview = string.gsub(preview, "%.*$", "") .. "..." end
+	if preview ~= text then
+		preview = string.gsub(preview, "%.*$", "")
+		if string.sub(preview, -3) == "\227\128\130" then preview = string.sub(preview, 1, -4) end
+		preview ..= "..."
+	end
 	return {
 		id = rec.id, read = rec.read == "r",
 		preview = preview, text = text,
@@ -326,20 +330,80 @@ function Messages.render(rec: { id: string, read: string, param: string? }, ctx:
 	}
 end
 
+-- Whether the 3-byte UTF-8 sequence ending at byte i is CJK sentence-ending punctuation (。！？；).
+local function is_cjk_end(s: string, i: number): boolean
+	if i < 3 then return false end
+	local b1, b2, b3 = string.byte(s, i - 2, i)
+	return (b1 == 227 and b2 == 128 and b3 == 130)
+		or (b1 == 239 and b2 == 188 and (b3 == 129 or b3 == 159 or b3 == 155))
+end
+
+-- Whether the 3-byte UTF-8 sequence ending at byte i is a CJK comma or enumeration pause (，、).
+local function is_cjk_pause(s: string, i: number): boolean
+	if i < 3 then return false end
+	local b1, b2, b3 = string.byte(s, i - 2, i)
+	return (b1 == 239 and b2 == 188 and b3 == 140) or (b1 == 227 and b2 == 128 and b3 == 129)
+end
+
+-- Whether the 3-byte UTF-8 sequence starting at byte i is CJK closing punctuation that shouldn't start a bubble.
+local function is_cjk_close_at(s: string, i: number): boolean
+	if i + 2 > #s then return false end
+	local b1, b2, b3 = string.byte(s, i, i + 2)
+	return (b1 == 226 and b2 == 128 and b3 == 157)
+		or (b1 == 227 and b2 == 128 and (b3 == 129 or b3 == 130 or b3 == 139))
+		or (b1 == 239 and b2 == 188 and (b3 == 129 or b3 == 137 or b3 == 140 or b3 == 154 or b3 == 155 or b3 == 159))
+end
+
 -- A text as the phone's Messages takes it: pieces of at most max bytes, broken after a sentence, else between words.
 function Messages.bubbles(text: string, max: number): { string }
 	local out = {}
 	local rest = text
 	while #rest > max do
-		local cut = nil
+		local cut: number? = nil
 		for i = max, 1, -1 do
-			-- a sentence ends here: its mark, then a space
-			if string.sub(rest, i + 1, i + 1) == " " and string.find(string.sub(rest, i, i), "[%.%?!]") then cut = i; break end
+			-- a sentence ends here: its mark, then a space (or full-width CJK sentence punctuation)
+			local b, nxt = string.byte(rest, i), string.byte(rest, i + 1)
+			if nxt == 32 and (b == 46 or b == 63 or b == 33) then
+				cut = i
+				break
+			elseif is_cjk_end(rest, i) then
+				local q1, q2, q3 = string.byte(rest, i + 1, i + 3)
+				if q1 == 226 and q2 == 128 and q3 == 157 then
+					if i + 3 <= max then cut = i + 3; break end
+				else
+					cut = i
+					break
+				end
+			end
 		end
 		if not cut then
-			for i = max, 1, -1 do if string.sub(rest, i + 1, i + 1) == " " then cut = i; break end end
+			for i = max, 1, -1 do
+				if string.byte(rest, i + 1) == 32 or (is_cjk_pause(rest, i) and not is_cjk_close_at(rest, i + 1)) then
+					cut = i
+					break
+				end
+			end
 		end
 		local at = cut or max
+		while at > 0 and bit32.band(string.byte(rest, at + 1) :: number, 0xC0) == 0x80 do
+			at -= 1
+		end
+		if not cut then
+			local back = at
+			while back >= 3 and is_cjk_close_at(rest, back + 1) do
+				back -= 1
+				while back > 0 and bit32.band(string.byte(rest, back + 1) :: number, 0xC0) == 0x80 do
+					back -= 1
+				end
+			end
+			if back > 0 then at = back end
+		end
+		if at == 0 then
+			at = 1
+			while at < #rest and bit32.band(string.byte(rest, at + 1) :: number, 0xC0) == 0x80 do
+				at += 1
+			end
+		end
 		table.insert(out, string.sub(rest, 1, at))
 		rest = string.gsub(string.sub(rest, at + 1), "^ +", "")
 	end

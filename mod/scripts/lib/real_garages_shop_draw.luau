@@ -231,18 +231,74 @@ local function fit(s: string, max_w: number, f: any): string
 	return cuts[key]
 end
 
--- A notice in as many lines as it needs, broken between words. The last one is kept: it's drawn every frame.
+-- Length in bytes of the UTF-8 character starting at i, and whether a 3-byte character is CJK closing punctuation.
+local function utf8_step(s: string, i: number): number
+	local j = i + 1
+	while j <= #s and bit32.band(string.byte(s, j) :: number, 0xC0) == 0x80 do j += 1 end
+	return j - i
+end
+
+local CJK_OPEN: { [string]: boolean } = {
+	["\239\188\136"] = true, ["\226\128\156"] = true, ["\227\128\138"] = true,
+}
+
+local CJK_CLOSE: { [string]: boolean } = {
+	["\239\188\140"] = true, ["\227\128\130"] = true, ["\239\188\159"] = true, ["\239\188\129"] = true,
+	["\239\188\154"] = true, ["\239\188\155"] = true, ["\227\128\129"] = true, ["\239\188\137"] = true,
+	["\226\128\157"] = true, ["\227\128\139"] = true,
+}
+
+-- A notice in as many lines as it needs, broken between words (or between CJK characters when a token has no spaces).
+-- The last one is kept: it's drawn every frame.
 local wrapped = { s = "", w = 0, f = nil :: any, lines = {} :: { string } }
 local function wrap(s: string, max_w: number, f: any): { string }
 	if wrapped.s == s and wrapped.w == max_w and wrapped.f == f then return wrapped.lines end
 	local lines, line = {}, ""
-	for word in string.gmatch(s, "%S+") do
-		local longer = if line == "" then word else line .. " " .. word
+	local function add_piece(piece: string, sep: string)
+		local longer = if line == "" then piece else line .. sep .. piece
 		if line ~= "" and P.measure(longer, f) > max_w then
 			table.insert(lines, line)
-			line = word
+			line = piece
 		else
 			line = longer
+		end
+	end
+	for word in string.gmatch(s, "%S+") do
+		local has_cjk = string.find(word, "[\227-\239]") ~= nil
+		if not has_cjk and P.measure(word, f) <= max_w then
+			add_piece(word, " ")
+		else
+			local i, first = 1, true
+			while i <= #word do
+				local j = i
+				while has_cjk and j <= #word do
+					local n = utf8_step(word, j)
+					if not CJK_OPEN[string.sub(word, j, j + n - 1)] then break end
+					j += n
+				end
+				if j <= #word then
+					local b = string.byte(word, j) or 0
+					if has_cjk and b < 227 and string.sub(word, j, j + 2) ~= "\226\128\157" then
+						-- keep an embedded Latin/number run together when it fits on a line
+						local k = j + utf8_step(word, j)
+						while k <= #word and (string.byte(word, k) or 0) < 227 and string.sub(word, k, k + 2) ~= "\226\128\157" do
+							k += utf8_step(word, k)
+						end
+						j = k
+					else
+						j += utf8_step(word, j)
+					end
+				end
+				while has_cjk and j <= #word do
+					local n = utf8_step(word, j)
+					if not CJK_CLOSE[string.sub(word, j, j + n - 1)] then break end
+					j += n
+				end
+				local step = if P.measure(string.sub(word, i, j - 1), f) <= max_w then j - i else utf8_step(word, i)
+				add_piece(string.sub(word, i, i + step - 1), if first then " " else "")
+				first = false
+				i += step
+			end
 		end
 	end
 	table.insert(lines, line)
