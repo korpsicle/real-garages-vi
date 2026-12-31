@@ -16,6 +16,9 @@ return {
 	-- The one-time lawyer's fee to form Sunshine Storage & Registry LLC.
 	llc_fee = 25000,
 
+	-- What Sunshine pays back when you sell a property: this share of its price (80%).
+	lot_sell = 0.8,
+
 	-- How many of your vehicles stay out in the world where you leave them, marked on the map, by kind: cars, bikes, boats,
 	-- helicopters, planes. One more of a kind, and the one you've gone longest without using goes back to its space.
 	-- At least 1 each: the game holds on to the last one you used of each kind, and puts a copy back if it's moved away.

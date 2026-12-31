@@ -65,6 +65,12 @@ function Lots.lot_point(lot: any): { number }?
 	return lot.marker or Lots.slots(lot)[1]
 end
 
+-- What a lot sells for: its price (with the player's settings), less Sunshine's cut (Data.lot_sell, 80% paid back).
+function Lots.sell_value(lot: any): number
+	local share = Data.lot_sell or 0.8
+	return if lot.price > 0 then math.floor(Live.cost(lot.price) * share + 0.5) else 0
+end
+
 -- Where Set GPS sends you for a lot: GPS routes by road, so a lot with an entrance mark (a long pier) is reached from
 -- there, a marina without one from its marker on the pier (a slip out on the water gets no route), a lot from its
 -- marker or first space.

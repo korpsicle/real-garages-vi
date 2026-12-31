@@ -119,6 +119,9 @@ Owned
 Buy
 = Comprar
 
+Sell property
+= Vender propiedad
+
 Set GPS
 = Fijar el GPS
 
@@ -662,6 +665,24 @@ Buy property
 Property bought.
 = Propiedad comprada.
 
+Sell {lot}?
+= ¿Vender {lot}?
+
+Property sold.
+= Propiedad vendida.
+
+{lot} is sold.
+= Se ha vendido {lot}.
+
+Sell it
+= Vender
+
+Move or cancel the vehicles kept there first.
+= Mueve o cancela antes los vehículos guardados allí.
+
+Sunshine buys it back for {price}, 80% of its purchase value.
+= Sunshine lo recompra por {price}, el 80% de su valor de compra.
+
 Form Sunshine Storage & Registry LLC?
 = ¿Crear Sunshine Storage & Registry LLC?
 
@@ -1065,6 +1086,15 @@ No such lot.
 
 You already own {lot}.
 = {lot} ya es tuyo.
+
+{lot} isn't yours to sell.
+= {lot} no se puede vender.
+
+Move or cancel the vehicles kept at {lot} first.
+= Mueve o cancela antes los vehículos guardados en {lot}.
+
+You don't own {lot}.
+= No eres dueño de {lot}.
 
 You need a Sunshine space first.
 = Primero necesitas una plaza de Sunshine.

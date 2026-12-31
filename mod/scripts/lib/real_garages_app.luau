@@ -304,6 +304,7 @@ local function status(): any
 		local first = Lots.lot_point(lot)
 		table.insert(lots, {
 			id = lot.id, name = lot.name, area = lot.area, blurb = T(lot.blurb), price = Live.cost(lot.price),
+			sell = if not lot.starter then Lots.sell_value(lot) else nil,
 			owned = s.lots[lot.id] == true, slots = #Lots.slots(lot),
 			water = Core.lot_takes(lot, "water"), max_ft = if lot.max_len_m then Core.feet(lot.max_len_m) else nil,
 			spaces_text = if lot.spaces_text then T(lot.spaces_text) else nil, -- the listing's own line for a lot with mixed spaces (an airfield's stand and pad)
@@ -504,6 +505,23 @@ function App.handle(c: any): (boolean, any)
 		local ok, why = Books.pay_for(s, t, Live.cost(lot.price))
 		if not ok then return false, why end
 		Live.say("bought " .. lot.name)
+	elseif fn == "ssr.sell_lot" then
+		local lot = Live.LOTS[tostring(c.args and c.args[1])]
+		if not lot or not Live.lot_open(lot) then return false, T("No such property.") end
+		if lot.starter then return false, T("{lot} isn't yours to sell.", { lot = lot.name }) end
+		if not s.lots[lot.id] then return false, T("You don't own {lot}.", { lot = lot.name }) end
+		if Core.used_slots(s, lot.id) > 0 then
+			return false, T("Move or cancel the vehicles kept at {lot} first.", { lot = lot.name })
+		end
+		local value = Lots.sell_value(lot)
+		local t = Core.copy(s)
+		t.lots[lot.id] = nil
+		Core.charge(t, "lot", -value, lot.id) -- the lot's id; its name is looked up when shown
+		local ok, why = Books.commit(t)
+		if not ok then return false, why end
+		if value > 0 then G.refund(value) end -- back to BuckMe (G.refund retries if the bank is busy)
+		Live.lot_blip_t = 0 -- its marker changes at once (for sale again, or gone)
+		Live.say(string.format("sold %s for $%d", lot.name, value))
 	elseif fn == "ssr.register" then
 		if not Core.in_business(s) then return false, T("You need a Sunshine space first.") end
 		local o = App.current_offer(s)

@@ -92,7 +92,7 @@ scan at $87,400). The game has no price we can read yet, so a fee comes from, in
 | Caladium Farm | 8: 2 giant, 6 oversize | $180,000 |
 | One for after the story | 3 | $300,000 |
 
-Lots are priced by how good the place is, not by size ($10,000 to $100,000 a space). Dino Golf (2026-12-29, user) is far out and run down: $10,000 a space, and $50,000 for the helipad, a patch of old driving range. It mixes cars and a helicopter, each space with its own `slot_info`; the airfield is still the only place for a plane.
+Lots are priced by how good the place is, not by size ($10,000 to $100,000 a space). Dino Golf (2026-12-29, user) is far out and run down: $10,000 a space, and $50,000 for the helipad, a patch of old driving range. It mixes cars and a helicopter, each space with its own `slot_info`; the airfield is still the only place for a plane. Selling a property pays back 80% of its purchase value (`Data.lot_sell`) into BuckMe, once no vehicle is kept there; the starter space can't be sold.
 
 ## Settings (2026-12-22)
 

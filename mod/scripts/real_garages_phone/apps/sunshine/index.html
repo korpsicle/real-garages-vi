@@ -380,6 +380,7 @@
     <div class="gap"></div>
     <div class="stack">
       <button class="btn" id="lot-buy">Buy</button>
+      <button class="btn danger" id="lot-sell">Sell property</button>
       <button class="btn" id="lot-gps">Set GPS</button>
     </div>
     <div class="section" id="lot-cars-k">Spaces</div>
@@ -1090,6 +1091,7 @@
         setText($('lot-banner'), t(l.owned ? 'Owned' : 'For Sale'));
         $('lot-banner').className = 'banner' + (l.owned ? '' : ' sale');
         setText($('lot-buy'), t('Buy') + ' · ' + price(l.price)); show($('lot-buy'), !l.owned);
+        setText($('lot-sell'), t('Sell property') + ' · ' + price(l.sell || 0)); show($('lot-sell'), l.owned && l.sell != null);
         show($('lot-cars-k'), l.owned); show($('lot-cars'), l.owned); show($('lot-bar'), l.owned);
         setText($('lot-blurb'), l.blurb || ''); show($('lot-blurb'), !!l.blurb);
         setText($('lot-spaces'), l.owned ? t('{spaces} used', { spaces: usedOf(l) })
@@ -1302,6 +1304,14 @@
       : 'You own {lot}. Drive a vehicle there to register it.';
     if (ok) act('ssr.buy_lot', [l.id], t(bring, { lot: l.name }), t('Property bought.'));
   }
+  async function sellLot(l) {
+    const empty = l.used === 0;
+    const ok = await confirmSheet({ k: t('Sell property'), t: t('Sell {lot}?', { lot: l.name }),
+      d: t('Sunshine buys it back for {price}, 80% of its purchase value.', { price: price(l.sell) })
+        + (empty ? '' : ' ' + t('Move or cancel the vehicles kept there first.')),
+      yes: t('Sell it'), danger: true });
+    if (ok) act('ssr.sell_lot', [l.id], t('{lot} is sold.', { lot: l.name }), t('Property sold.'));
+  }
   $('form-llc').addEventListener('click', async () => {
     const ok = await confirmSheet({ k: 'Tolliver & Associates', t: t('Form Sunshine Storage & Registry LLC?'),
       d: t('A one-time fee for the paperwork.'), amount: last ? last.llc_fee : 25000, yes: t('Pay Marv') });
@@ -1310,6 +1320,10 @@
   $('lot-buy').addEventListener('click', () => {
     const l = last && last.lots.find((x) => x.id === route().id);
     if (l && !l.owned) buyLot(l);
+  });
+  $('lot-sell').addEventListener('click', () => {
+    const l = last && last.lots.find((x) => x.id === route().id);
+    if (l && l.owned && l.sell != null) sellLot(l);
   });
   $('lot-gps').addEventListener('click', () => {
     const l = last && last.lots.find((x) => x.id === route().id);

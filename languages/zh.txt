@@ -119,6 +119,9 @@ Owned
 Buy
 = 购买
 
+Sell property
+= 出售车场
+
 Set GPS
 = 设为导航目的地
 
@@ -662,6 +665,24 @@ Buy property
 Property bought.
 = 车场已购入。
 
+Sell {lot}?
+= 出售 {lot}？
+
+Property sold.
+= 车场已出售。
+
+{lot} is sold.
+= {lot} 已售出。
+
+Sell it
+= 出售
+
+Move or cancel the vehicles kept there first.
+= 请先移走或注销停放在那里的车辆。
+
+Sunshine buys it back for {price}, 80% of its purchase value.
+= Sunshine 以 {price} 回购，为其购买价值的 80%。
+
 Form Sunshine Storage & Registry LLC?
 = 设立 Sunshine Storage & Registry LLC？
 
@@ -1065,6 +1086,15 @@ No such lot.
 
 You already own {lot}.
 = 你已经拥有 {lot} 了。
+
+{lot} isn't yours to sell.
+= {lot} 不是你能出售的。
+
+Move or cancel the vehicles kept at {lot} first.
+= 请先移走或注销存放在 {lot} 的车辆。
+
+You don't own {lot}.
+= 你并不拥有 {lot}。
 
 You need a Sunshine space first.
 = 你需要先拥有一个 Sunshine 车位。

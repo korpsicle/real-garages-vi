@@ -28,6 +28,7 @@ cars, boats, planes and helicopters at Wild Hog Point.
   repairs. Or hire Rafi, driver and mechanic, for five free runs a day.
 - **An app made for big collections:** pictures of your lots and vehicles, and everything sorted by lot, name, type or newest.
 - **Move a vehicle to another space or lot** from its page in the app: free on the same lot, else the price of a delivery or one of Rafi's free runs.
+- **Sell a property** from its page in the app for 80% of its purchase value, once its spaces are empty.
 - **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
 - **In English, French, Spanish and Simplified Chinese:** the app, Marv and Rafi speak the game's language, or the one you pick in the app's Settings.
 
