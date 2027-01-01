@@ -183,6 +183,9 @@ vise.on_tick(function(dt: number)
 	if not mok then Live.say("messages failed: " .. tostring(merr)) end
 end)
 
+-- The phone app of the Airlift mod delivers Sunshine aircraft too. Its part for that comes with Airlift; without it, nothing happens.
+pcall(require, "real_garages_airlift") -- Airlift
+
 local missing = G.missing()
 vise.log("[real-garages] v" .. Live.VERSION .. " loaded" .. (if #missing > 0 then "; MISSING: " .. table.concat(missing, ", ") else "; all game calls found"))
 
