@@ -1099,6 +1099,9 @@ Its build didn't load. Load your save again.
 It has scuba gear, or can't have any.
 = Il a déjà du matériel de plongée, ou ne peut pas en avoir.
 
+The mod this vehicle came with isn't in the game. Put it back first.
+= Le mod de ce véhicule n'est pas dans le jeu. Remettez-le d'abord.
+
 vehicle
 = véhicule
 
@@ -1353,6 +1356,9 @@ any size
 
 Sunshine doesn't register trailers or trains.
 = Sunshine n'immatricule ni remorques ni trains.
+
+Marv: whoever built this one doesn't want it registered.
+= Marv : celui qui l'a construit ne veut pas qu'on l'immatricule.
 
 VISE couldn't read them, load the save again
 = VISE n'a pas pu les lire, rechargez la partie
@@ -2287,6 +2293,9 @@ Back to Factory Look
 
 Nothing to do
 = Rien à faire
+
+Rafi: never seen one of these. I'll fix it, but I'm not changing anything on it.
+= Rafi : jamais vu ce modèle. Je le répare, mais je n'y change rien.
 
 Rafi: who did this to it? I'll get your own paint back.
 = Rafi : qui lui a fait ça ? Je te remets ta peinture.

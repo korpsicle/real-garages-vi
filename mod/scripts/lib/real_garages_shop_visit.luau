@@ -14,6 +14,7 @@ local Light = require("real_garages_shop_light")
 local Camera = require("real_garages_shop_camera")
 local Presets = require("real_garages_shop_presets")
 local Slots = require("real_garages_shop_slots")
+local Models = require("real_garages_models")
 local Prices = require("real_garages_shop_prices")
 local Trip = require("real_garages_shop_trip")
 local Lines = require("real_garages_shop_lines")
@@ -50,8 +51,12 @@ function Visit.stop_car(car: string)
 end
 
 function Visit.open(car: string)
-	local groups, by_group, count = Slots.build_slots(car)
-	if count == 0 then
+	-- a custom vehicle (not the game's own) gets a repair, its tracker out and registering, and nothing that changes it: what Rafi does goes
+	-- into the save, and that isn't tested enough on them (user, 2026-12-31)
+	local custom = Models[G.model(car)] == nil
+	local groups, by_group, count = {} :: { string }, {} :: any, 0
+	if not custom then groups, by_group, count = Slots.build_slots(car) end
+	if count == 0 and not custom then
 		Now.note(T("Rafi: nothing I can change on this one."))
 		local all, known, hidden = G.slots_of(car), 0, 0
 		for _, hash in all do
@@ -98,6 +103,7 @@ function Visit.open(car: string)
 		free = papers.free == true, -- everything_free in the settings file
 		times = Core.multiplier(papers.times) * (papers.rate or 1), -- price_multiplier, and what this place of his charges
 		off = if papers.rate and papers.rate < 1 and papers.free ~= true then math.floor((1 - papers.rate) * 100 + 0.5) else nil, -- percent less than in town
+		repairs_only = custom,
 		game = papers.game == true, -- on the state's books: never swapped for a fresh car (the game keeps that one)
 		clean = papers.sunshine ~= nil or #G.trackers_on(car) == 0, -- no tracker of its own (Marv takes none with one): any a preset brings comes off
 		reg = if keeps then nil else Sunshine.reg_offer(car), -- registering here: Marv's fee and your lots
@@ -140,7 +146,7 @@ function Visit.open(car: string)
 	Parts.new_visit()
 	Now.shop.base = Parts.snapshot(car)
 	Now.shop.had = Now.shop.base -- as it came in
-	if keeps and Respray.on(Now.shop.base) then Now.shop.old_paint = Sunshine.old_paint(car) end
+	if keeps and not custom and Respray.on(Now.shop.base) then Now.shop.old_paint = Sunshine.old_paint(car) end
 	if keeps then Now.shop.custom = Sunshine.plate(car) end
 	Now.shop.check_t = 0
 	Camera.cam_place(Now.shop, true)
@@ -151,7 +157,7 @@ function Visit.open(car: string)
 	-- fresh car, or the factory preset strips its body (Kerosene's Police Riot, 2026-12-21)
 	pcall(vise.events.emit, "rgvi.car.preset", { car = (string.gsub(car, ".", function(ch) return string.format("%02x", string.byte(ch)) end)) })
 	Now.say(string.format("open: %s, %d slots in %d groups, %s", Now.shop.title, count, #groups,
-		if Now.shop.keeps then "registered (parts kept)" else "not registered (look only)"))
+		if custom then "custom: repair, tracker and registering only" elseif Now.shop.keeps then "registered (parts kept)" else "not registered (look only)"))
 end
 
 function Visit.close(why: string)

@@ -425,6 +425,14 @@ function Core.fee(data: any, info: { string }?, key: string?, site: { [string]: 
 	return base, false
 end
 
+-- The same for a custom vehicle: (fee, "custom"), whatever its category or size; only guns cost what they always do. row: from
+-- real_garages_customs, nil when it has no file.
+function Core.custom_fee(data: any, row: any, armed: string?): (number?, boolean | string)
+	if row and row.register == false then return nil, data.refused.custom end
+	if armed and data.armed.classes[armed] then return data.armed.classes[armed].fee, "armed" end
+	return (row and row.price) or data.fee_unknown, "custom"
+end
+
 -- How damaged a car is, 0 (as new) to 1 (wrecked): the worse of engine and body.
 function Core.damage(c: Car): number
 	return 1 - math.min(c.eng or 100, c.body or 100) / 100

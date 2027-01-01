@@ -49,7 +49,7 @@ pcall(vise.exports.provide, "real_garages.garage", function(h: string?)
 		out.base_title = out.title
 		out.arm_fee = Facts.arm_fee(G.model(h))
 		local mi = Facts.info(G.model(h))
-		out.model_name = if mi then string.lower(mi[1]) else nil
+		out.model_name = if mi and not Facts.is_custom(G.model(h)) then string.lower(mi[1]) else nil -- (Rafi has no parts for a custom vehicle)
 		out.class = if mi then mi[3] else nil
 		for id, r in Live.R do
 			if r.car == h or r.copy == h then out.sunshine = id end

@@ -30,6 +30,8 @@ cars, boats, planes and helicopters at Wild Hog Point.
   repairs. Or hire Rafi, driver and mechanic, for five free runs a day.
 - **An app made for big collections:** pictures of your lots and vehicles, and everything sorted by lot, name, type or newest.
 - **Move a vehicle to another space or lot** from its page in the app: free on the same lot, else the price of a delivery or one of Rafi's free runs.
+- **Custom vehicles:** one that another mod adds can be registered too, for $500, and kept like the rest. Makers can give theirs a name, category,
+  picture and fee: [custom-vehicles/README.md](custom-vehicles/README.md).
 - **Spending:** what you've spent on fees, deliveries and repairs, in total and per car.
 - **In English, French, Spanish and Simplified Chinese:** the app, Marv and Rafi speak the game's language, or the one you pick in the app's Settings.
 
@@ -119,7 +121,7 @@ Prefer Wild Hog Point untouched? The Sunshine app's Settings take the platform a
 
 ![The pause map with Sunshine lot markers](docs/images/gallery-map.jpg)
 
-Version 0.34.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+Version 0.35.0. See [the changelog](#changes) and [docs/DESIGN.md](docs/DESIGN.md) for how it works.
 
 ## Requirements
 
@@ -188,7 +190,7 @@ Delete these from the `scripts` folder:
 - `real_garages.luau`, `real_garages_garage.luau` and `real_garages_phone.luau`
 - `lib\real_garages_*.luau`
 - the `real_garages_phone` folder, and `phone_kit\apps\sunshine` (only that folder: the rest of `phone_kit` is phone-kit's)
-- `rgvi-jammer.asi`, `rgvi-loadout.asi`, `rgvi-perf.asi`, `rgvi-pictures.asi`, `rgvi-phone.asi`, the `rgvi-phone` folder and `real-garages-vi.ini` from the `plugins` folder
+- `rgvi-jammer.asi`, `rgvi-loadout.asi`, `rgvi-perf.asi`, `rgvi-pictures.asi`, `rgvi-phone.asi`, the `rgvi-phone` folder and `real-garages-vi.ini` from the `plugins` folder, and the `real-garages-vi` folder there if a custom vehicle put one in
 - `.data\real_garages.json` and `.data\real_garages_garage.json` (paint, parts and Rafi's book from before 0.20: your saves
   have their own since), only if you won't reinstall
 
@@ -232,6 +234,8 @@ that the game ignores; reinstall, load a save made with the mod, and everything 
   phone, or reload the save, and please report it with `vise.log` and `real_garages_phone.log`.
 - **Tried with a keyboard and a standard XInput controller.** The app takes its buttons from the game, so others should work; if one
   doesn't, please report it with `vise.log`, which says how each button reached the app.
+- **Custom vehicles get no parts at Rafi's yet,** only repairs, tracker removal and registration. Trailers can't be registered. Several add-on vehicles
+  at once need VISE 1.2.5 or later.
 - **Engine damage isn't kept on a parked car,** only body damage: setting a car's engine health makes the game set
   it on fire. Engine damage still counts toward the repair bill.
 - **Spending isn't in the bank's history.** The game's history is part of your save, so Sunshine keeps its own
@@ -304,21 +308,11 @@ No game files, art or fonts are included. The app's logos are drawn by `tools/ge
 
 ## Changes
 
-- **0.34.0:** Rafi's menu overhauled, so it's far easier to browse, a Livery Studio with about 5 million combinations, and about 100 new pages of parts. From 0.30.3, copying the `scripts` folder is enough. You can go back to any version from 0.30.0 on.
-  - **Livery Studio,** on the paint shop's first page: pick a design, then go through its styles, colors and finishes on the vehicle. About 5 million combinations; the game's own shops have 600,000 at the very most. Every wrap is there too, by finish and color.
-  - **Rear rims of their own**, for a different look front and back, with rim stickers and lettering on the tires' tread.
-  - **Stickers, signs and door logos**: on the body, bumpers, tailgate, mudflaps and doors, wherever the vehicle takes them. They come off again too.
-  - **Things on the seats**, logos on the headrests, more lights, police lights in the grille and bumpers, exhaust sounds and pops, and what was left of the small stuff: flags, radars, horns, badges off.
-  - **Door handles and badges in their own material**, under Body: plastic, chrome, gold, carbon and more, apart from the rest of the trim. Two-Tone and Accent can go on them too.
-  - **Colors for soft tops, vinyl roofs and boat canopies**, and the fourth and fifth paint of boats, aircraft and trucks.
-  - **Wheels & Tires in sections:** Rims, Tires, Size & Stance and Brakes, with the rims split up as the game's shops do it and tires by brand and style. Wheel sizes can go back to stock.
-  - **Performance from weakest to strongest**, with the game's builds by name. Wheel Kits and Full Kits are on top and marked, as they replace other parts; a full kit costs about what a wheel kit does.
-  - **Colors have their names**, many with a square of the color: tints, stitching, interiors, seats, trim, ropes, tire sides, light bulbs and 1,100 liveries.
-  - **Materials in one place:** what each panel is made of is in the paint shop, with Trim, which is a lot cheaper. Fender pages say which side they change.
-  - **Clearer Body and Armor pages:** scrapyard parts have that name and cost $100, armor says how much less damage the body takes, and what did nothing is gone.
-  - **The radio stays as it was** through a visit to Rafi's: same station, same song, and off stays off.
-  - **Sunshine in Simplified Chinese**, by [@MrHuangJser](https://github.com/MrHuangJser): the app, Marv, Rafi and his garage follow the game's language, or pick it in the app's Settings.
-  - Fixed: a roof, spoiler or other panel in carbon or another material came back painted after a load, a delivery or a repair.
+- **0.35.0:** custom vehicles: register the ones other people made, and keep them like any other. Copy the `plugins` folder too: `rgvi-loadout.asi` changed. You can go back to any version from 0.30.0 on.
+  - **Custom vehicles.** A vehicle that isn't the game's own can be registered with Marv for $500 and gets a space, deliveries and a page in the app. Rafi repairs it, takes its tracker out and registers it, but doesn't sell parts for it yet.
+  - **For vehicle makers:** one small file gives a vehicle its name, category, picture and fee, and can turn its trunk's Loadout off or hide what's in the trunk, for race cars and the like. How: [custom-vehicles/README.md](https://github.com/korpsicle/real-garages-vi/blob/main/custom-vehicles/README.md).
+  - If a custom vehicle's own mod is gone, the save still loads and its space stays empty. Deliveries and moves are refused without a charge until the mod is back.
+  - Fixed: Chinese in Rafi's menu turned into sliced, jumping characters after a few pages.
 
 Every earlier version: [CHANGELOG.md](CHANGELOG.md).
 

@@ -9,11 +9,46 @@ local AirLengths = require("real_garages_aircraft")
 local G = require("real_garages_game")
 local Versions = require("real_garages_versionlist")
 local Live = require("real_garages_live")
+local Customs = require("real_garages_customs")
 
 local Facts = {}
 
 function Facts.info(model: string): { string }?
-	return Models[model]
+	return Models[model] or (Customs.rows[model] :: any)
+end
+
+-- One that isn't the game's own, with a file from its maker or without
+function Facts.is_custom(model: string): boolean
+	return Models[model] == nil
+end
+
+-- Its picture in the app: the model's name, or what the maker's was saved as
+function Facts.pic(model: string): string?
+	if Facts.is_custom(model) then return if Customs.rows[model] then Customs.rows[model].pic else nil end
+	return (Models[model] :: any)[1]
+end
+
+-- A custom vehicle whose own mod isn't in the game: nothing of it can be made or measured
+function Facts.gone(model: string): boolean
+	return Facts.is_custom(model) and not G.model_valid(model)
+end
+
+-- What its trunk gets from us (Customs.trunk)
+function Facts.trunk(model: string): string
+	return Customs.trunk(if Facts.is_custom(model) then Customs.rows[model] else nil)
+end
+
+local bikes: { [string]: boolean } = {}
+function Facts.is_bike(model: string): boolean
+	if bikes[model] == nil then
+		local function is(name: string): boolean
+			local ok, r = pcall(G.N, name, "u64->b", model)
+			return ok and r == true
+		end
+		bikes[model] = is("VEHICLE::IS_THIS_MODEL_A_BIKE") or is("VEHICLE::IS_THIS_MODEL_A_BICYCLE")
+			or is("VEHICLE::IS_THIS_MODEL_A_QUADBIKE")
+	end
+	return bikes[model]
 end
 
 function Facts.title(model: string): string
@@ -59,14 +94,25 @@ function Facts.kind_of(model: string): string
 	if not kinds[model] then kinds[model] = Core.kind(Facts.info(model), G.model_type(model)) end
 	return kinds[model]
 end
+-- The makers' files are read: what was said of a vehicle before that counts no more
+function Facts.again() table.clear(kinds) end
 
--- The kinds the game keeps a last vehicle of, each with its own icon: car, bike, water, heli, plane. Data.keep_out counts
--- by these, and our markers draw them.
+-- What a vehicle counts as for you, each with its own icon: car, bike, water, heli, plane. Data.keep_out counts by these, and
+-- our markers draw them. Which one the game keeps as its last is last_kind.
 function Facts.out_kind(model: string): string
 	local kind = Facts.kind_of(model)
 	if kind ~= "land" then return kind end
 	local m = Facts.info(model)
-	return if m and string.find(m[3], "Motorcycle", 1, true) then "bike" else "car"
+	if m and string.find(m[3], "Motorcycle", 1, true) then return "bike" end
+	-- the game may call a race car's model a motorcycle (docs/design/custom-vehicles.md): its maker's category goes first
+	return if Facts.is_custom(model) and (not m or m[3] == Customs.UNKNOWN) and Facts.is_bike(model) then "bike" else "car"
+end
+
+-- The kind the game files a vehicle under when it keeps the last one of each (Live.last_id). It doesn't know the makers' files, so
+-- its own answer to "a motorcycle?" counts: with the maker's category a second one could be made on top of the first.
+function Facts.last_kind(model: string): string
+	local kind = Facts.out_kind(model)
+	return if kind == "car" and Facts.is_custom(model) and Facts.is_bike(model) then "bike" else kind
 end
 
 -- The game's "last vehicle" of each kind: the id of ours, 0 for one that isn't. The game keeps that one itself: it takes it
@@ -81,7 +127,7 @@ end
 -- Yours, and the one of its kind you used last, plugin or not. Deleted, the game puts it straight back: a parked one taken
 -- away as you left stood there twice when you came back (a Rebel, a Granger, 2026-12-23; boats before that).
 function Facts.used_last(c: Core.Car): boolean
-	return Live.last_id[Facts.out_kind(c.model)] == c.id
+	return Live.last_id[Facts.last_kind(c.model)] == c.id
 end
 
 -- Boats: kept at marinas, found with the boat search, anchored in their slips.
@@ -166,6 +212,7 @@ function Facts.armed_class(model: string): string?
 end
 
 function Facts.fee_of(model: string): (number?, boolean | string)
+	if Facts.is_custom(model) then return Core.custom_fee(Data, Customs.rows[model], Facts.armed_class(model)) end
 	return Core.fee(Data, Facts.info(model), model, Fees, if Facts.is_boat(model) or Facts.is_air(model) then Facts.length_of(model) else nil,
 		Facts.kind_of(model), armed_seen[model])
 end
@@ -175,7 +222,7 @@ end
 -- paid: what this one has cost at Sunshine so far. As much as an armed one's registration: Marv had the money for its guns, so Rafi doesn't
 -- ask for it again (registered armed and stripped since, or a passenger Valkyrie from when they were all $1,000,000).
 function Facts.arm_fee(model: string, paid: number?): number
-	if not Facts.is_air(model) then return 0 end
+	if not Facts.is_air(model) or Facts.is_custom(model) then return 0 end -- (he changes nothing on a custom one)
 	local function fee(armed: boolean): number
 		return Live.cost((Core.fee(Data, Facts.info(model), model, Fees, Facts.length_of(model), Facts.kind_of(model), armed)) or 0)
 	end

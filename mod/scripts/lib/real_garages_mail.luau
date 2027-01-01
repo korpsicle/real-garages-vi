@@ -58,7 +58,8 @@ Mail.marv_queue = {} :: { any }
 function Mail.tell_marv(what: string, c: any)
 	if not Live.state or Live.state.texts then return end -- only with all his texts wanted
 	local m = Facts.info(c.model)
-	if not m then return end -- a vehicle nobody knows the name of
+	-- a custom vehicle: he has no words for it yet, and a text kept in the save would name a model that may be gone tomorrow
+	if not m or Facts.is_custom(c.model) then return end
 	local s = Live.state :: Core.State
 	local standout = if Facts.is_standout(c.model, c.ver) then Facts.version_name(c.model, c.ver) else nil
 	local armed = Facts.armed_class(c.model)

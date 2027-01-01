@@ -7,7 +7,7 @@
 local TIPSTER = "Ben"
 
 return {
-	version = "0.34.0", -- keep in step with the repo's VERSION file and the app's footer
+	version = "0.35.0", -- keep in step with the repo's VERSION file and the app's footer
 	-- The VISE our plugins need: VISE_ABI_MINOR in the SDK they're built with (..\VISE\sdk\include\vise.h), and the first VISE
 	-- release that has it. An older VISE refuses all three. Change both, and the README, when building with a newer SDK.
 	vise_abi_minor = 8,
@@ -194,7 +194,7 @@ return {
 		["Police & Service"] = 15000,
 		["Emergency & Military"] = 30000,
 	},
-	fee_unknown = 15000, -- a model missing from the models list
+	fee_unknown = 500, -- a custom vehicle, one that isn't the game's own: a nominal fee (user, 2026-12-31). Its maker's file can say another
 	-- A vehicle with no known price in one of these categories is one the game itself won't register: it goes on
 	-- the books Marv's way, for off_books_x times its category's fee. An unknown price in any other category is
 	-- just an estimate (the site's price list is incomplete: the Emerus wasn't on it).
@@ -300,6 +300,7 @@ return {
 
 	refused = {
 		["Trailers & Trains"] = "Sunshine doesn't register trailers or trains.",
+		custom = "Marv: whoever built this one doesn't want it registered.", -- (register=no in a custom vehicle's file)
 	},
 
 	-- Land vehicles by size (user, 2026-12-29: a crane went on a space for one car): up to this long, wide and tall in metres, by the game's

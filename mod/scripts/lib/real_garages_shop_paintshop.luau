@@ -130,6 +130,7 @@ local function restore_rows(s: any): ({ any }, string, string?)
 		table.insert(rows, { text = T("Back to Factory Look"), right = if spent > 0 then "+" .. Prices.money(spent) else T("FREE"), service = "factory" })
 	end
 	if #rows == 0 then table.insert(rows, { text = T("Nothing to do"), right = "" }) end
+	if s.repairs_only then return rows, T(Restore.GROUP), T("Rafi: never seen one of these. I'll fix it, but I'm not changing anything on it.") end
 	return rows, T(Restore.GROUP), T(if respray then "Rafi: who did this to it? I'll get your own paint back."
 		elseif s.base and Respray.on(s.base) then (if s.keeps then "Rafi: can't tell what was under that respray. Pick a new paint." else "Rafi: whoever sprayed that can take it off.")
 		elseif #todo == 0 then "Rafi: nothing worn on this one. I can fix that too, if you like them rough." else "Rafi: like new or a rust bucket, your call. Won't go any faster.")

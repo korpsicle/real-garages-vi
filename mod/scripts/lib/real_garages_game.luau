@@ -849,6 +849,12 @@ function G.request_model(model: string)
 	N("STREAMING::REQUEST_MODEL", "u64->", model)
 end
 
+-- Whether the game knows the model at all (a custom vehicle's mod may be gone). Yes when it can't be told.
+function G.model_valid(model: string): boolean
+	local ok, r = pcall(N, "STREAMING::IS_MODEL_VALID", "u64->b", model)
+	return not (ok and r == false)
+end
+
 function G.model_loaded(model: string): boolean
 	return N("STREAMING::HAS_MODEL_LOADED", "u64->b", model) == true
 end

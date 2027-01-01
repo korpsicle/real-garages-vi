@@ -1139,7 +1139,7 @@ function Menu.tick_shop(dt: number)
 	-- (the longest notice the page can have: it changes with the row, and the rows shouldn't)
 	local foot = if s.level == 5 and not s.keeps then T("A fresh car: same papers, none of this car's parts.")
 		elseif s.level == 2 and (s.group == "Wheels & Tires" or s.group == "Performance") then Names.about_most()
-		else warn or (if s.level == 1 and not s.keeps then T("Not registered: look all you like, Sunshine cars keep parts.") else "")
+		else warn or (if s.level == 1 and not s.keeps and not s.repairs_only then T("Not registered: look all you like, Sunshine cars keep parts.") else "")
 	if panel and s.level == 2 then
 		-- what's fitted, on the highlighted row only: with it on all of them 3 of Body's 22 rows fitted (user, 2026-12-25)
 		for i, r in list do if i ~= s.sel[2] then r.right = nil end end

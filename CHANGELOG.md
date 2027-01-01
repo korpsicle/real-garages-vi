@@ -2,6 +2,11 @@
 
 What a player would notice, newest first.
 
+- **0.35.0:** custom vehicles: register the ones other people made, and keep them like any other. Copy the `plugins` folder too: `rgvi-loadout.asi` changed. You can go back to any version from 0.30.0 on.
+  - **Custom vehicles.** A vehicle that isn't the game's own can be registered with Marv for $500 and gets a space, deliveries and a page in the app. Rafi repairs it, takes its tracker out and registers it, but doesn't sell parts for it yet.
+  - **For vehicle makers:** one small file gives a vehicle its name, category, picture and fee, and can turn its trunk's Loadout off or hide what's in the trunk, for race cars and the like. How: [custom-vehicles/README.md](https://github.com/korpsicle/real-garages-vi/blob/main/custom-vehicles/README.md).
+  - If a custom vehicle's own mod is gone, the save still loads and its space stays empty. Deliveries and moves are refused without a charge until the mod is back.
+  - Fixed: Chinese in Rafi's menu turned into sliced, jumping characters after a few pages.
 - **0.34.0:** Rafi's menu overhauled, so it's far easier to browse, a Livery Studio with about 5 million combinations, and about 100 new pages of parts. From 0.30.3, copying the `scripts` folder is enough. You can go back to any version from 0.30.0 on.
   - **Livery Studio,** on the paint shop's first page: pick a design, then go through its styles, colors and finishes on the vehicle. About 5 million combinations; the game's own shops have 600,000 at the very most. Every wrap is there too, by finish and color.
   - **Rear rims of their own**, for a different look front and back, with rim stickers and lettering on the tires' tread.

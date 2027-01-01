@@ -54,18 +54,18 @@ Use a test save (with money), never the real one, and back up the saves first. A
 - **After a change:** the steps of its area.
 - **The short run:** 1 to 6 (load, register, park, take out, damage, deliver), 9 and 10 (the phone, a save), 14, 15 and 17 (Rafi: the visit, a tracker, a preset), 16 (the Loadout), 30 (Marv), 46 (after a load), 112 (loot).
 
-The numbers never change. The next new step is **144**.
+The numbers never change. The next new step is **149**.
 
 | Area | Steps |
 | --- | --- |
 | [Loading, saves, more than one playthrough](testing/saves.md) | 1, 10, 22, 42, 46, 50, 54, 55, 56 |
-| [Lots, registering, parking](testing/lots.md) | 2, 3, 8, 11, 13, 41, 43, 79, 80, 81, 82, 102, 103, 111, 112, 116, 117, 118, 119, 124, 129 |
+| [Lots, registering, parking](testing/lots.md) | 2, 3, 8, 11, 13, 41, 43, 79, 80, 81, 82, 102, 103, 111, 112, 116, 117, 118, 119, 124, 129, 144, 145, 146, 148 |
 | [Vehicles left in the world](testing/left-out.md) | 4, 26, 28, 39, 45, 107, 108 |
 | [Delivery, GPS, damage and repairs](testing/delivery.md) | 5, 6, 7, 12, 24, 27, 51, 58, 59, 85, 115 |
 | [Phone app and buttons](testing/phone.md) | 9, 33, 91, 101, 110, 123, 125, 127, 128 |
 | [Marv, the LLC, the starter deal](testing/marv.md) | 30, 31, 49, 99 |
 | [Money and settings](testing/money.md) | 23, 29, 47, 48, 98 |
-| [Languages](testing/languages.md) | 126 |
+| [Languages](testing/languages.md) | 126, 147 |
 | [Rafi's Garage: the visit, menu, camera, light](testing/rafi-places.md) | 14, 20, 25, 34, 35, 36, 37, 44, 52, 64, 83, 84, 90, 132, 134, 135, 136 |
 | [Rafi's Garage: parts, presets, trackers, armor](testing/rafi-parts.md) | 15, 17, 18, 21, 40, 53, 57, 60, 61, 62, 63, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 86, 87, 88, 89, 92, 93, 94, 95, 96, 97, 100, 104, 105, 106, 109, 113, 120, 121, 122, 130, 131, 133, 137, 138, 139, 140, 141, 142, 143 |
 | [Trunks and Loadout](testing/trunks.md) | 16, 19, 114 |

@@ -4,6 +4,7 @@ Parts, prices, paint, services, trackers, presets. Where he works, the menu and 
 
 ## Parts, prices and services
 
+- **A custom vehicle** (not the game's own) only gets a repair, its tracker out and registering: [custom-vehicles.md](custom-vehicles.md).
 - **Any car can preview, only a registered one** (Sunshine's or the game's) **keeps what's bought.**
 - **Prices:** the slot's base price x the car's class, a little more down the list, never over $10,000 a part. The game's
   own part prices can't be read. **Back to Factory Look** is free and refunds everything in the car's book; on a build of another kit, only once the fresh car has taken the old one's place (2026-12-26).

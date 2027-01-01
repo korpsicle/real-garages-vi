@@ -104,6 +104,7 @@ the plugin holds the same text. Read when the game or the scripts start.
 - **`everything_free`:** every price Sunshine, Marv or Rafi asks is 0. One function per script decides (`cost` in
   `_live`, `s.free` in Rafi's), so prices shown and charged can't differ. Free things aren't booked, so nothing free
   is ever refunded; what was paid before still is. Rafi's free runs aren't used up.
+- **Properties can't be sold back** (user, 2026-12-31): the base game buys back next to nothing, garages least of all, and the mod follows that. Spending shows what a lot cost, for anyone who wants to give themselves the money back with a mod menu.
 - **`price_multiplier`** (2026-12-26, user; plugin 2.9.0): every price times 0 to 10, on the finished price, also over Rafi's cap. `Core.times` rounds to whole dollars, at least $1; 0 is the same as `everything_free`.
   Anything that isn't a number from 0 to 10 counts as 1. A delivery's two fees are rounded each, then added. Refunds give back what was paid. An older settings file isn't touched: the line has to be added by hand.
 - **`armored_vehicles`:** see Rafi's Garage.

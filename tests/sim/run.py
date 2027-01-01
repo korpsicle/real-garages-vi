@@ -216,6 +216,13 @@ def main():
     if a.lang:
         for x in sorted({x for (t, _), r in out.items() if t == 'new' for x in r[0].split('\n') if x.startswith('MISSED ')}):
             print(x)
+        late = {}
+        for (t, _), r in out.items():
+            for x in re.findall(r'^UNASKED (.*)', r[0], re.M) if t == 'new' else []:
+                late.setdefault(x.split(' in ')[0], x)
+        if late:
+            bad += 1
+            print(f"Rafi's menu drew {len(late)} letters it hadn't asked VISE for (tools/gen_lang.py, letters()): " + '; '.join(sorted(late.values())))
     if before:
         # a check that saw nothing to bring over proves nothing
         moved = [re.findall(r'^UPDATE saved.*?: (\d+) vehicle\(s\), (\d+) look\(s\), (\d+) receipt', t, re.M) for (t, _) in out.values()]

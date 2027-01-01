@@ -23,7 +23,9 @@ end
 -- The trace: a running hash, and the lines themselves when asked for
 local lines: { string } = {}
 local total = 0
+local muted = false -- (a check of something new: an older version it's compared with makes none of its calls)
 local function trace(s: string)
+	if muted then return end
 	total += 1
 	table.insert(lines, s)
 	if #lines >= 2000 then print(table.concat(lines, "\n")); table.clear(lines) end
@@ -318,6 +320,7 @@ N["PLAYER::GET_PLAYER_WANTED_LEVEL"] = function() return world.wanted end
 N["PLAYER::PLAYER_ID"] = function() return 0 end
 N["MAP::BLIP_ADD_FOR_COORDS"] = function() blips += 1; return blips end
 N["MAP::SET_BLIP_COORDS"] = function() return true end
+N["STREAMING::IS_MODEL_VALID"] = function(m) return m ~= "0x00000000DEADBEEF" or rnd(4) > 1 end -- (its mod is gone now and then)
 N["STREAMING::HAS_MODEL_LOADED"] = function(m) loaded[m] = (loaded[m] or 0) + 1; return loaded[m] > 2 end
 N["VISE::_CREATE_VEHICLE"] = function(m, x, y, z, h)
 	if rnd(12) == 1 then return 0 elseif rnd(40) == 1 then return -3 end
@@ -423,7 +426,9 @@ local function from_script(name: string, p: any)
 	trace("emit " .. name .. " " .. fmt(p))
 	if name == "rgvi_phone.reply" then replies += 1 end
 	if name == "rgvi.loadout.hello" and clock > 103 then
-		table.insert(later, function() emit("rgvi.loadout.ready", { version = "2.3.0", on = true, keeps = plugin.keeps, armored_vehicles = plugin.armor, everything_free = plugin.free, price_multiplier = plugin.times }) end)
+		table.insert(later, function() emit("rgvi.loadout.ready", { version = "2.3.0", on = true, keeps = plugin.keeps, armored_vehicles = plugin.armor, everything_free = plugin.free, price_multiplier = plugin.times })
+			emit("rgvi.vehicles", { at = 1, of = 1, list = { { file = "simcar.ini", model = "simcar", name = "Simulated 100%", category = "Muscle", price = "750", pic = true, trunk_loadout = if SEED % 4 == 1 then "no" else "", trunk_loot_visible = if SEED % 2 == 0 then "no" else "" },
+				{ file = "bad.ini", model = "simcar", name = "", price = "x" } } }) end)
 	elseif name == "rgvi.story.ask" then
 		-- the story changes for good late in some runs: a new game
 		local id = if SEED % 3 == 1 and clock > 320 then "00000000DEADBEEF" elseif clock < 110 then "0000000000000000" else "1234567800000001"
@@ -512,18 +517,24 @@ local GAME_UI = { update = function() end, remove_blip = traced("ui.remove_blip"
 	map = { sprite = traced("ui.sprite", 5), style = traced("ui.style", function() ui_id += 1; return if SEED % 5 == 1 then nil else ui_id end) },
 	blip = traced("ui.blip", function() ui_id += 1; return ui_id end) }
 local kit_frames, kit_pieces, kit_texts, kit_worst, kit_worst_n = 0, 0, {} :: { string }, "", 390
+local asked_letters: { [string]: boolean }, unasked = {}, {} :: { [string]: string } -- past plain English: asked VISE for, and drawn without
+local function each_letter(s: string, f: (string) -> ()) for c in string.gmatch(s, "[\194-\244][\128-\191]+") do f(c) end end
 local function kit_piece(name: string, many: ((any) -> number)?): any
 	local f = traced(name)
 	return function(...)
 		kit_pieces += if many then many((...)) else 1
-		if name == "kit.text" then table.insert(kit_texts, (...)) end
+		if name == "kit.text" then
+			local shown: string = (...)
+			table.insert(kit_texts, shown)
+			each_letter(shown, function(c) if not asked_letters[c] and not unasked[c] then unasked[c] = shown end end)
+		end
 		return f(...)
 	end
 end
 local function letters(s: string): number local _, others = string.gsub(s, "[ \128-\191]", ""); return #s - others end -- (an accented one is two bytes)
 -- without the game's own button pictures the kit builds a button from pieces: a disc 2 and its letters, a pill 14 and its letters (2026-12-26)
 local BUTTON_COST: { [string]: number } = { btn_a = 3, btn_b = 3, btn_rs = 4, btn_lt = 16, btn_rt = 16 }
-local KIT = { GAME = {}, height = function() return 1080 end, width = function() return 1920 end, font_source = function() return if kit_frames > 30 then "game" else "kit" end,
+local KIT = { GAME = {}, need_text = function(s) each_letter(s, function(c) asked_letters[c] = true end); return true end, height = function() return 1080 end, width = function() return 1920 end, font_source = function() return if kit_frames > 30 then "game" else "kit" end,
 	cap_size = function(c) return c * 1.4 end, rect = kit_piece("kit.rect"), line = kit_piece("kit.line"), text = kit_piece("kit.text", letters),
 	measure = function(s, z) return #s * z * 0.5 end, line_height = function(z) return z * 1.2 end, shape = kit_piece("kit.shape"),
 	button_size = function(_, z) return z, z end, icon = kit_piece("kit.icon", function(name) return BUTTON_COST[name] or 1 end), icon_size = function() return nil end, count = function() return kit_pieces end,
@@ -544,7 +555,7 @@ local function make_script(name: string): any
 	vise = {
 		log = function(s) trace("log " .. tostring(s)); for _, w in { "tick", "call", "messages", "loadout", "sky", "shop", "bay", "jammer", "trip", "game" } do if string.find(s, w .. " failed", 1, true) then note_error(s) end end
 			if string.find(s, "couldn't answer", 1, true) or string.find(s, "error: ", 1, true) then note_error(s) end end,
-		joaat = joaat, mm3_64 = function(s) return "mm3:" .. s end, version = function() return { abi_minor = 8 } end,
+		joaat = joaat, mm3_64 = function(s) return if s == "simcar" then "0x00000000DEADBEEF" else "mm3:" .. s end, version = function() return { abi_minor = 8 } end,
 		on_tick = function(f) table.insert(self.ticks, f) end, on_unload = function(f) table.insert(self.unload, f) end,
 		time = { clock = function() return clock end },
 		native = { call = native, available = function() return true end, handle_valid = function(h) return type(h) == "string" and #h == 16 and h ~= NONE end,
@@ -1710,6 +1721,23 @@ if not on_old then
 		world.wallet, world.bank = 5000, 5000000
 		print("SCUBA checked")
 	end
+	-- a race car the game calls a motorcycle, its maker a car: a car for its marker and limit, the game's last motorcycle for what it keeps
+	do
+		local Facts, Customs, L = req("real_garages_facts"), req("real_garages_customs"), req("real_garages_live")
+		muted = true
+		Facts.out_kind(find_model("zorrusso")) -- (asked once a session: in every version)
+		if Facts.last_kind then -- (from 0.35.0 on)
+			local real, was, rows = N["VEHICLE::IS_THIS_MODEL_A_BIKE"], L.last_id, Customs.rows
+			local f1, comet = "0x00000000000000F1", find_model("zorrusso")
+			N["VEHICLE::IS_THIS_MODEL_A_BIKE"] = function(m: any, ...: any) return if m == f1 then true elseif real then real(m, ...) else false end
+			Customs.rows = { [f1] = { "f1", "F1", "Super", register = true, loadout = true, loot_visible = true } }
+			if Facts.out_kind(f1) ~= "car" or Facts.last_kind(f1) ~= "bike" then note_error("last one: the race car is a " .. Facts.out_kind(f1) .. ", kept as a " .. Facts.last_kind(f1)) end
+			L.last_id = { bike = 901, car = 902 } -- the race car left first, then a car of the game's
+			if not Facts.used_last({ id = 901, model = f1 }) or not Facts.used_last({ id = 902, model = comet }) then note_error("last one: one the game still keeps would be made twice") end
+			N["VEHICLE::IS_THIS_MODEL_A_BIKE"], L.last_id, Customs.rows = real, was, rows
+		end
+		muted = false
+	end
 	-- a parked one of ours that no delete native takes: let go first, then the plugin's delete, and it's put away
 	do
 		local L, Books = req("real_garages_live"), req("real_garages_books")
@@ -1898,6 +1926,7 @@ if world.open_sets() > 0 then note_error(world.open_sets() .. " item sets left b
 if counts["VEHICLE::GET_CLOSEST_VEHICLE"] and OLD_MODULES == nil then note_error("GET_CLOSEST_VEHICLE was called") end
 if #lines > 0 then print(table.concat(lines, "\n")) end
 for x in missed do print("MISSED " .. x) end
+if LANG ~= 0x08659ED8 then for c, s in unasked do print("UNASKED " .. c .. " in " .. s) end end
 if kit_worst ~= "" then note_error("its fullest page: " .. kit_worst) end
 for e, n in errors do print("ERROR " .. n .. "x " .. e) end
 print(string.format("END seed %d: %d calls traced, %d app answers, %d times inside a car", SEED, total, replies, went_inside))

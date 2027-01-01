@@ -84,6 +84,14 @@ except where said), against every vehicle loaded nearby:
 - **rgvi-loadout 2.1.0** lends the layout per model, fills in the storage class of box trucks that have none (`kTenSpaces`; a size the game set is never replaced: user, 2026-12-22), and answers fn 0x140BB45A0 for Sunshine vehicles only. In
   game (2026-12-22): Mule 10 with 2.1.1; things put in a Patriot's trunk were gone after a save and load.
 
+## The crate and the tarp: what makes them (Ghidra, 2026-12-31; **works in game** with rgvi-loadout 2.14.0)
+
+- **The trunk filler, fn 0x14411A230, makes both** as one prop set, again whenever what it should show changes (tags at the prop-set component +0x2B0; 0x14411AE10 clears and rebuilds). Crate: lock +0x18 bit 0x8.
+  Tarp: fn 0x1416A4060, true when anything is in the trunk, with bit 0x2000 (so our Loadout brings it to an empty trunk too) or with bit 0x10. **Bit 0x80 passes over the tarp.** So 0x80 on and 0x8 off: nothing shows, storage and Loadout bits untouched.
+- In game without the bit (user, 2026-12-31): a long gun or loot put in brings the tarp, on any car, and it stays after the loot is out (0x1416A4060 also says yes when the tarp is there already: 0x1416A41B0). The crate came on an F1 car after using the trunk and driving on. With 0x80 on and 0x8 off an F1 car shows neither, and its storage and Loadout work (user, 2026-12-31). Nothing found clears 0x80. An interaction condition (0x14371A820) asks for the tarp or bit 0x10: if a prompt is gone without the tarp, set 0x10 too.
+- The other way, if 0x80 does harm: hook 0x1416A4060 (rcx the vehicle, the filler its only caller), write 0 to both floats, return 0.
+- Stored loot has no object of its own from the filler. Carriables do (component 0x140548400, count +0x14); whether a bag put in by hand leaves one isn't known.
+
 ## Why motorcycles get no clothes in the Loadout (2026-12-28; read from an old trace and the code, not tried in game)
 
 - **Most likely a game script leaves them out, by asking whether the model is a motorcycle.** Trace `opening-run` 3 (a car's Loadout opening): `_GET_STORED_INTERACTION_ENTITY`

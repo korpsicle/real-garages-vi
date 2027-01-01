@@ -8,9 +8,10 @@
 // every time it names them, so a car the game recreates gets them back. The bits live on the car, not in the save.
 //
 // Events (VISE event bus, JSON payloads):
-//   rgvi.loadout        in   {"cars":["<32 hex>",..],"bikes":["<32 hex>",..]}: script handles (16 bytes each, as hex)
+//   rgvi.loadout        in   {"cars":["<32 hex>",..],"bikes":["<32 hex>",..],"bare":[..],"hide":[..]}: script handles (16 bytes each, as hex)
 //                            of Sunshine vehicles. Cars get all three bits, bikes the Loadout and swap bits (no crate)
-//                            and a wheel with clothes (2.11.0).
+//                            and a wheel with clothes (2.11.0). Bare: cars whose trunk shows nothing, no crate and no
+//                            tarp over loot; hide: the same without a Loadout (2.14.0).
 //   rgvi.own            in   {"cars":["<32 hex>",..]}: every Sunshine vehicle in the world, of any kind. The game doesn't
 //                            store these when you leave one, so it puts no copy of it back (2.3.0)
 //   rgvi.loadout.hello  in   any: answered with rgvi.loadout.ready
@@ -39,6 +40,13 @@
 //   rgvi.story.ask      in   any: answered with rgvi.story (2.5.0)
 //   rgvi.story          out  {"id":"<16 hex>"}: the game's own id of the story being played, zeros when there is none
 //
+//   rgvi.vehicles       out  {"at":1,"of":n,"list":[{"file":"..","model":"..","name":"..","category":"..","price":"..","register":"..","trunk_loadout":"..","trunk_loot_visible":"..",
+//                            "other":"..","pic":true,"bad_pic":true},..]}, with each rgvi.loadout.ready: the makers' files of custom vehicles
+//
+// 2.14.0: trunk_loadout and trunk_loot_visible in a custom vehicle's file; a trunk that shows nothing. The game's trunk
+// filler (fn 0x14411A230) makes the crate and the tarp, and passes over the tarp when lock +0x18 has 0x80 (docs/research/trunk-stash.md).
+// 2.13.0: custom vehicles: reads plugins/real-garages-vi/vehicles/*.ini for the scripts, lines as they are (lib/real_garages_customs decides
+// what counts), and puts the JPG beside each one with the app's pictures, as cars/custom_<model>.jpg.
 // 2.12.0: the rear doors in Door Material and Two-Tone at Rafi's. What a vehicle's paint calls its doors is a list of pieces its chassis
 // brings: 59, 60 (front), 63 and 64 (rear) on 86 models, only the front ones on 98, four-door ones among them (Caracara 4x4). Those
 // 98 share one record: it's given the longer list in memory, while the game runs (docs/research/mod-parts.md, "Panels").
@@ -70,6 +78,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cstdint>
@@ -78,10 +87,11 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
-constexpr const char* kVersion = "2.12.1";
+constexpr const char* kVersion = "2.14.0";
 
 // fn 0x1407BA630: entity from a script handle (16 bytes), or null; checks the entity class itself.
 constexpr uint64_t kEntityFromHandleRva = 0x007BA630;
@@ -102,6 +112,8 @@ constexpr uint8_t kLockComponentStart[] = {0xB8, 0x11, 0x05, 0x00, 0x00, 0x48, 0
 constexpr uint32_t kLoadoutBit = 0x20000; // word +0x14
 constexpr uint32_t kSwapBit = 0x2000;     // word +0x18
 constexpr uint32_t kCrateBit = 0x8;       // word +0x18
+constexpr uint32_t kNoTarpBit = 0x80;     // word +0x18
+enum class Trunk { Car, Bike, Bare, Hide };
 constexpr uint8_t kVehicleType = 2;       // entity +0x30
 
 // fn 0x144E68150: the CVehicleModComponent of an ECS id (the ECS accessor Kerosene calls compC1E), or null.
@@ -468,7 +480,7 @@ void give_trunk(uint8_t* e, volatile uint32_t* w18)
 }
 
 // Sets the bits on one vehicle; returns whether it was a vehicle with the component.
-bool apply(const uint8_t handle[16], bool bike)
+bool apply(const uint8_t handle[16], Trunk kind)
 {
     auto* e = static_cast<uint8_t*>(g_entity(handle));
     if (!e || e[0x30] != kVehicleType) return false;
@@ -476,10 +488,15 @@ bool apply(const uint8_t handle[16], bool bike)
     if (!lock) return false;
     auto* w14 = reinterpret_cast<volatile uint32_t*>(lock + 0x14);
     auto* w18 = reinterpret_cast<volatile uint32_t*>(lock + 0x18);
-    const uint32_t want18 = bike ? kSwapBit : (kSwapBit | kCrateBit);
+    if (kind == Trunk::Bare || kind == Trunk::Hide) {
+        const uint32_t now18 = *w18;
+        if ((now18 & (kNoTarpBit | kCrateBit)) != kNoTarpBit) *w18 = (now18 | kNoTarpBit) & ~kCrateBit;
+        if (kind == Trunk::Hide) return true;
+    }
+    const uint32_t want18 = kind == Trunk::Car ? (kSwapBit | kCrateBit) : kSwapBit;
     if ((*w14 & kLoadoutBit) != kLoadoutBit) *w14 = *w14 | kLoadoutBit;
     if ((*w18 & want18) != want18) *w18 = *w18 | want18;
-    if (!bike) give_trunk(e, w18);
+    if (kind != Trunk::Bike) give_trunk(e, w18);
     return true;
 }
 
@@ -556,7 +573,7 @@ uint64_t on_is_bike(uint64_t model)
 }
 
 // Each 32-hex-digit string in the array after "key".
-int apply_list(std::string_view j, const char* key, bool bike)
+int apply_list(std::string_view j, const char* key, Trunk kind)
 {
     const std::string k = std::string("\"") + key + "\"";
     size_t at = j.find(k);
@@ -579,9 +596,9 @@ int apply_list(std::string_view j, const char* key, bool bike)
             ok = hi >= 0 && lo >= 0;
             h[b] = static_cast<uint8_t>(hi * 16 + lo);
         }
-        if (ok && apply(h, bike)) {
+        if (ok && apply(h, kind)) {
             ++n;
-            if (bike) remember_bike(h);
+            if (kind == Trunk::Bike) remember_bike(h);
         }
     }
     return n;
@@ -652,7 +669,8 @@ void VISE_CALL on_cars(void*, vise_str_view_t, vise_str_view_t payload)
     resolve();
     if (!g_on) return;
     const std::string_view j(payload.data ? payload.data : "", payload.data ? payload.len : 0);
-    const int n = apply_list(j, "cars", false) + apply_list(j, "bikes", true);
+    const int n = apply_list(j, "cars", Trunk::Car) + apply_list(j, "bikes", Trunk::Bike) + apply_list(j, "bare", Trunk::Bare);
+    apply_list(j, "hide", Trunk::Hide);
     if (n != g_last_count) {
         g_last_count = n;
         char line[96];
@@ -739,6 +757,188 @@ double multiplier(const std::wstring& path)
     for (; ok && *end; ++end) ok = *end == L' ' || *end == L'\t';
     if (!ok) log("rgvi-loadout: price_multiplier in real-garages-vi.ini isn't a number from 0 to 10; prices are normal");
     return ok ? n : 1.0;
+}
+
+// ---- custom vehicles (custom-vehicles/README.md) ----
+
+constexpr size_t kMostVehicles = 300;
+constexpr long long kMostIni = 64 * 1024, kMostPicture = 4 * 1024 * 1024;
+
+// All of a file, false when it can't be read or is bigger than most
+bool read_whole(const std::wstring& path, long long most, std::string* out)
+{
+    const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    bool ok = GetFileSizeEx(f, &size) && size.QuadPart <= most;
+    if (ok) {
+        out->resize(size_t(size.QuadPart));
+        DWORD got = 0;
+        ok = out->empty() || (ReadFile(f, out->data(), DWORD(out->size()), &got, nullptr) && got == out->size());
+    }
+    CloseHandle(f);
+    return ok;
+}
+
+std::string utf8(const wchar_t* s, size_t len)
+{
+    if (!len) return {};
+    std::string out(size_t(WideCharToMultiByte(CP_UTF8, 0, s, int(len), nullptr, 0, nullptr, nullptr)), 0);
+    WideCharToMultiByte(CP_UTF8, 0, s, int(len), out.data(), int(out.size()), nullptr, nullptr);
+    return out;
+}
+
+// A text file as UTF-8, however Notepad saved it: UTF-8, UTF-16 or this PC's own letters
+std::string as_utf8(std::string raw)
+{
+    size_t marks = 0;
+    while (raw.compare(marks, 3, "\xEF\xBB\xBF") == 0) marks += 3;
+    raw.erase(0, marks);
+    if (raw.size() >= 2 && uint8_t(raw[0]) == 0xFF && uint8_t(raw[1]) == 0xFE) {
+        std::wstring w((raw.size() - 2) / 2, 0);
+        std::memcpy(w.data(), raw.data() + 2, w.size() * 2);
+        return utf8(w.data(), w.size());
+    }
+    if (raw.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw.data(), int(raw.size()), nullptr, 0) > 0) return raw;
+    std::wstring w(size_t(MultiByteToWideChar(CP_ACP, 0, raw.data(), int(raw.size()), nullptr, 0)), 0);
+    MultiByteToWideChar(CP_ACP, 0, raw.data(), int(raw.size()), w.data(), int(w.size()));
+    return utf8(w.data(), w.size());
+}
+
+std::string_view trim(std::string_view s)
+{
+    while (!s.empty() && uint8_t(s.front()) <= ' ') s.remove_prefix(1);
+    while (!s.empty() && uint8_t(s.back()) <= ' ') s.remove_suffix(1);
+    return s;
+}
+
+// ,"key":"text" with at most 200 bytes of the text, whole characters (a name that long is refused by the scripts)
+std::string field(const char* key, std::string_view v)
+{
+    if (v.size() > 200) {
+        size_t n = 200;
+        while (n && (uint8_t(v[n]) & 0xC0) == 0x80) --n;
+        v = v.substr(0, n);
+    }
+    std::string out = std::string(",\"") + key + "\":\"";
+    for (const char c : v) {
+        if (c == '"' || c == '\\') out += '\\';
+        out += uint8_t(c) < 0x20 || c == 0x7F ? ' ' : c;
+    }
+    return out + '"';
+}
+
+// Whether the scripts take this name: the same rule as Customs.read (real_garages_customs.luau)
+bool good_name(std::string_view v)
+{
+    if (v.size() > 128) return false;
+    std::string left;
+    for (const char c : v)
+        if (!std::strchr("~<>{}", c) && uint8_t(c) != 0x7F) left += c;
+    const std::string_view name = trim(left);
+    const auto characters = std::count_if(name.begin(), name.end(), [](char c) { return (uint8_t(c) & 0xC0) != 0x80; });
+    return characters > 0 && characters <= 32;
+}
+
+// The JPG beside the file, put with the app's pictures under the model's name. 1 there, 0 none, -1 not a JPG of the size we take.
+int picture(const std::wstring& jpg, const std::wstring& cars, const std::string& model)
+{
+    // the model's name becomes a file's name: the same letters as the scripts allow
+    if (cars.empty() || model.empty() || model.size() > 40) return 0;
+    for (const char c : model) if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+    const std::wstring to = cars + L"\\custom_" + std::wstring(model.begin(), model.end()) + L".jpg";
+    WIN32_FILE_ATTRIBUTE_DATA a{}, b{};
+    if (!GetFileAttributesExW(jpg.c_str(), GetFileExInfoStandard, &a)) {
+        DeleteFileW(to.c_str()); // ours, from a picture that was here before
+        return 0;
+    }
+    if (GetFileAttributesExW(to.c_str(), GetFileExInfoStandard, &b) && a.nFileSizeLow == b.nFileSizeLow && a.nFileSizeHigh == b.nFileSizeHigh &&
+        CompareFileTime(&a.ftLastWriteTime, &b.ftLastWriteTime) == 0)
+        return 1; // the same one as last time
+    std::string bytes;
+    if (!read_whole(jpg, kMostPicture, &bytes) || bytes.rfind("\xFF\xD8\xFF", 0) != 0) {
+        DeleteFileW(to.c_str());
+        return -1;
+    }
+    CreateDirectoryW(cars.c_str(), nullptr);
+    return CopyFileW(jpg.c_str(), to.c_str(), FALSE) ? 1 : 0;
+}
+
+// One file as JSON, its lines as they are; the sections are only there for the reader
+std::string vehicle(const std::wstring& dir, const std::wstring& file, const std::wstring& cars, std::vector<std::string>& seen)
+{
+    static constexpr const char* kKeys[] = {"model", "name", "category", "price", "register", "trunk_loadout", "trunk_loot_visible"};
+    constexpr size_t kCount = std::size(kKeys);
+    std::string raw, values[kCount], other;
+    bool have[kCount]{};
+    if (read_whole(dir + L"\\" + file, kMostIni, &raw)) raw = as_utf8(raw);
+    else raw.clear();
+    const std::string_view text(raw);
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find_first_of("\r\n", at);
+        if (end == text.npos) end = text.size();
+        const std::string_view line = trim(text.substr(at, end - at));
+        at = end + 1;
+        if (line.empty() || line[0] == ';' || line[0] == '#' || line[0] == '[') continue;
+        const size_t eq = line.find('=');
+        std::string key(trim(line.substr(0, eq)));
+        for (char& c : key) if (c >= 'A' && c <= 'Z') c = char(c + 32);
+        size_t k = 0;
+        while (k < kCount && key != kKeys[k]) ++k;
+        if (k == kCount || eq == line.npos) { if (other.empty()) other = key; continue; }
+        if (have[k]) continue; // the first one counts
+        std::string_view v = line.substr(eq + 1);
+        if (k != 1) v = v.substr(0, v.find(';')); // a note behind it (a name may have one in it)
+        values[k] = trim(v);
+        have[k] = true;
+    }
+    for (char& c : values[0]) if (c >= 'A' && c <= 'Z') c = char(c + 32);
+    std::string out = "{" + field("file", utf8(file.data(), file.size())).substr(1);
+    for (size_t k = 0; k < kCount; ++k) out += field(kKeys[k], values[k]);
+    if (!other.empty()) out += field("other", other);
+    // the first file of a model counts for the scripts (one whose name they refuse doesn't): a later one leaves its picture alone
+    const bool counts = good_name(values[1]) && std::find(seen.begin(), seen.end(), values[0]) == seen.end();
+    if (counts) seen.push_back(values[0]);
+    const int pic = counts ? picture(dir + L"\\" + file.substr(0, file.size() - 4) + L".jpg", cars, values[0]) : 0;
+    if (pic) out += pic > 0 ? ",\"pic\":true" : ",\"bad_pic\":true";
+    return out + "}";
+}
+
+// All of them, in as many events as it takes: 32 KiB and 512 values are the most for one
+void send_vehicles(const std::wstring& ini)
+{
+    std::vector<std::string> events(1);
+    if (!ini.empty()) {
+        const std::wstring plugins = ini.substr(0, ini.find_last_of(L"\\/")), dir = plugins + L"\\real-garages-vi\\vehicles";
+        const std::wstring app = plugins.substr(0, plugins.find_last_of(L"\\/")) + L"\\scripts\\real_garages_phone\\apps\\sunshine";
+        const std::wstring cars = GetFileAttributesW(app.c_str()) == INVALID_FILE_ATTRIBUTES ? std::wstring() : app + L"\\cars";
+        std::vector<std::wstring> files;
+        WIN32_FIND_DATAW d{};
+        const HANDLE f = FindFirstFileW((dir + L"\\*.ini").c_str(), &d);
+        if (f != INVALID_HANDLE_VALUE) {
+            do {
+                const std::wstring name = d.cFileName;
+                if (!(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && name.size() > 4 && !_wcsicmp(name.c_str() + name.size() - 4, L".ini"))
+                    files.push_back(name);
+            } while (FindNextFileW(f, &d));
+            FindClose(f);
+        }
+        std::sort(files.begin(), files.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
+        if (files.size() > kMostVehicles) {
+            log("rgvi-loadout: over 300 custom vehicles; the files after that aren't read");
+            files.resize(kMostVehicles);
+        }
+        int n = 0;
+        std::vector<std::string> seen;
+        for (const std::wstring& name : files) {
+            const std::string one = vehicle(dir, name, cars, seen);
+            if (n == 40 || events.back().size() + one.size() > 24 * 1024) { events.emplace_back(); n = 0; }
+            events.back() += (n++ ? "," : "") + one;
+        }
+    }
+    for (size_t i = 0; i < events.size(); ++i)
+        g_api.emit_event("rgvi.vehicles", "{\"at\":" + std::to_string(i + 1) + ",\"of\":" + std::to_string(events.size()) + ",\"list\":[" + events[i] + "]}",
+                         VISE_EVENT_EMIT_DEFERRED);
 }
 
 // fn 0x144ABDC30: stores a vehicle's state (16-byte script handle, flag) and returns its number, 0 when it can't.
@@ -870,6 +1070,7 @@ void VISE_CALL on_hello(void*, vise_str_view_t, vise_str_view_t)
                          (armored ? "true" : "false") + ",\"everything_free\":" + (free ? "true" : "false") + ",\"price_multiplier\":" + times + ",\"keeps\":" +
                          (g_keeps ? "true" : "false") + ",\"items\":" + (g_items ? "true" : "false") + "}",
                      VISE_EVENT_EMIT_DEFERRED);
+    send_vehicles(ini);
 }
 
 bool parse_hex(std::string_view hex, uint8_t* out, size_t bytes)

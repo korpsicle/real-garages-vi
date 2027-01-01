@@ -7,6 +7,7 @@ local Visit = require("real_garages_shop_visit")
 local Menu = require("real_garages_shop_menu")
 local Chart = require("real_garages_shop_chart")
 local Lang = require("real_garages_lang")
+local Letters = require("real_garages_letters") :: { [string]: string }
 local T = Lang.t
 
 local Draw = {}
@@ -480,6 +481,18 @@ local function draw_all(W: number, H: number, dt: number)
 	end
 end
 
+-- Every letter of the menu the game's font may not have, asked for in one go, from 60 m off. Page by page VISE makes its picture of them
+-- again each time and moves nearly all of them; after a few times the game went on showing an old one, sliced characters (Linux issue 10,
+-- on Darner too, 2027-01-01).
+local letters_for: string? = nil
+local function ask_letters(font: string)
+	local want = Lang.code .. " " .. font
+	if letters_for == want then return end
+	letters_for = want
+	local all = Letters[Lang.code]
+	if all and type(Kit.need_text) == "function" then Kit.need_text(all) end -- (not in a VISE from before 1.0)
+end
+
 local kit_font: string? = nil
 local native_failed = false
 function Draw.draw_native(dt: number)
@@ -496,6 +509,7 @@ function Draw.draw_native(dt: number)
 			forget_cuts()
 			wrapped.s = ""
 		end
+		ask_letters(font)
 		P = NATIVE
 		draw_all(Kit.width(), Kit.height(), dt)
 		if Kit.count() > math.max(most_drawn, 330) then

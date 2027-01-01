@@ -239,6 +239,61 @@ do
 	check(Data.driver.price == 25000 and Data.driver.free_per_day == 5, "Rafi: $25,000, 5 runs a day")
 end
 
+-- custom vehicles: the makers' files
+do
+	local Customs = require("../mod/scripts/lib/real_garages_customs")
+	local row, wrong = Customs.read({ file = "a.ini", model = "My_Car", name = " Ünïcode ~r~<b>{x} 100% ", category = "super", price = "1200", register = "No", pic = true })
+	check(row ~= nil and row[1] == "my_car" and row[2] == "Ünïcode rbx 100%" and row[3] == "Super" and row.price == 1200 and row.register == false
+		and row.pic == "custom_my_car" and #wrong == 0, "a whole file")
+	row, wrong = Customs.read({ file = "a.ini", model = "car", name = "Car", category = "Spaceship", price = "$5", register = "maybe", other = "colour", bad_pic = true })
+	check(row ~= nil and row[3] == "Unknown" and row.price == nil and row.register == true and row.pic == nil and #wrong == 5, "bad lines are skipped, not the file")
+	check(Customs.read({ model = "car", name = "" }) == nil and Customs.read({ model = "", name = "Car" }) == nil and Customs.read({}) == nil, "model and name are needed")
+	check(Customs.read({ model = "../car", name = "Car" }) == nil and Customs.read({ model = string.rep("a", 41), name = "Car" }) == nil, "a model's name and nothing else")
+	check(Customs.read({ model = "car", name = string.rep("é", 32) }) ~= nil and Customs.read({ model = "car", name = string.rep("é", 33) }) == nil, "32 characters, not bytes")
+	check(Customs.read({ model = "car", name = "a" .. string.rep(" ", 190) .. "b" }) == nil, "a very long name is refused before it's looked through")
+	for _, p in { "-1", "1.5", "10000001", "1e3", "999999999999" } do
+		check((Customs.read({ model = "car", name = "Car", price = p }) :: any).price == nil, "no such price: " .. p)
+	end
+	check((Customs.read({ model = "car", name = "Car", price = "0" }) :: any).price == 0, "free is a price")
+
+	row, wrong = Customs.read({ model = "car", name = "Car" })
+	check((row :: any).loadout == true and (row :: any).loot_visible == true and #wrong == 0, "a trunk like any other without the lines")
+	row, wrong = Customs.read({ model = "car", name = "Car", trunk_loadout = "No", trunk_loot_visible = "no" })
+	check((row :: any).loadout == false and (row :: any).loot_visible == false and #wrong == 0, "no Loadout, no crate")
+	row, wrong = Customs.read({ model = "car", name = "Car", trunk_loadout = "maybe", trunk_loot_visible = "0" })
+	check((row :: any).loadout == true and (row :: any).loot_visible == true and #wrong == 2, "yes or no")
+
+	local function trunk(loadout: string?, seen: string?): string
+		return Customs.trunk((Customs.read({ model = "t", name = "T", trunk_loadout = loadout, trunk_loot_visible = seen })))
+	end
+	check(trunk() == "full" and trunk("no") == "none" and trunk(nil, "no") == "bare" and trunk("no", "no") == "hide" and Customs.trunk(nil) == "full", "what a trunk gets")
+	local function lists(trunk_is: string, bike: boolean): string return table.concat(Customs.lists(trunk_is, bike), "+") end
+	check(lists("full", false) == "cars" and lists("bare", false) == "bare" and lists("hide", false) == "hide" and lists("none", false) == "", "a car's lists")
+	check(lists("full", true) == "bikes" and lists("bare", true) == "bikes+hide" and lists("hide", true) == "hide" and lists("none", true) == "", "the maker's lines also count for what the game calls a motorcycle")
+
+	local function hash(s: string): string return "key:" .. s end
+	local game = { ["key:elegy"] = { "elegy", "Elegy", "Sports" } }
+	Customs.take({ at = 1, of = 2, list = { { file = "a.ini", model = "one", name = "One" }, { file = "b.ini", model = "elegy", name = "Mine" } } })
+	check(Customs.work(9, game, hash) == nil and next(Customs.rows) == nil, "waits for the rest")
+	Customs.take({ at = 2, of = 2, list = { { file = "c.ini", model = "ONE", name = "Again" }, { file = "d.ini", model = "two", name = "Two" } } })
+	check(Customs.work(1, game, hash) == nil, "a few a frame")
+	local said = Customs.work(9, game, hash)
+	check(said ~= nil and #said == 3 and Customs.rows["key:one"][2] == "One" and Customs.rows["key:two"][2] == "Two" and Customs.rows["key:elegy"] == nil,
+		"the first file of a model counts, never one of the game's own")
+	check(Customs.work(9, game, hash) == nil, "told once")
+	Customs.take({ at = 1, of = 1, list = {} })
+	said = Customs.work(9, game, hash)
+	check(said ~= nil and #said == 0 and next(Customs.rows) == nil, "no files any more")
+
+	local function custom(r: any, armed: string?): (any, any) return Core.custom_fee(Data, r, armed) end
+	local f, tag = custom(nil)
+	check(f == 500 and tag == "custom", "no file: $500, no estimate")
+	check(custom({ price = 0 }) == 0 and custom({ price = 9000 }) == 9000, "its maker's price")
+	check(custom({ price = 5 }, "gunship") == Data.armed.classes.gunship.fee, "guns cost what they do")
+	f, tag = custom({ register = false, price = 5 })
+	check(f == nil and tag == Data.refused.custom, "register=no")
+end
+
 -- fees
 do
 	local zorrusso = Models["0xE2DB600C92AC9F01"]

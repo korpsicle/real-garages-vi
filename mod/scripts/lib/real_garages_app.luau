@@ -366,9 +366,9 @@ local function status(): any
 			distance = if sl then math.floor(G.dist(px, py, pz, sl[1], sl[2], sl[3])) else nil,
 			quote = Delivery.quote(s, c), spent = s.cost[c.id] or 0,
 			scuba = if Facts.is_boat(c.model) and Facts.info(c.model) then Gear.state(c, (Facts.info(c.model) :: any)[1]) else nil,
-			pic = if Facts.info(c.model) then (Facts.info(c.model) :: any)[1] else nil, -- its model's name: its picture's
+			pic = Facts.pic(c.model),
 		}
-		if row.pic then pics[row.pic] = true end
+		if row.pic and not Facts.is_custom(c.model) then pics[row.pic] = true end -- (a custom vehicle's is put there by rgvi-loadout)
 		local values = {}
 		for i, k in CAR_FIELDS do values[i] = if row[k] == nil then false else row[k] end
 		table.insert(cars, values)
@@ -467,7 +467,8 @@ function App.register_car(s: Core.State, v: string, lot: any, slot: number, o: a
 	if gear then Gear.fit(car.id, v, gear.part, gear.price, cash > 0, { fee = o.fee, forget = forget }) end
 	Live.say(string.format("%s registered at %s (slot %d) for $%d%s", Facts.car_title(car), lot.name, car.slot, o.fee,
 		if o.off_books then " (off the books; model " .. tostring(o.model) .. ")"
-			elseif o.estimate then " (estimated; model " .. tostring(o.model) .. ")" else ""))
+			elseif o.estimate then " (estimated; model " .. tostring(o.model) .. ")"
+			elseif Facts.is_custom(car.model) then " (custom; model " .. tostring(o.model) .. ")" else ""))
 	return true, nil
 end
 
@@ -547,6 +548,10 @@ function App.handle(c: any): (boolean, any)
 		local id = tonumber(c.args and c.args[1])
 		local car = id and Core.car(s, id :: number)
 		if not car then return false, T("No such vehicle.") end
+		if Facts.gone(car.model) then
+			Live.say(Facts.car_title(car) .. ": its model isn't in the game, so no delivery")
+			return false, T("The mod this vehicle came with isn't in the game. Put it back first.")
+		end
 		if Live.delivery or Live.sky then
 			local other = Live.delivery and Core.car(s, Live.delivery.id)
 			local car_name = if other then Facts.title(other.model) else T("vehicle")
@@ -606,6 +611,7 @@ function App.handle(c: any): (boolean, any)
 		local id = tonumber(c.args and c.args[1])
 		local car = id and Core.car(s, id :: number)
 		if not car then return false, T("No such vehicle.") end
+		if Facts.gone(car.model) then return false, T("The mod this vehicle came with isn't in the game. Put it back first.") end
 		return true, pack(Move.places(s, car))
 	elseif fn == "ssr.move" then
 		local ok, why = Move.go(s, tonumber(c.args and c.args[1]), c.args and c.args[2], tonumber(c.args and c.args[3]),

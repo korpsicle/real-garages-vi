@@ -95,12 +95,12 @@ local function tick_world(dt: number)
 	local inside = G.current_vehicle()
 	if #Live.painting > 0 then Parked.tick_paint(dt) end
 	if inside then
-		Live.last_id[Facts.out_kind(G.model(inside))] = Out.id_in(inside) or 0
+		Live.last_id[Facts.last_kind(G.model(inside))] = Out.id_in(inside) or 0
 	elseif next(Live.last_id) == nil then
 		-- after a script reload: at least the very last one
 		local v = G.last_vehicle()
 		local id = Out.id_in(v)
-		if v and id then Live.last_id[Facts.out_kind(G.model(v))] = id end
+		if v and id then Live.last_id[Facts.last_kind(G.model(v))] = id end
 	end
 	for _, c in table.clone(s.cars) do
 		local r = Live.run(c.id)

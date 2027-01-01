@@ -59,15 +59,15 @@ end
 Out.speed_of = speed_of
 
 local function guess_last(c: Core.Car, h: string)
-	local kind = Facts.out_kind(c.model)
+	local kind = Facts.last_kind(c.model)
 	if Live.last_id[kind] ~= nil then return end
 	local v = G.last_vehicle()
-	if v and v ~= h and Out.id_in(v) == nil and Facts.out_kind(G.model(v)) == kind then
+	if v and v ~= h and Out.id_in(v) == nil and Facts.last_kind(G.model(v)) == kind then
 		Live.last_id[kind] = 0
 		return
 	end
 	local newest: Core.Car? = nil
-	for _, o in Core.out_cars(Live.state :: Core.State) do if Facts.out_kind(o.model) == kind then newest = o end end
+	for _, o in Core.out_cars(Live.state :: Core.State) do if Facts.last_kind(o.model) == kind then newest = o end end
 	if newest then Live.last_id[kind] = (newest :: Core.Car).id end
 end
 

@@ -83,6 +83,7 @@ end
 -- Why it can't be moved right now, or nil.
 local function not_now(c: Core.Car, r: Live.Run): string?
 	if c.state ~= "parked" then return T("Bring it back to its space first.") end
+	if Facts.gone(c.model) then return T("The mod this vehicle came with isn't in the game. Put it back first.") end -- (its size isn't known)
 	if Live.garage_hold then return T("Finish up at Rafi's first.") end
 	if G.wanted() > 0 then return T("Not with the cops on you. Lose them first.") end
 	if Live.sky or r.verify or r.moving or (Live.delivery and Live.delivery.id == c.id) or (Live.job and Live.job.id == c.id) then return T("One moment. It's being seen to.") end
