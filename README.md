@@ -2,9 +2,11 @@
 
 Expanded garages for GTA VI, run in game by **Sunshine Storage & Registry**.
 
-> **Official downloads:** [PortWatch](https://portwatch-vi.xyz/mods/#real-garages-vi) and this project's own
-> [GitHub releases](https://github.com/korpsicle/real-garages-vi/releases), which PortWatch follows. Those are the only two this project maintains.
-> Copies on any other site weren't put there by us: they may be out of date or changed, and we can't vouch for them.
+> **Official downloads**
+> - **Windows:** [PortWatch](https://portwatch-vi.xyz/mods/#real-garages-vi) and this project's own [GitHub releases](https://github.com/korpsicle/real-garages-vi/releases), which PortWatch follows.
+> - **Linux (PengVIn):** PengVIn's mod catalog and the Linux version's own [GitHub releases](https://github.com/korpsicle/real-garages-vi-linux/releases), made with [@gw1337x](https://github.com/gw1337x) and [@ARLeviss](https://github.com/ARLeviss).
+>
+> Those are the only ones this project maintains. Copies on any other site weren't put there by us: they may be out of date or changed, and we can't vouch for them.
 
 ![Real Garages VI: lots, marinas, an airfield and Rafi's Garage](docs/images/hero-features.jpg)
 
@@ -149,13 +151,12 @@ Others may work too: this is only what we've tried. The files here are for Windo
 
 ### Linux (PengVIn)
 
-There's an [unofficial port for PengVIn](https://git.gtahub.st/pengvin-community/pengvin-community-mods/src/branch/main/real-garages-vi), made by **[@gw1337x](https://github.com/gw1337x)** and kept up to date with **[@ARLeviss](https://github.com/ARLeviss)**. They rebuilt the
-plugins for Linux and redrew the whole Sunshine app without a browser, and they've followed release after release. All credit for Real Garages VI on Linux is theirs.
-**We're teaming up with them** to make Linux an official part of the mod.
+The [Linux version](https://github.com/korpsicle/real-garages-vi-linux) is an official part of the mod, made together with **[@gw1337x](https://github.com/gw1337x)** and **[@ARLeviss](https://github.com/ARLeviss)**. They brought it to PengVIn:
+they rebuilt the plugins for Linux and redrew the whole Sunshine app without a browser.
 
-- Get it from PengVIn's mod catalog. Its page says which version it's at; new features arrive there a little later.
-- Something wrong on Linux? Please report it [to the port](https://git.gtahub.st/pengvin-community/pengvin-community-mods/issues), not here.
-- A save made with 0.30.0 or later can't open Sunshine in a port older than 0.30.0. Back up your saves if you use both.
+- Get it from PengVIn's mod catalog. The Linux version is at 0.30.1, and the newer versions follow one at a time.
+- Something wrong on Linux? Please report it [there](https://github.com/korpsicle/real-garages-vi-linux/issues), not here.
+- A save made with 0.30.0 or later can't open Sunshine in a Linux version older than 0.30.0. Back up your saves if you use both.
 
 ## Install
 
@@ -281,7 +282,7 @@ open [French](languages/fr.txt), [Spanish](languages/es.txt) or [Chinese](langua
   [Palmshift](https://github.com/Piixell/Palmshift) (Piixell).
 - The app's faster pictures, and the browser that starts with the phone: [FeelFried](https://github.com/FeelFried)'s [pull request](https://github.com/korpsicle/real-garages-vi/pull/12).
 - Sunshine in Simplified Chinese: [MrHuangJser](https://github.com/MrHuangJser)'s [pull request](https://github.com/korpsicle/real-garages-vi/pull/20).
-- **Real Garages VI on Linux:** the [PengVIn port](https://git.gtahub.st/pengvin-community/pengvin-community-mods/src/branch/main/real-garages-vi) by **[@gw1337x](https://github.com/gw1337x)** and **[@ARLeviss](https://github.com/ARLeviss)**: the plugins for Linux, the Sunshine app drawn without a browser, and the testing in game.
+- **Real Garages VI on Linux:** the [PengVIn version](https://github.com/korpsicle/real-garages-vi-linux), with **[@gw1337x](https://github.com/gw1337x)** and **[@ARLeviss](https://github.com/ARLeviss)**: the plugins for Linux, the Sunshine app drawn without a browser, and the testing in game.
 - Built on [VISE](https://github.com/letilav0/VISE) by letilav0 (MIT; see [third_party/LICENSE-VISE.txt](third_party/LICENSE-VISE.txt)).
 - The Rust libraries in the phone host, with their licences: [third_party/phone-host-crates.md](third_party/phone-host-crates.md).
 
