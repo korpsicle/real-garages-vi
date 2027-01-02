@@ -9,6 +9,7 @@ local Facts = require("real_garages_facts")
 local Lots = require("real_garages_lots")
 local Books = require("real_garages_books")
 local Parked = require("real_garages_parked")
+local Trailer = require("real_garages_trailer")
 local Out = require("real_garages_out")
 local Lang = require("real_garages_lang")
 local T = Lang.t
@@ -121,6 +122,7 @@ local function bring(id: number)
 	local s = Lots.slot_of(c)
 	if not s then return end
 	local v, boat = h :: string, Facts.is_boat(c.model)
+	local move_th = if c.trailer then Trailer.prepare_move(c, r, v) else nil
 	if boat then G.anchor(v, false) end
 	G.claim(v)
 	G.move(v, s[1], s[2], if boat then (G.water_z(s[1], s[2], s[3]) or s[3]) else s[3], s[4])
@@ -128,8 +130,11 @@ local function bring(id: number)
 	local x, y, z = G.pos(v)
 	if G.dist(x, y, z, s[1], s[2], s[3]) < 3 then
 		r.frozen = true -- let down once the ground there is loaded (Parked)
+		-- Defer trailer spawn/hitch until Parked lands the tractor on loaded ground (prevents unloaded drop & queue starvation).
+		if move_th then Trailer.clear(r) end
 	else
 		Live.say(Facts.car_title(c) .. ": it wouldn't be moved; taken away, and made anew on its space")
+		Trailer.clear(r)
 		G.remove(v)
 		r.verify = { h = v, t = 0 }
 	end

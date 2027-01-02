@@ -21,6 +21,7 @@ end
 -- Every handle we hold, so one car is never claimed twice.
 function Books.claimed(h: string, except: number?): boolean
 	for id, r in Live.R do
+		if r.trailer == h then return true end
 		if id ~= except and (r.copy == h or r.car == h) then return true end
 	end
 	return false

@@ -44,6 +44,8 @@ WORDS.es = {
  "Distance": "Distancia",
  "Condition": "Condición",
  "Spent on it": "Gastado en él",
+ "Linked trailer": "Remolque vinculado",
+ "Includes linked trailer: Muckspreader": "Incluye remolque vinculado: Muckspreader",
  "Deliver to me": "Tráemelo",
  "Move to another space": "Cambiar de plaza",
  "Add scuba gear": "Añadir equipo de buceo",

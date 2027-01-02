@@ -13,6 +13,7 @@ local Mail = require("real_garages_mail")
 local Parked = require("real_garages_parked")
 local Out = require("real_garages_out")
 local Spots = require("real_garages_spots")
+local Trailer = require("real_garages_trailer")
 local Lang = require("real_garages_lang")
 local T = Lang.t
 
@@ -87,6 +88,7 @@ function Live.finish_delivery(c: Core.Car, r: Live.Run, v: string)
 	G.claim(v)
 	G.not_stolen(v)
 	r.fresh, r.gone_t, r.far, r.anchored = true, nil, nil, Facts.is_boat(c.model)
+	if c.trailer then Trailer.request(c, r, v, "deliver") elseif r.trailer or r.trailer_job then Trailer.clear(r) end
 	Books.remember_pos(c.id, v)
 	Out.stand_at(c, v)
 	Books.commit(Live.state :: Core.State)
@@ -256,13 +258,17 @@ function Delivery.tick_delivery(dt: number, inside: string?)
 	elseif c.state == "out" and G.exists(r.car) then v = r.car end
 	-- a wreck is a burnt-out shell no repair brings back: a new one is made, with its look
 	if v and G.wrecked(v :: string) then
+		Trailer.clear(r)
 		r.dead, r.dead_own = v, r.made == v
 		v = nil
 	end
 	if v then
+		if c.trailer and Trailer.creating() then return end
+		local move_th = if c.trailer then Trailer.prepare_move(c, r, v :: string) else nil
 		if boat then G.anchor(v :: string, false) end
 		G.move(v :: string, x :: number, y :: number, z :: number, h :: number)
 		G.settle(v :: string, boat)
+		if move_th then Trailer.relocate(c, r, v :: string, move_th) end
 		Live.finish_delivery(c, r, v :: string)
 	elseif not Live.job then
 		G.request_model(c.model)
@@ -301,7 +307,8 @@ local function action_of(c: Core.Car, d: number?): string?
 			return "replace"
 		end
 	elseif near then
-		return if there and Core.damage(c) > 0 then "repair" else nil
+		local trailer_hurt = there and r ~= nil and c.trailer ~= nil and Trailer.needs_repair(c, r, h :: string)
+		return if there and (Core.damage(c) > 0 or trailer_hurt) then "repair" else nil
 	end
 	if Facts.is_air(c.model) then return if wreck then "rebuild" else nil end
 	return "deliver"
@@ -360,6 +367,7 @@ function Delivery.fix_here(id: number, q: any)
 				repaired = h
 				G.repair(h :: string)
 				G.refit.start(h :: string)
+				if c.trailer then Trailer.repair_or_request(c, r, h :: string) end
 			end
 			if G.refit.busy(h) then return false end -- behind the sky until every part is back
 			c.eng, c.body, r.heal, r.keep_health = nil, nil, nil, nil
@@ -371,6 +379,7 @@ function Delivery.fix_here(id: number, q: any)
 		end
 		if c.state == "parked" then
 			-- on its space: off the books as damaged, and shown afresh there
+			Trailer.clear(r)
 			c.eng, c.body, r.heal, r.stopped = nil, nil, nil, false
 			Live.delivery, (Live.state :: Core.State).due = nil, nil
 			Books.commit(Live.state :: Core.State)
@@ -388,6 +397,7 @@ function Delivery.fix_here(id: number, q: any)
 		local heading = G.heading(if G.exists(h) then h :: string else G.me())
 		if G.exists(h) then
 			-- out of the way at once, under the ground: the game may refuse to delete a car you've driven
+			Trailer.clear(r)
 			r.dead, r.dead_own = h, r.made == h
 			G.move(h :: string, x, y :: number, (z :: number) - 40, heading)
 			if r.dead_own then G.remove_own(h :: string) else G.remove(h :: string) end

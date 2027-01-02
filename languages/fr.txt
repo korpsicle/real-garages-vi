@@ -140,6 +140,12 @@ Condition
 Spent on it
 = Dépensé dessus
 
+Linked trailer
+= Remorque associée
+
+Includes linked trailer: Muckspreader
+= Inclut remorque associée : Muckspreader
+
 Deliver to me
 = Me le livrer
 

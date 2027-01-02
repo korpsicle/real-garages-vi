@@ -41,6 +41,7 @@ local Workshop = require("real_garages_workshop")
 local Language = require("real_garages_language")
 require("real_garages_lang").load({ fr = require("real_garages_lang_fr") :: any, es = require("real_garages_lang_es") :: any, zh = require("real_garages_lang_zh") :: any })
 require("real_garages_rafi") -- answers Rafi's script; nothing here calls it
+local Trailer = require("real_garages_trailer")
 
 local world_dt = 0 -- frame time the world hasn't been given yet (see on_tick)
 
@@ -135,6 +136,8 @@ local function tick_world(dt: number)
 	end
 	if next(Live.wrecks) then Delivery.tick_wrecks(dt, inside) end
 	if Live.job and not (resting and Facts.is_craft(Live.job.model)) then Parked.tick_spawn(dt) end
+	local tr_ok, tr_err = pcall(Trailer.tick, dt)
+	if not tr_ok then Live.say("trailer failed: " .. tostring(tr_err)) end
 end
 
 -- The app's calls ------------------------------------------------------------------------------------------------

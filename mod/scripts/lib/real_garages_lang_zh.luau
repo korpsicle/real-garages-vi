@@ -44,6 +44,8 @@ return {
 	["Distance"] = "距离",
 	["Condition"] = "车况",
 	["Spent on it"] = "累计花费",
+	["Linked trailer"] = "关联挂车",
+	["Includes linked trailer: Muckspreader"] = "含关联挂车：Muckspreader",
 	["Deliver to me"] = "送到身边",
 	["Move to another space"] = "更换车位",
 	["Add scuba gear"] = "加装潜水装备",

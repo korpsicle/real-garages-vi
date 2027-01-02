@@ -16,6 +16,7 @@ local Session = require("real_garages_session")
 local Gear = require("real_garages_gear")
 local Workshop = require("real_garages_workshop")
 local Move = require("real_garages_move")
+local Trailer = require("real_garages_trailer")
 local Lang = require("real_garages_lang")
 local Language = require("real_garages_language")
 local T = Lang.t
@@ -177,6 +178,10 @@ function App.current_offer(s: Core.State, rafi: string?): any
 	if x > 1 and (exact == "boat" or exact == "air") then o.off_books = true end
 	if exact == "boat" then o.boat = { feet = Core.feet(len :: number), per_foot = Core.times(Data.boats.per_foot * x, Live.options.times) } end
 	if kind == "water" and not rafi then o.scuba = Gear.offer(v, o.model) end
+	if kind == "land" then
+		local _, tr_model = Trailer.attached_muckspreader(v)
+		if tr_model then o.trailer = tr_model end
+	end
 	if exact == "armed" then
 		-- priced by its weapons, not its size: the size line still shows what it is
 		o.air = { feet = Core.feet(len or 0), what = T(if kind == "heli" then "Helicopter" else "Plane") }
@@ -274,7 +279,7 @@ end
 
 -- A vehicle's fields as the app gets them: the names once, then each vehicle's values in this order (false: hasn't got it)
 local CAR_FIELDS = { "id", "title", "category", "standout", "parked", "state", "away", "coming", "lot", "slot", "space", "boat", "air", "kind",
-	"out", "distance", "quote", "spent", "scuba", "pic" }
+	"out", "distance", "quote", "spent", "scuba", "pic", "trailer" }
 
 -- The pictures of your vehicles: rgvi-pictures puts the game's own beside the page (cars/<model>.jpg). Asked for when there's another model,
 -- and now and then again: the game's file isn't always found the first time (the plugin skips what it has).
@@ -367,6 +372,7 @@ local function status(): any
 			quote = Delivery.quote(s, c), spent = s.cost[c.id] or 0,
 			scuba = if Facts.is_boat(c.model) and Facts.info(c.model) then Gear.state(c, (Facts.info(c.model) :: any)[1]) else nil,
 			pic = Facts.pic(c.model),
+			trailer = if c.trailer then true else nil,
 		}
 		if row.pic and not Facts.is_custom(c.model) then pics[row.pic] = true end -- (a custom vehicle's is put there by rgvi-loadout)
 		local values = {}
@@ -432,6 +438,7 @@ local function forget(id: number)
 	local r = Live.R[id]
 	if r then
 		Marks.drop_blip(r)
+		Trailer.clear(r)
 		if G.exists(r.copy) then G.release(r.copy :: string) end
 		if G.exists(r.car) then G.release(r.car :: string) end
 		Live.R[id] = nil
@@ -444,8 +451,9 @@ end
 -- scuba: the gear in the offer is wanted too, on the same bill.
 function App.register_car(s: Core.State, v: string, lot: any, slot: number, o: any, extra: number?, scuba: boolean?): (boolean, string?)
 	local gear = if scuba then o.scuba else nil
+	local tr_h, tr_model = Trailer.attached_muckspreader(v)
 	local t = Core.copy(s)
-	local car: Core.Car = { id = t.next, model = G.model(v), lot = lot.id, slot = slot, state = "out" }
+	local car: Core.Car = { id = t.next, model = G.model(v), lot = lot.id, slot = slot, state = "out", trailer = tr_model }
 	t.next += 1
 	if o.gift then t.gift = false end
 	table.insert(t.cars, car)
@@ -461,14 +469,20 @@ function App.register_car(s: Core.State, v: string, lot: any, slot: number, o: a
 	if not ok then return false, why end
 	local r = Live.run(car.id)
 	r.car, r.other, r.look_t = v, false, 0
+	if tr_h and G.exists(tr_h) then
+		r.trailer, r.trailer_made = tr_h, false
+		G.claim(tr_h)
+		G.not_stolen(tr_h)
+	end
 	local eng, body = G.health(v)
 	Mail.tell_marv("reg", { id = car.id, model = car.model, lot = car.lot, ver = car.ver, eng = eng, body = body })
 	G.not_stolen(v)
 	if gear then Gear.fit(car.id, v, gear.part, gear.price, cash > 0, { fee = o.fee, forget = forget }) end
-	Live.say(string.format("%s registered at %s (slot %d) for $%d%s", Facts.car_title(car), lot.name, car.slot, o.fee,
+	Live.say(string.format("%s registered at %s (slot %d) for $%d%s%s", Facts.car_title(car), lot.name, car.slot, o.fee,
 		if o.off_books then " (off the books; model " .. tostring(o.model) .. ")"
 			elseif o.estimate then " (estimated; model " .. tostring(o.model) .. ")"
-			elseif Facts.is_custom(car.model) then " (custom; model " .. tostring(o.model) .. ")" else ""))
+			elseif Facts.is_custom(car.model) then " (custom; model " .. tostring(o.model) .. ")" else "",
+		if car.trailer then " + muckspreader" else ""))
 	return true, nil
 end
 

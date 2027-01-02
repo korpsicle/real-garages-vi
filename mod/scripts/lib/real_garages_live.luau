@@ -57,6 +57,7 @@ export type Run = { copy: string?, theirs: boolean, verify: { h: string, t: numb
 	near_t: number?, -- how long you've been near a helicopter's spot (may_make)
 	keep_health: boolean?, -- made again from the books: it reads as whole, the books know better
 	out_wreck: string?, -- the car as a wreck while out (logged and booked once)
+	trailer: string?, trailer_made: boolean?, trailer_job: any?, -- linked trailer entity & lifecycle state
 	dead: string?, dead_own: boolean? } -- a wreck a delivery replaces: never taken for the car again
 
 -- Wrecks replaced by a delivery, cleared once you can't see them go: handle -> true if this mod made it

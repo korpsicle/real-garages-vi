@@ -44,6 +44,8 @@ return {
 	["Distance"] = "Distance",
 	["Condition"] = "État",
 	["Spent on it"] = "Dépensé dessus",
+	["Linked trailer"] = "Remorque associée",
+	["Includes linked trailer: Muckspreader"] = "Inclut remorque associée : Muckspreader",
 	["Deliver to me"] = "Me le livrer",
 	["Move to another space"] = "Changer de place",
 	["Add scuba gear"] = "Ajouter du matériel de plongée",

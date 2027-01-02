@@ -7,6 +7,7 @@ local Facts = require("real_garages_facts")
 local Lots = require("real_garages_lots")
 local Books = require("real_garages_books")
 local Marks = require("real_garages_marks")
+local Trailer = require("real_garages_trailer")
 local Lang = require("real_garages_lang")
 local T = Lang.t
 
@@ -153,6 +154,7 @@ function Parked.tick_spawn(dt: number)
 			end
 			job.clear = true
 		end
+		if Trailer.creating() then Live.job.t -= dt; return end
 		local ver = kit_version(c)
 		local asked = if ver then build(Live.job, ver, dt) else "no"
 		if asked == "wait" and Live.job.t < MODEL_WAIT_S * 2 then return end
@@ -204,12 +206,14 @@ function Parked.tick_spawn(dt: number)
 			if stand then
 				r.car, r.made, r.held, r.anchored, r.gone_t, r.far = v, v, true, boat, nil, nil
 				if c.eng or c.body then r.heal, r.keep_health = { t = 0, step = 0 }, true end
+				if c.trailer then Trailer.request(c, r, v, "stand") end
 				Live.say(Facts.car_title(c) .. ": put back where you left it")
 			elseif deliver then
 				r.made = v -- ours: when it's put away later, it gets the vehicle delete (the gentle one doesn't take)
 				Live.finish_delivery(c, r, v)
 			else
 				r.copy, r.theirs, r.made, r.born = v, false, v, Live.clock
+				if c.trailer then Trailer.request(c, r, v, "parked") end
 				-- Saved health is put back later, step by step (tick_heal): set at once on a freshly made car it wrecked
 				-- the car (a Patriot set to 66/58 read 100/100, then burned out, 2026-12-17).
 				if c.eng or c.body then r.heal = { t = 0, step = 0 } end
@@ -393,6 +397,7 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 				Live.say(Facts.car_title(c) .. ": you left; it stays on the slot (" .. why .. ") until the game clears it"
 					.. string.format(" [%d tries, %s]", r.verify.tries or 1, if r.made == r.verify.h then "ours: the vehicle delete" else "not made by us"))
 			else
+				Trailer.clear(r)
 				r.copy = nil
 				Live.say(Facts.car_title(c) .. ": you left; put away until you're back" ..
 					(if (r.verify.tries or 1) > 1 then string.format(" (took %d tries%s)", r.verify.tries,
@@ -414,6 +419,7 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 			-- wrecked moments after we made it: it came out wrong (under something, in the ground), so it's not on
 			-- the books as damaged; removed, and not tried again this session
 			Live.say(Facts.car_title(c) .. " came out wrong on its slot (wrecked straight away); removed, not counted as damage")
+			Trailer.clear(r)
 			G.remove_own(r.copy :: string)
 			r.copy, r.stopped, r.heal = nil, true, nil
 			return
@@ -423,6 +429,7 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 		c.eng, c.body = 0, 0
 		Books.commit(Live.state :: Core.State)
 		Live.say(Facts.car_title(c) .. " was wrecked on its slot; fully damaged on the books, not shown again this session")
+		Trailer.clear(r)
 		G.remove(r.copy :: string)
 		G.release(r.copy :: string)
 		r.copy, r.stopped = nil, true -- never a chain of new copies: a delivery brings it back, fixed
@@ -484,6 +491,7 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 				end
 			else
 				r.land_tries = nil
+				if c.trailer and not r.trailer and not r.trailer_job then Trailer.request(c, r, r.copy :: string, "parked") end
 			end
 		end
 	end
@@ -508,12 +516,14 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 		end
 		if d > DESPAWN_M and not r.theirs then
 			r.kept = nil
+			Trailer.clear(r)
 			if Facts.is_boat(c.model) then G.anchor(r.copy :: string, false) end -- an anchored boat may not let go
 			G.remove(r.copy :: string)
 			r.verify = { h = r.copy :: string, t = 0 }
 		end
 		return
 	end
+	if r.copy or r.trailer or r.trailer_job then Trailer.clear(r) end
 	r.copy, r.theirs, r.kept = nil, false, nil
 	-- the last one you used, gone all the same: the game puts it back where you left it, not always right on the space
 	if Facts.used_last(c) and d < SPAWN_M and not Live.job and not Facts.is_craft(c.model) then
@@ -525,6 +535,7 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 				r.copy = back
 				G.claim(back)
 				G.not_stolen(back)
+				if c.trailer then Trailer.request(c, r, back, "parked") end
 				Live.say(Facts.car_title(c) .. ": the game put it back; that's the one we keep")
 				return
 			end
@@ -552,6 +563,7 @@ function Parked.tick_parked(c: Core.Car, r: Live.Run, inside: string?, px: numbe
 			r.copy = there
 			G.claim(there)
 			if boat then G.settle(there, true) else r.frozen = true end -- it may have been left hanging there before a script reload
+			if c.trailer then Trailer.request(c, r, there, "parked") end
 			Live.say(Facts.car_title(c) .. ": still on its slot")
 		elseif slot_clear(c, r, s, inside, d) then
 			G.request_model(c.model)
@@ -564,6 +576,7 @@ end
 
 function Parked.go_home(c: Core.Car, r: Live.Run, why: string)
 	Marks.drop_blip(r)
+	Trailer.clear(r)
 	r.held, r.fresh, r.gone_t, r.far = nil, nil, nil, nil
 	Books.remember_pos(c.id, nil)
 	c.state, c.used, c.pos = "parked", nil, nil

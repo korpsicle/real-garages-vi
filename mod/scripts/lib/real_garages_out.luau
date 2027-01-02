@@ -12,6 +12,7 @@ local Lots = require("real_garages_lots")
 local Books = require("real_garages_books")
 local Marks = require("real_garages_marks")
 local Parked = require("real_garages_parked")
+local Trailer = require("real_garages_trailer")
 local Lang = require("real_garages_lang")
 local T = Lang.t
 
@@ -151,7 +152,10 @@ function Out.tick_out(c: Core.Car, r: Live.Run, inside: string?, dt: number)
 			if r.look_t >= Out.LOOK_EVERY_S and not Live.at_rafis(inside) and not G.wrecked(inside) then
 				local changed = Books.update_look(c, inside)
 				r.look_t = 0
-				if changed then Books.commit(Live.state :: Core.State) end
+				if changed then
+					Books.commit(Live.state :: Core.State)
+					if c.trailer then Trailer.sync_paint(c, r, inside) end
+				end
 			end
 		else
 			r.other = true
@@ -164,6 +168,7 @@ function Out.tick_out(c: Core.Car, r: Live.Run, inside: string?, dt: number)
 			-- you got out: a part bought since the last reading would be gone after a load
 			if r.driven == h and Live.garage_hold ~= h and not G.wrecked(h) and Books.update_look(c, h) then
 				Books.commit(Live.state :: Core.State)
+				if c.trailer then Trailer.sync_paint(c, r, h) end
 			end
 			r.driven = nil
 		end
@@ -254,6 +259,7 @@ function Out.tick_out(c: Core.Car, r: Live.Run, inside: string?, dt: number)
 			r.copy, r.car, r.theirs, r.stopped = h, nil, false, false
 			G.claim(h)
 			if boat then G.anchor(h, true) end
+			Trailer.on_parked_return(c, r, h)
 			Books.update_look(c, h)
 			Out.note_out(c, r, h)
 			Books.commit(Live.state :: Core.State)
@@ -299,6 +305,7 @@ local function send_home(c: Core.Car, r: Live.Run): boolean
 		local v = h :: string
 		if G.wrecked(v) then
 			-- a wreck isn't kept: on the books as one, a delivery brings it rebuilt
+			Trailer.clear(r)
 			c.eng, c.body, r.stopped = 0, 0, true
 			Live.wrecks[v] = r.made == v
 			Parked.go_home(c, r, " (it was wrecked)")
@@ -309,6 +316,7 @@ local function send_home(c: Core.Car, r: Live.Run): boolean
 		Out.note_out(c, r, v)
 		local boat = Facts.is_boat(c.model)
 		if boat then G.anchor(v, false) end
+		if c.trailer and G.trailer_of(v) then G.detach_trailer(v) end
 		G.claim(v)
 		G.move(v, s[1], s[2], if boat then (G.water_z(s[1], s[2], s[3]) or s[3]) else s[3], s[4])
 		local mx, my, mz = G.pos(v)
@@ -317,6 +325,7 @@ local function send_home(c: Core.Car, r: Live.Run): boolean
 			Live.say(Facts.car_title(c) .. ": couldn't move it back to its space; trying again in 30 s")
 			return false
 		end
+		Trailer.clear(r)
 		r.copy, r.theirs, r.frozen, r.stopped = v, true, true, false
 	end
 	Parked.go_home(c, r, how)
