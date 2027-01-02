@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Real Garages VI Overlay</title>
+  <link rel="stylesheet" href="overlay.css" />
+</head>
+<body>
+  <div id="fade-layer"></div>
+
+  <div id="toast-layer" class="hidden">
+    <div id="toast-box"></div>
+  </div>
+
+  <div id="prompt-layer" class="hidden">
+    <div id="prompt-box">
+      <span id="prompt-bar"></span>
+      <span id="prompt-text">Rafi's Garage</span>
+      <span id="prompt-key">D-pad right</span>
+    </div>
+  </div>
+
+  <div id="shop-layer" class="hidden">
+    <div id="left-scrim"></div>
+
+    <header id="menu-header">
+      <div id="header-parent" class="hidden"></div>
+      <div id="header-title"></div>
+      <div id="header-sub" class="hidden"></div>
+    </header>
+
+    <div id="bank-box" class="hidden">
+      <span id="bank-text"></span>
+      <span id="bank-badge" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="100%" height="100%">
+          <rect x="0" y="0" width="32" height="32" rx="7" fill="#1b9e5a"/>
+          <path d="M16 6.5v19M20.5 11.2c-.8-1.4-2.5-2.2-4.6-2.2-2.7 0-4.6 1.3-4.6 3.2 0 4.3 9.4 2.1 9.4 6.8 0 2.1-2 3.6-4.8 3.6-2.3 0-4.1-.9-5-2.4" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
+    </div>
+
+    <div id="strip-wrap" class="hidden">
+      <div id="strip-top">
+        <span class="hint-btn pill">LB</span>
+        <span id="strip-tab"></span>
+        <span class="hint-btn pill">RB</span>
+      </div>
+      <div id="strip-colors" class="hidden"></div>
+      <div id="strip-name"></div>
+      <div id="strip-right"></div>
+    </div>
+
+    <main id="menu-wrap">
+      <div id="menu-rows"></div>
+      <div id="menu-scroll" class="hidden"><div id="menu-scroll-thumb"></div></div>
+      <div id="menu-counter"></div>
+      <div id="menu-foot-sep" class="hidden"></div>
+      <div id="menu-foot" class="hidden"></div>
+    </main>
+
+    <section id="perf-panel" class="hidden">
+      <div id="perf-head">
+        <div id="perf-accent"></div>
+        <div id="perf-class"></div>
+        <div id="perf-title"></div>
+      </div>
+      <div id="perf-body"></div>
+      <div id="perf-foot">
+        <div class="perf-rating">
+          <span id="perf-off-label" class="perf-rating-label">OFF-ROAD</span>
+          <span id="perf-off-delta" class="perf-delta hidden"></span>
+          <span id="perf-off-val" class="perf-num">0</span>
+        </div>
+        <div class="perf-rating">
+          <span id="perf-road-label" class="perf-rating-label">ROAD</span>
+          <span id="perf-road-delta" class="perf-delta hidden"></span>
+          <span id="perf-road-val" class="perf-num">0</span>
+        </div>
+      </div>
+    </section>
+
+    <footer id="key-hints"></footer>
+  </div>
+
+  <script src="overlay.js"></script>
+</body>
+</html>

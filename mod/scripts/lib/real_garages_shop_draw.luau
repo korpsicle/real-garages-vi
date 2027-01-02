@@ -218,6 +218,275 @@ if kit_ok and type(Kit) == "table" then
 	Now.paint_starting = function() return Kit.backend() == nil end
 end
 
+-- Optional external transparent WebView2 overlay (rgvi-overlay.asi + rgvi-overlay-host.exe) -----------------------
+-- When rgvi-overlay.asi is not installed, ext_ready stays false and drawing falls straight back to native ui_kit_draw.
+local base_paint_ready = Now.paint_ready
+local base_paint_starting = Now.paint_starting
+local ext_ready = false
+local ext_dead = false
+local ext_hello_sent = 0
+local ext_hello_t = 0
+local ext_hidden = true
+local ext_last_struct = ""
+local ext_last_anim = ""
+local ext_anim_t = 0
+local ext_clock = 0
+Now.ext_overlay_ready = false
+Now.paint_ready = function() return Now.ext_overlay_ready == true or base_paint_ready() end
+Now.paint_starting = function() return not Now.ext_overlay_ready and base_paint_starting() end
+
+if type(vise.events) == "table" and type(vise.events.on) == "function" then
+	vise.events.on("rgvi_overlay.host", function(msg: any)
+		local kind: string? = nil
+		if type(msg) == "table" and type(msg.t) == "string" then
+			kind = msg.t
+		elseif type(msg) == "string" then
+			if string.find(msg, '"t":"ready"', 1, true) then kind = "ready"
+			elseif string.find(msg, '"t":"gone"', 1, true) then kind = "gone"
+			elseif string.find(msg, '"t":"error"', 1, true) then kind = "error" end
+		end
+		if kind == "ready" then
+			ext_ready = true
+			ext_dead = false
+			ext_last_struct = ""
+			ext_last_anim = ""
+			ext_hidden = true
+			Now.ext_overlay_ready = true
+			Now.say("external WebView2 overlay ready")
+		elseif kind == "gone" or kind == "error" then
+			local was = ext_ready
+			ext_ready = false
+			ext_dead = true
+			ext_last_struct = ""
+			ext_last_anim = ""
+			Now.ext_overlay_ready = false
+			if was then
+				Now.say("external WebView2 overlay stopped; falling back to native drawer")
+			elseif type(msg) == "table" and msg.msg then
+				Now.say("external WebView2 overlay unavailable: " .. tostring(msg.msg))
+			end
+		end
+	end)
+end
+
+local function ext_emit(tbl: any)
+	if type(vise.events) == "table" and type(vise.events.emit) == "function" then
+		pcall(vise.events.emit, "rgvi_overlay.to_host", tbl)
+	end
+end
+
+function Draw.hide_overlay()
+	if ext_ready then
+		ext_hidden = true
+		ext_last_struct = "H"
+		ext_last_anim = ""
+		ext_emit({ t = "hide" })
+	end
+end
+
+local function ext_labels_payload(): any
+	return {
+		default_place = "Rafi's Garage",
+		prompt_key = T("D-pad right"),
+		offroad = Lang.upper(T("OFF-ROAD")),
+		road = Lang.upper(T("ROAD")),
+		foot_registered = T("Registered: Rafi's work stays on this car."),
+		foot_unregistered = T("Not registered: look all you like, Sunshine cars keep parts."),
+	}
+end
+
+local function ext_keys_payload(): { any }
+	local out = {}
+	for _, k in keys_now() do
+		table.insert(out, { btns = k[1], label = T(k[2]) })
+	end
+	return out
+end
+
+local function ext_strip_payload(strip: any): any
+	if not strip then return nil end
+	return {
+		tab = Lang.upper(strip.tab or ""),
+		name = strip.name or "",
+		right = strip.right or "",
+		colors = strip.colors,
+		at = strip.at,
+	}
+end
+
+local function ext_panel_payload(p: any): any
+	if not p then return nil end
+	local bars = {}
+	for _, b in p.bars do
+		table.insert(bars, { name = b.name, value = b.value, change = b.change, stock = b.stock })
+	end
+	return {
+		car = tostring(p.car or ""),
+		class = p.class,
+		title = p.title,
+		bars = bars,
+		road = p.road,
+		road_change = p.road_change,
+		off = p.off,
+		off_change = p.off_change,
+	}
+end
+
+local function ext_build_sigs(v: any, toast: any, fade: number, back_p: number): (string, string)
+	if fade > 0 then
+		local edge = if fade >= 0.999 then "F1" else "FM"
+		return edge, string.format("%.2f", fade)
+	end
+	if not v then
+		if toast then return "T:" .. Lang.code .. "|" .. toast.text, string.format("%.2f", toast.a) end
+		return "H", ""
+	end
+	if v.prompt then
+		local pname = v.name or "Rafi's Garage"
+		return "P:" .. Lang.code .. "|" .. pname .. "|" .. (if toast then toast.text else ""), if toast then string.format("%.2f", toast.a) else ""
+	end
+	local last = math.min(#v.rows, v.top + v.shown - 1)
+	local parts = {
+		Lang.code,
+		tostring(v.level), tostring(v.sel), tostring(v.top), tostring(v.shown), tostring(#v.rows),
+		tostring(v.parent or ""), tostring(v.title or ""), tostring(v.sub or ""), tostring(v.bank or ""),
+		tostring(v.warn or ""), tostring(v.keeps),
+		tostring(if Now.shop and Now.shop.inside then 1 else 0),
+		tostring(if Now.shop and Now.shop.rev then 1 else 0),
+		if toast then toast.text else "",
+	}
+	if v.strip then
+		local sc = ""
+		if v.strip.colors then
+			local cs = {}
+			for _, c in v.strip.colors do
+				table.insert(cs, string.format("%.2f,%.2f,%.2f", c[1] or 0, c[2] or 0, c[3] or 0))
+			end
+			sc = table.concat(cs, ";")
+		end
+		table.insert(parts, string.format("STR:%s|%s|%s|%s|%s", tostring(v.strip.tab or ""), tostring(v.strip.name or ""), tostring(v.strip.right or ""), tostring(v.strip.at or ""), sc))
+	end
+	for i = v.top, last do
+		local r = v.rows[i]
+		table.insert(parts, tostring(r.text or "") .. "|" .. tostring(r.right or "") .. "|" .. tostring(if r.tick then 1 else 0) .. "|" .. tostring(if r.standout then 1 else 0) .. "|" .. (if r.swatch then string.format("%.2f,%.2f,%.2f", r.swatch[1], r.swatch[2], r.swatch[3]) else ""))
+	end
+	if v.panel then
+		local p = v.panel
+		table.insert(parts, string.format("PNL:%s:%s:%s:%d:%d:%d:%d", tostring(p.car or ""), tostring(p.class or ""), tostring(p.title), p.road, p.road_change, p.off, p.off_change))
+		for _, b in p.bars do
+			table.insert(parts, string.format("%.1f:%.1f:%s", b.value, b.change, tostring(b.stock or "")))
+		end
+	end
+	local anim = string.format("%.2f|%s", back_p, if toast then string.format("%.2f", toast.a) else "")
+	return table.concat(parts, "\n"), anim
+end
+
+local function ext_sync(dt: number): boolean
+	ext_clock += dt
+	ext_anim_t += dt
+	if not ext_ready and not ext_dead then
+		-- Only probe the optional WebView2 host once the player is actually near/using Rafi's Garage.
+		if not (Now.near_bay or Now.shop or Now.view or Now.toast) then
+			return false
+		end
+		if ext_hello_sent == 0 then
+			ext_hello_sent, ext_hello_t = 1, 0
+			ext_emit({ t = "hello", lang = Lang.code })
+		elseif ext_hello_sent > 0 and ext_hello_sent < 6 then
+			ext_hello_t += dt
+			if ext_hello_t >= 0.8 then
+				ext_hello_sent += 1
+				ext_hello_t = 0
+				ext_emit({ t = "hello", lang = Lang.code })
+			end
+		end
+		return false
+	end
+	if not ext_ready then return false end
+
+	local paused = Now.shop ~= nil and Now.shop.paused == true
+	local fade = if not paused and Trip.fade.alpha > 0 then Trip.fade.alpha else 0
+	local toast = if not paused and Now.toast then { text = Now.toast.text, a = math.min(1, Now.toast.t / 0.4) } else nil
+	local v = if paused then nil else Now.view
+	local back_p = 0
+	if not paused and Now.shop and Now.shop.level == 1 and Now.shop.back_t and Now.shop.back_t > 0.15 then
+		back_p = math.clamp(Now.shop.back_t / Menu.HOLD_EXIT_S, 0, 1)
+	end
+
+	-- Instant delivery on any structural/selection/language change; throttle continuous alpha/hold ticks to ~30 Hz.
+	local struct_sig, anim_sig = ext_build_sigs(v, toast, fade, back_p)
+	local struct_changed = struct_sig ~= ext_last_struct
+	local anim_changed = anim_sig ~= ext_last_anim
+	if not struct_changed and not anim_changed then return true end
+	if not struct_changed and ext_anim_t < 0.033 then return true end
+	ext_anim_t = 0
+	ext_last_struct = struct_sig
+	ext_last_anim = anim_sig
+
+	if fade > 0 then
+		ext_hidden = false
+		ext_emit({ t = "fade", a = fade })
+	elseif not v then
+		if toast then
+			ext_hidden = false
+			ext_emit({ t = "toast", lang = Lang.code, text = toast.text, a = toast.a })
+		elseif not ext_hidden then
+			ext_hidden = true
+			ext_emit({ t = "hide" })
+		end
+	elseif v.prompt then
+		ext_hidden = false
+		ext_emit({
+			t = "show",
+			lang = Lang.code,
+			labels = ext_labels_payload(),
+			fade = 0,
+			toast = toast,
+			v = { prompt = true, name = v.name or "Rafi's Garage" },
+		})
+	else
+		ext_hidden = false
+		local rows = {}
+		local last = math.min(#v.rows, v.top + v.shown - 1)
+		for i = v.top, last do
+			local r = v.rows[i]
+			table.insert(rows, {
+				text = r.text,
+				right = r.right,
+				tick = if r.tick then true else nil,
+				standout = if r.standout then true else nil,
+				swatch = r.swatch,
+			})
+		end
+		ext_emit({
+			t = "show",
+			lang = Lang.code,
+			labels = ext_labels_payload(),
+			fade = 0,
+			toast = toast,
+			v = {
+				title = v.title,
+				parent = v.parent,
+				sub = v.sub,
+				bank = v.bank,
+				strip = ext_strip_payload(v.strip),
+				rows = rows,
+				total = #v.rows,
+				sel = v.sel,
+				top = v.top,
+				shown = v.shown,
+				level = v.level,
+				keeps = v.keeps,
+				warn = v.warn,
+				panel = ext_panel_payload(v.panel),
+				keys = ext_keys_payload(),
+				back_progress = back_p,
+			},
+		})
+	end
+	return true
+end
+
 local P: any = OVERLAY -- the painter in use while something is being drawn
 
 local function text(x: number, y: number, s: string, r: number, g: number, b: number, a: number, f: any)
@@ -497,6 +766,7 @@ local kit_font: string? = nil
 local native_failed = false
 function Draw.draw_native(dt: number)
 	if not Now.shop then BUCKME.release() end
+	if ext_sync(dt) then return end
 	if not NATIVE or native_failed then return end
 	if not (Now.view or Now.toast or Now.shop or Now.near_bay or Trip.fade.alpha > 0) then return end
 	local ok, err = pcall(function()
@@ -520,8 +790,8 @@ function Draw.draw_native(dt: number)
 	end)
 	if not ok then
 		native_failed = true
-		Now.paint_ready = function() return false end
-		Now.paint_starting = Now.paint_ready
+		base_paint_ready = function() return false end
+		base_paint_starting = base_paint_ready
 		Now.say("drawing in the game failed, on to the overlay: " .. tostring(err))
 		if Now.shop and Now.since_draw >= Now.NO_DRAW_S then pcall(Visit.close, "nothing to draw with") end
 	end
