@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "lang": "xx",
+    "name": "Language Name (e.g. Français / Español / 日本語)",
+    "join_cjk": false,
+    "strip_suffixes": ["s", "ed", "ing"]
+  },
+  "exact": {
+    "Stock": "Stock",
+    "None": "None",
+    "Default": "Default"
+  },
+  "phrases": [
+    ["Front Bumper", "Front Bumper"],
+    ["Rear Bumper", "Rear Bumper"]
+  ],
+  "words": {
+    "front": "front",
+    "rear": "rear"
+  }
+}
