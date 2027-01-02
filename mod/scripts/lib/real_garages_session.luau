@@ -11,6 +11,7 @@ local Sky = require("real_garages_sky")
 local Marks = require("real_garages_marks")
 local Mail = require("real_garages_mail")
 local Notices = require("real_garages_notices")
+local Trailer = require("real_garages_trailer")
 local Lang = require("real_garages_lang")
 local T = Lang.t
 
@@ -25,6 +26,7 @@ function Session.forget_world()
 	local last = G.last_vehicle()
 	for id, r in Live.R do
 		Marks.drop_blip(r)
+		Trailer.clear(r)
 		if G.exists(r.copy) then
 			-- the last one you used is never deleted: the game keeps it or puts it back, and the script that starts next made a
 			-- second (a Feroci, 2026-12-23, scripts reloaded in game). Left on its space, that script finds it there.
@@ -39,6 +41,7 @@ function Session.forget_world()
 	end
 	Live.lot_blips, Live.lot_blip_t = {}, 0
 	if Live.job then G.model_done(Live.job.model) end
+	Trailer.clear_all()
 	for h in Live.wrecks do if G.exists(h) then G.release(h) end end
 	Live.wrecks = {}
 	if Live.delivery and Live.delivery.spots then pcall(Live.delivery.spots.stop) end

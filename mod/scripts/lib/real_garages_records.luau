@@ -18,6 +18,7 @@
 --   8  a delivery or repair that's paid for and not done yet: the vehicle's number, free run, in cash, the two fees
 --   9  which of Marv's texts are wanted: 1 what matters, 2 none (no part: all)
 --   10 the bags in the vehicles' trunks, by the vehicle's number: for each its loot (place in real_garages_loot's list, how many)
+--   11 linked trailers, by the vehicle's number: 64-bit model hash (e.g. muckspreader)
 --
 -- WHAT A PART SAYS NEVER CHANGES: something new gets a part of its own, with the next number. A version that doesn't know a part writes it
 -- back as it was, unless its number is 128 or more: that means the save makes no sense without it, and then an older version
@@ -42,7 +43,7 @@ Records.NEWER = "they're from a newer version of the mod"
 Records.FULL = "Sunshine's records are full."
 Records.TAKEN = "No save space left: other mods use it."
 
-local COMPANY, CARS, LOOKS, MAIL, SPENDING, OTHERS, PLATES, DUE, TEXTS, TRUNKS = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+local COMPANY, CARS, LOOKS, MAIL, SPENDING, OTHERS, PLATES, DUE, TEXTS, TRUNKS, TRAILERS = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
 local LETTERS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" -- of a plate, 6 bits each
 local MUST_KNOW = 128
 local WANTED = { some = 1, none = 2 }
@@ -442,6 +443,36 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 		end
 	end
 
+	-- nil when no vehicle has a linked trailer
+	local function trailers(s: any): string?
+		local w, list = Bits.writer(), {}
+		for _, c in s.cars do
+			if type(c.trailer) == "string" and #c.trailer >= 3 and #c.trailer <= 18 and string.match(c.trailer, "^0[xX]%x+$") then
+				table.insert(list, c)
+			end
+		end
+		if #list == 0 then return nil end
+		num(w, #list)
+		local last = 0
+		for _, c in list do
+			Bits.int(w, c.id - last - 1)
+			last = c.id
+			local hex = string.rep("0", 18 - #c.trailer) .. string.sub(c.trailer, 3)
+			put(w, 32, tonumber(string.sub(hex, 1, 8), 16) :: number)
+			put(w, 32, tonumber(string.sub(hex, 9), 16) :: number)
+		end
+		return Bits.text(w)
+	end
+	local function get_trailers(text: string, s: any)
+		local r, by_id, last = Bits.reader(text), {}, 0
+		for _, c in s.cars do by_id[c.id] = c end
+		for _ = 1, Bits.get_num(r) do
+			last += 1 + Bits.get_int(r)
+			local tr = string.format("0x%08X", Bits.get(r, 32)) .. string.format("%08X", Bits.get(r, 32))
+			if by_id[last] then by_id[last].trailer = tr end
+		end
+	end
+
 	-- The looks -----------------------------------------------------------------------------------------------------
 	local items: { [string]: any } = {} -- the parts of a look, as asked for; false: it's there but can't be made out
 	local bodies: { [string]: string } = {} -- the same, packed
@@ -556,7 +587,7 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 		while at < #text do
 			local kind, n = buffer.readu8(b, at), buffer.readu16(b, at + 1)
 			local body = buffer.readstring(b, at + 3, n)
-			if kind >= COMPANY and kind <= TRUNKS then parts[kind] = body
+			if kind >= COMPANY and kind <= TRAILERS then parts[kind] = body
 			elseif kind >= MUST_KNOW then error(Records.NEWER, 0)
 			else
 				s.extra = s.extra or {}
@@ -582,6 +613,7 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 		if parts[DUE] then get_due(parts[DUE], s) end
 		if parts[TEXTS] then get_texts(parts[TEXTS], s) end
 		if parts[TRUNKS] then get_trunks(parts[TRUNKS], s) end
+		if parts[TRAILERS] then get_trailers(parts[TRAILERS], s) end
 		return s
 	end
 
@@ -641,7 +673,7 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 	local function plan(gen: number, s: any, spare: number): (any, any, any, any)
 		local lots = lots_of(s)
 		local car_part, list = cars(s, lots)
-		local parts: { [number]: string? } = { [COMPANY] = company(s, lots), [CARS] = car_part, [MAIL] = mail(s), [SPENDING] = spending(s), [OTHERS] = others(s), [PLATES] = plates(s), [DUE] = due(s), [TEXTS] = texts(s), [TRUNKS] = trunks(s) }
+		local parts: { [number]: string? } = { [COMPANY] = company(s, lots), [CARS] = car_part, [MAIL] = mail(s), [SPENDING] = spending(s), [OTHERS] = others(s), [PLATES] = plates(s), [DUE] = due(s), [TEXTS] = texts(s), [TRUNKS] = trunks(s), [TRAILERS] = trailers(s) }
 		for _, p in pages do p.add = nil end
 
 		-- how big it gets with every look in it
@@ -740,7 +772,7 @@ function Records.new(kit: any, get: (string) -> (any, any, any), set: (string, n
 		for i, p in pages do for id in p.looks do if want[id] then count = math.max(count, i); break end end end
 		parts[LOOKS] = looks_part(list, inside, count)
 		local whole = {}
-		for kind = COMPANY, TRUNKS do
+		for kind = COMPANY, TRAILERS do
 			if parts[kind] then table.insert(whole, string.pack("<BI2", kind, #(parts[kind] :: string)) .. parts[kind] :: string) end
 		end
 		for _, x in s.extra or {} do table.insert(whole, string.pack("<BI2", x[1], #x[2]) .. x[2]) end

@@ -757,6 +757,27 @@ do
 	check(t.cars[1].trunk == nil and t.cars[4].trunk == nil, "nothing when they're empty")
 end
 
+-- linked trailers (part 11): only when there are any, by the vehicle's number; uppercase 64-bit hex round-trip
+do
+	local b = blobs()
+	local s = garage(b, 5)
+	b.rec.save(1, s)
+	local without = #b.has[""]
+	s.cars[2].trailer, s.cars[5].trailer = "0xf3482f1c2bba4f6f", "0x1A"
+	check(b.rec.save(1, s) and #b.has[""] <= without + 24, "two linked trailers take little: " .. #b.has[""] - without)
+	local t = b.rec.load(1, b.has[""])
+	check(t.cars[2].trailer == "0xF3482F1C2BBA4F6F" and t.cars[5].trailer == "0x000000000000001A" and t.cars[1].trailer == nil, "trailers come back on their vehicles")
+	check(Core.copy(t).cars[2].trailer == "0xF3482F1C2BBA4F6F", "and go along with a change")
+	Core.remove_car(t, 1)
+	b.rec.save(1, t)
+	t = b.rec.load(1, b.has[""])
+	check(t.cars[1].trailer == "0xF3482F1C2BBA4F6F" and t.cars[4].trailer == "0x000000000000001A", "also with a vehicle fewer")
+	t.cars[1].trailer, t.cars[4].trailer = "invalid", nil
+	b.rec.save(1, t)
+	t = b.rec.load(1, b.has[""])
+	check(t.cars[1].trailer == nil and t.cars[4].trailer == nil and #b.has[""] < without, "nothing written when invalid or cleared")
+end
+
 -- which of Marv's texts are wanted: nothing in the save while it's all of them
 do
 	local b = blobs()

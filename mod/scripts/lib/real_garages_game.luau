@@ -182,6 +182,12 @@ function G.any_car_at(x: number, y: number, z: number, r: number): string?
 	return nearest(x, y, z, r)
 end
 
+-- The nearest vehicle to a point, excluding `except` (and optional `except2`, e.g. relocating an existing trailer).
+function G.any_car_at_except(x: number, y: number, z: number, r: number, except: string?, except2: string?): string?
+	if not except and not except2 then return nearest(x, y, z, r) end
+	return nearest(x, y, z, r, function(h: string): boolean return h ~= except and h ~= except2 end)
+end
+
 -- The nearest of the game's own vehicles (from the street, or placed) that isn't `ours`: one turning up on top of ours.
 function G.game_car_at(x: number, y: number, z: number, r: number, ours: (h: string) -> boolean): string?
 	return nearest(x, y, z, r, function(h: string): boolean
@@ -1255,6 +1261,51 @@ function G.fit_part(h: string, slot: number, item: number): number
 	return G.part_in(h, slot)
 end
 
+-- Trailers -------------------------------------------------------------------------------------------------------
+function G.trailer_of(h: string): string?
+	if not G.exists(h) then return nil end
+	local out = buffer.create(32)
+	local ok, got = pcall(N, "VEHICLE::GET_VEHICLE_TRAILER_VEHICLE", "h,buf->b", h, out)
+	if not (ok and got == true) then return nil end
+	local th = buffer.readstring(out, 0, 16)
+	return if G.exists(th) then th else nil
+end
+
+function G.is_attached_to_trailer(h: string): boolean
+	if not G.exists(h) then return false end
+	local ok, yes = pcall(N, "VEHICLE::IS_VEHICLE_ATTACHED_TO_TRAILER", "h->b", h)
+	return ok and yes == true
+end
+
+function G.is_trailer_attached(th: string): boolean
+	if not G.exists(th) then return false end
+	local ok, yes = pcall(N, "VEHICLE::_IS_TRAILER_ATTACHED", "h->b", th)
+	return ok and yes == true
+end
+
+function G.raise_trailer_legs(th: string)
+	if G.exists(th) then pcall(N, "VEHICLE::SET_TRAILER_LEGS_RAISED", "h->", th) end
+end
+
+function G.attach_trailer(h: string, th: string, radius: number?)
+	if not (G.exists(h) and G.exists(th)) then return end
+	G.raise_trailer_legs(th)
+	pcall(N, "VEHICLE::ATTACH_VEHICLE_TO_TRAILER", "h,h,f32->", h, th, radius or 12.0)
+end
+
+function G.detach_trailer(h: string)
+	if G.exists(h) then pcall(N, "VEHICLE::DETACH_VEHICLE_FROM_TRAILER", "h->", h) end
+end
+
+function G.offset_world(h: string, ox: number, oy: number, oz: number): (number?, number?, number?)
+	if not G.exists(h) then return nil, nil, nil end
+	local ok, x, y, z = pcall(N, "ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", h, ox, oy, oz)
+	if ok and type(x) == "number" and type(y) == "number" and type(z) == "number" then
+		return x, y, z
+	end
+	return nil, nil, nil
+end
+
 -- Every game call this file and the mod use: listed at load if VISE can't find one.
 G.NEEDED = {
 	"VEHICLE::GET_VEHICLE_ENGINE_HEALTH", "VEHICLE::GET_VEHICLE_BODY_HEALTH", "VEHICLE::IS_VEHICLE_DRIVEABLE",
@@ -1282,6 +1333,9 @@ G.NEEDED = {
 	"VEHICLE::_IS_THIS_MODEL_A_JETSKI", "VEHICLE::DOES_VEHICLE_HAVE_WEAPONS", "VEHICLE::_GET_MOD_ITEMS_FOR_SLOT", "VEHICLE::_GET_MOD_ITEMS_ON_VEHICLE",
 	"CAMERA::GET_GAMEPLAY_CAM_COORD", "CAMERA::GET_GAMEPLAY_CAM_ROT", "CAMERA::GET_GAMEPLAY_CAM_FOV", "ENTITY::GET_ENTITY_SPEED",
 	"CAMERA::CREATE_CAMERA_WITH_PARAMS", "CAMERA::SET_CAM_COORD", "CAMERA::SET_CAM_ROT", "CAMERA::RENDER_SCRIPT_CAMS",
+	"VEHICLE::GET_VEHICLE_TRAILER_VEHICLE", "VEHICLE::SET_TRAILER_LEGS_RAISED", "VEHICLE::ATTACH_VEHICLE_TO_TRAILER",
+	"VEHICLE::DETACH_VEHICLE_FROM_TRAILER", "VEHICLE::IS_VEHICLE_ATTACHED_TO_TRAILER", "VEHICLE::_IS_TRAILER_ATTACHED",
+	"ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "ENTITY::DETACH_ENTITY", "ENTITY::SET_ENTITY_VELOCITY",
 }
 
 -- Brings back fitted body parts that came off: start(car) after G.repair, tick every frame, busy(car) until it's done.

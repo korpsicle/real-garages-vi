@@ -398,6 +398,7 @@
       <div class="line"><span data-svg="ruler"></span><span id="car-dist-k">Distance</span><span class="v" id="car-dist"></span></div>
       <div class="line"><span data-svg="wrench"></span>Condition<span class="v" id="car-cond"></span></div>
       <div class="line"><span data-svg="receipt"></span>Spent on it<span class="v" id="car-spent"></span></div>
+      <div class="line" id="car-trailer-line" hidden><span data-svg="dot"></span>Linked trailer<span class="v" id="car-trailer-v"></span></div>
     </div>
     <div class="fine" id="car-hint"></div>
     <div class="gap"></div>
@@ -992,13 +993,13 @@
       const el = box.firstChild;
       setText(el.querySelector('.big'), o.title);
       if (kind === 'ok') {
-        setText(el.querySelector('.d'), `${sizeLine(o)} · ${t('kept at {lot}', { lot: o.lot })}${o.scuba ? ` · ${t('can have scuba gear')}` : ''}`);
+        setText(el.querySelector('.d'), `${sizeLine(o)} · ${t('kept at {lot}', { lot: o.lot })}${o.scuba ? ` · ${t('can have scuba gear')}` : ''}${o.trailer ? ` · ${t('Includes linked trailer: Muckspreader')}` : ''}`);
         setText(el.querySelector('.fee'), price(o.fee) + (o.gift ? ` · ${t('on Marv')}` : o.estimate ? ' ' + t('est.') : ''));
       } else if (kind === 'registered') {
         setText(el.querySelector('.k'), t('On file')); setText(el.querySelector('.d'), t('This vehicle is registered with Sunshine.'));
       } else {
         setText(el.querySelector('.k'), t('Not registered'));
-        setText(el.querySelector('.d'), [sizeLine(o), o.fee != null ? `${t(o.off_books ? 'Off the books' : 'Registration')} ${price(o.fee)}${o.estimate ? ` (${t('est.')})` : ''}` : '', o.tracker ? '' : o.why].filter(Boolean).join(' · '));
+        setText(el.querySelector('.d'), [sizeLine(o), o.trailer ? t('Includes linked trailer: Muckspreader') : '', o.fee != null ? `${t(o.off_books ? 'Off the books' : 'Registration')} ${price(o.fee)}${o.estimate ? ` (${t('est.')})` : ''}` : '', o.tracker ? '' : o.why].filter(Boolean).join(' · '));
       }
       // a tracker on the car: Marv won't take it until Rafi has it out (red icon advanced, yellow standard, as the HUD)
       const trk = el.querySelector('.trk');
@@ -1128,6 +1129,8 @@
         setText($('car-dist'), d == null ? '—' : t('{away} from you', { away: imperial(d) }));
         const q = c.quote || {};
         setText($('car-spent'), dollars(c.spent || 0));
+        show($('car-trailer-line'), !!c.trailer);
+        if (c.trailer) setText($('car-trailer-v'), 'Muckspreader');
         setText($('car-cond'), q.damage > 0 ? (q.damage >= 95 ? t('Wrecked') : `${100 - q.damage}%`) : t('Like new'));
         setText($('car-deliver'), t({ repair: 'Repair', replace: 'Replace', rebuild: 'Rebuild' }[q.action] || 'Deliver to me') + ' · ' + (q.free ? t('free run') : price(q.total || 0)));
         // near you it's fixed or replaced on the spot, else delivered; aircraft fly in and are never delivered

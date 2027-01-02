@@ -12,6 +12,7 @@ local Mail = require("real_garages_mail")
 local Out = require("real_garages_out")
 local App = require("real_garages_app")
 local Workshop = require("real_garages_workshop")
+local Trailer = require("real_garages_trailer")
 local Lang = require("real_garages_lang")
 local T = Lang.t
 
@@ -266,6 +267,7 @@ pcall(vise.exports.provide, "real_garages.garage_hold", function(h: string?, ski
 					Books.commit(Live.state :: Core.State)
 					Live.say(Facts.car_title(c) .. ": Rafi's work kept")
 				end
+				if c.trailer then Trailer.sync_paint(c, r, was) end
 				r.look_t = Out.LOOK_EVERY_S - 1.5 -- and again shortly: the game fits parts a little after it's asked
 			end
 		end
